@@ -568,9 +568,16 @@ class ResultOverlay:
         if self.on_close:  # still translating; wait for this one to finish
             self.app.toast(t("这次还没翻译完，请稍等"), anchor=self.screen_box)
             return
-        box = (self.win.winfo_x(), self.win.winfo_y()) + tuple(self.screen_box[2:])
-        self.close()
-        self.app.retranslate(box, self.original)
+        def again():
+            if self.alive:  # (closed in the meantime, with Esc: then nothing is translated again)
+                box = (self.win.winfo_x(), self.win.winfo_y()) + tuple(self.screen_box[2:])
+                self.close()
+                self.app.retranslate(box, self.original)
+
+        # Not from within the menu's own command. The menu is this window's, and while its entry is carried out
+        # Windows is still taking the menu down: closing the window there, and making the next one, has ended the
+        # whole program (or left an empty window behind). A moment later the menu is gone
+        self.app.root.after(120, again)
 
     def _press(self, e):
         self.app.focus(self.win)
