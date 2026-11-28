@@ -181,6 +181,19 @@ wait(1.0)
 assert not job.overlay.alive and menu_window() is None and errors == [], (job.overlay.alive, menu_window(), errors)
 print("4 OK \"close\" in the menu closes the window when the menu is gone, not from within the menu's own command")
 
+# 5 ---- one right click, one menu. The click is bound on the picture and on the window that holds it, and a click on
+# the picture is the window's as well: the menu was opened, and when it was gone, opened once more. Whatever the first
+# one's entry did was done while the second one was up: "Close" closed the window under it, and the second menu, its
+# owner gone, stayed on the screen as an empty grey box (this is what the two faults above came from)
+job = shown()
+opened = []
+job.overlay.menu.tk_popup = lambda x, y, *more: opened.append((x, y))     # (counted, not shown)
+job.overlay.canvas.event_generate("<Button-3>", x=40, y=40)
+wait(0.3)
+assert len(opened) == 1, ("one right click opened the menu %d times" % len(opened))
+job.overlay.close()
+print("5 OK one right click on the result opens its menu once")
+
 for w in list(app.windows):
     try:
         w.close()

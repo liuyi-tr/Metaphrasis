@@ -527,6 +527,11 @@ class ResultOverlay:
             self.menu.tk_popup(e.x_root, e.y_root)
         finally:
             self.menu.grab_release()
+        # The click is bound on the picture and on the window that holds it, and a click on the picture is the
+        # window's as well: without this the menu was opened, and when it was gone, opened once more. What the
+        # first one's entry did was done while the second one was up: "Close" closed the window under it, and the
+        # second menu, its owner gone, stayed on the screen as an empty grey box
+        return "break"
 
     def _copy_key(self, e):
         if e.state & 0x0001:  # with Shift: copy text
