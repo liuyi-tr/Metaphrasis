@@ -742,6 +742,9 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         # text. A label (a line in the middle of a button, one of the items of a bar) has room of its own: that it
         # has to be made smaller there says nothing about other text, and it is not made smaller for other text
         memo["caps"], memo["capped"] = {}, {}  # (capped: the most each block may be, as it stood when the block first came)
+        # where the text of a single line now ends, and where it now begins if that is further left than it began
+        # (see below: an item of a row that takes room from the item before it). {line id: x}
+        memo["ends"], memo["begins"] = {}, {}
 
     for block in blocks:
         members = [by_id[i] for i in block.line_ids if i in by_id]
@@ -778,14 +781,15 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             # space ends at other text on its row (the next item of a bar), a space is kept to it: run right up to
             # it, the two would read as one word
             apart = max(margin, round(0.45 * source_size))
-            near = [l.box for l in lines if l.id not in key and min(y1, l.box[3]) - max(y0, l.box[1]) > 0.5 * min(y1 - y0, l.box[3] - l.box[1])]
-            at_left, at_right = (any(abs(edge - end) <= 4 for edge in edges)
-                                 for edges, end in (([b[2] for b in near], span[0]), ([b[0] for b in near], span[1])))
-            before, after = apart if at_left else margin, apart if at_right else margin
-            area = (span[0] + before if centered else cover[0] + 1, max(cover[2] - 1, span[1] - after))
-            label = centered or at_right
+            near = [l for l in lines if l.id not in key and min(y1, l.box[3]) - max(y0, l.box[1]) > 0.5 * min(y1 - y0, l.box[3] - l.box[1])]
+            left_of, right_of = (next((l for l in near if abs(l.box[side] - end) <= 4), None) for side, end in ((2, span[0]), (0, span[1])))
+            before, after = apart if left_of else margin, apart if right_of else margin
+            # (the item after it may begin further left by now than it did, to have room: see below)
+            upto = min(span[1], memo["begins"].get(right_of.id, span[1])) if right_of else span[1]
+            area = (span[0] + before if centered else cover[0] + 1, max(cover[2] - 1, upto - after))
+            label = centered or right_of is not None
         else:
-            area, label = (cover[0] + 1, cover[2] - 1), False
+            area, label, left_of = (cover[0] + 1, cover[2] - 1), False, None
         center_x = (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
         extra = None
         if tags:  # what is carried along takes room in the line, and the room it stood in is free
@@ -815,6 +819,18 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             # The OCR box hugs the glyphs and can be shorter than a real line: reserve at least the height the original size needs
             inner_h = max(8, cover[3] - cover[1], len(rows) * _line_height(max_size))
             fitted = _fit(translation, inner_w, inner_h, max_size, min_size, bold, extra)
+            if fitted is None and left_of is not None and not centered:
+                # One of the items of a row (of a navigation bar), and its translation does not fit between where it
+                # begins and the next item, however small: it begins further left, as far as it has to, in the empty
+                # room after the item before it. A space is kept to that item: to where its text now ends if it has
+                # been written already (a translation shorter than its word leaves more room), else to where it
+                # ended in the picture. Else it would be broken into two tiny lines, one under the other
+                room, whole = memo["ends"].get(left_of.id, span[0]) + before, translation.strip()
+                for trial in range(max_size, min_size - 1, -1) if room < area[0] and "\n" not in whole else ():
+                    need = math.ceil(_length(_font(trial, bold), whole, extra)) + 1
+                    if need <= area[1] - room:  # (one line, all of it: nothing hangs over into the space before the next item)
+                        area, fitted, inner_w = (area[1] - need, area[1]), (trial, [whole]), need
+                        break
             if fitted is None:
                 # doesn't fit at all: minimum size, extend the background downwards, but never over another text block below
                 fits = False
@@ -856,6 +872,13 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             bases, left, middle_x, more = [b + dy for b in bases], left + dx, None if middle_x is None else middle_x + dx, []
         elif alone:
             memo["drawn"].add(alone.id)
+        if len(members) == 1 and text_lines:
+            widest = max(_length(_font(size, bold), text, extra) for text in text_lines)
+            begins = left if middle_x is None else middle_x - widest / 2
+            for i in key:
+                memo["ends"][i] = begins + widest
+                if begins < cover[0]:
+                    memo["begins"][i] = begins
         # (A translation into French or German is easily half as long again: three lines where there were two, 12 for
         # 17. That is the size of the text after it, then. Only one that cannot be made to fit its place at all, or
         # comes out under two thirds, is smaller by itself: the others are not made tiny for its sake)

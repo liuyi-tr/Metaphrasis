@@ -584,6 +584,29 @@ for (_, end, text, _), (start, _, after, _) in zip(ends, ends[1:]):
 # (the long one is made smaller to fit its own place. That says nothing about the others: they are as big as they were)
 sizes22 = {text: size for _, _, text, size in ends}
 assert len({sizes22[said] for _, _, said in nav if said != "智能体（Agent）"}) == 1 and sizes22["账单"] > sizes22["智能体（Agent）"], sizes22
+# ... and so it is when the OCR has read the bar as one row (each item knows the one before it and the one after it:
+# the real case). A line that has neighbours on its row is no centred label, it begins where it began; but one whose
+# translation does not fit between there and the next item begins further left, in the empty room after the item before
+# it. It is not broken into two tiny lines, one under the other. (The item before it written already, and shorter
+# than its word: there is room for the long one at its full size. Not written yet: the room is what the picture has)
+linked = [OcrLine(l.id, l.text, l.box, after=l.id - 1 if l.id else None, before=l.id + 1 if l.id < 4 else None) for l in items]
+said22 = lambda order: [NS(line_ids=[i], translation=nav[i][2]) for i in order]
+for order in ((0, 1, 2, 3, 4), (4, 3, 2, 1, 0)):
+    parts = []
+    render.render_translation(bar, linked, said22(order), {}, lang="zh", parts=parts)
+    assert [len(part["lines"]) for part in parts] == [1] * 5, [[text for _, _, text, _ in part["lines"]] for part in parts]
+    ends = sorted((round(x), round(x + font.getlength(text)), text, font.size) for part in parts for x, _, text, font in part["lines"])
+    for (_, end, text, _), (start, _, after, _) in zip(ends, ends[1:]):
+        assert start - end >= 5, ("%s runs up against %s" % (text, after), ends)
+    assert all(abs(start - nav[i][1]) <= 3 and size == ends[0][3] for i, (start, _, _, size) in enumerate(ends) if i != 1), ends
+    assert ends[1][3] == ends[0][3] if order[0] == 0 else ends[1][3] >= 10, ends
+# (two long ones side by side: neither is written into the other, whichever comes first)
+long22 = [NS(line_ids=[0], translation="概览与总体情况说明"), NS(line_ids=[1], translation="智能体（Agent）")]
+for blocks in (long22, long22[::-1]):
+    parts = []
+    render.render_translation(bar, linked, blocks, {}, lang="zh", parts=parts)
+    spans = {part["key"]: (min(x for x, _, _, _ in part["lines"]), max(x + font.getlength(text) for x, _, text, font in part["lines"])) for part in parts}
+    assert spans[(1,)][0] - spans[(0,)][1] >= 0 and spans[(0,)][0] >= 29 and spans[(1,)][1] <= 185, spans
 print("22 OK a translation longer than its word, between two neighbours in a row, keeps a space to each; the others stay as big as they were")
 # 23 ---- translated into a language that takes more room (German): some blocks fit as they are and some have to be
 # made smaller to fit. Text that was of one size in the picture is of one size in the translation: not one paragraph
