@@ -6,7 +6,7 @@ left to right, a light on the edge where it changes, and only as far as the text
 No API, no keys, no clipboard, nothing read off the screen. One layer is opened for a moment, far off the screen; the
 others are only asked what they would draw. No cost.
 usage: test_convert_look.py [app dir]"""
-import ctypes, os, sys, time
+import ctypes, os, sys, threading, time
 from _app import APP
 from PIL import Image, ImageChops, ImageDraw
 import layered
@@ -428,6 +428,37 @@ for n, picture in enumerate(seen):
         assert same(picture.crop((6, 117, 594, 144)), was.crop((6, 117, 594, 144))), (n, "the old text went before the typing got to it")
 half = next(n for n, picture in enumerate(seen) if typed(picture, 92, 38) >= 19)
 assert tops[half] == 80 and what(seen[half], 23 + 14 * 33, 100) == "old", "the old text ahead of the typing is gone too soon"
+# The program takes a moment to draw the new text, and what is beneath the layer may go on changing for a while (the
+# layer waits for it to stand still before the typing sets off). It does not go on showing the old picture all that
+# while: what was above the box has gone up at once, on the real screen, and a picture of where it was, left lying in
+# the room the box may grow into, shows a line of it twice. From the first look that finds the screen changed, the
+# layer shows the box as it is before the typing (as tall as it was, its old text in it) and nothing else
+still_changing, on_glass = [], []
+
+
+def not_still_yet():
+    """What is beneath the layer: the new text is in, and for the first few looks something in the box is still
+    changing. (Each time it is looked at, what lies on the glass at that moment is noted.)"""
+    on_glass.append(waiting_glass.image())
+    im = is_now.copy()
+    if len(on_glass) <= 4:
+        ImageDraw.Draw(im).rectangle((300, 120, 330 + 20 * len(on_glass), 140), fill=INK)
+    return im
+
+
+waiting = fx.Change((100, 120, 700, 310), was, 1.0, under=not_still_yet, core=(0, 80, 600, 150), where=lambda: (0, 28, 600, 150))
+waiting_glass = Glass(waiting)
+assert waiting_glass.frame(waiting.start + 0.01)
+waiting.go(0)
+while waiting_glass.frame(waiting.go_at + len(still_changing) / 60):
+    still_changing.append(waiting_glass.image())
+    assert len(still_changing) < 600, "the layer does not end"
+assert len(on_glass) >= 5 and same(on_glass[0], was), len(on_glass)   # (at the first look nothing is known yet: the old picture lies there)
+for n, lying in enumerate(on_glass[1:5], 1):   # the screen had changed at the first look; it is still changing at these
+    assert lying.getchannel("A").crop((0, 0, 600, 25)).getbbox() is None, (n, "the old picture still lies over what is above the box, though the screen has changed")
+    before_typing = Image.alpha_composite(is_now.convert("RGBA"), lying)
+    assert box_top(before_typing) == 80 and same(before_typing.crop((6, 86, 594, 144)), was.crop((6, 86, 594, 144))), (n, "the box is not shown as it is before the typing")
+assert same(Image.alpha_composite(is_now.convert("RGBA"), still_changing[-1]).crop((0, 0, 600, 112)), is_now.crop((0, 0, 600, 112)))
 # the same when the box has a bar of its own to scroll its text by, at its right edge (a box in a page, whose text has
 # become more than it shows). The bar's knob stands across the lines, in the rows between them too. It is not a
 # letter of any of them, and the lines are found as they are: the box grows a line at a time all the same. It does not
@@ -1137,6 +1168,11 @@ class Fake:
         story.append(self.name + " up")
         return True
 
+    def landed(self, where=None):   # (the new text is in: said before the layer is told to go)
+        self.said_landed = where
+        self.shown_early = threading.Event()
+        self.shown_early.set()
+
     def go(self, after=0.0, where=None, pages=None):
         if self.go_at is None:
             self.go_at, self.told, self.pages = after, where, pages
@@ -1162,6 +1198,7 @@ assert story == ["cover up", "cover goes", "change up"] and look.change.box == O
 assert look.change.core == (0, 4, 600, 64) and look.change.spill == 4, (look.change.core, look.change.spill)   # (where in that the box itself is)
 look.replaced()                    # it is in
 assert look.change.told == (0, 4, 600, 64), look.change.told   # the layer is told where the box is now: it cannot ask later, the conversion is over by then
+assert look.change.said_landed == (0, 4, 600, 64)             # ... and that the new text is in, before it is told to go
 # what is beneath the layer is asked of the box's own window, not looked for on the screen: there the layer itself is seen
 asked = []
 fx.window_part = lambda window, box: asked.append((window, box)) or Image.new("RGB", (box[2] - box[0], box[3] - box[1]), PAPER)

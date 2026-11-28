@@ -624,8 +624,20 @@ class Change(Cover):
         self.where = where or (lambda: None)
         self.told = None  # where the box is now, as go() was told
         self.pages = None  # what the box shows from the top of its text down, when it holds more than it shows (see go())
+        self.landed_at = None  # when the new text went in beneath the layer (None: it has not yet)
+        self.shown_early = threading.Event()  # set once the layer shows the box as it is before the typing, and nothing else
         self.spill = max(2, round(3 * scale)) if spill is None else spill
         super().__init__(box, picture, scale)
+
+    def landed(self, where=None):
+        """The new text is in beneath the layer, though the typing is not to set off yet (where: where in the layer
+        the box is now, if the caller knows). From now on the layer looks at the screen, and as soon as that shows
+        the new text it stops showing the old picture round the box: what was above the box may have gone up, all at
+        once, and a picture of where it was would show a line of it twice. It shows the box as it is before the
+        typing (as tall as it was, its old text in it) and nothing else. go() says this too."""
+        if self.landed_at is None:
+            self.told = where or self.told
+            self.landed_at = time.perf_counter()
 
     def go(self, after=0.0, where=None, pages=None):
         """where: where in the layer the box is now that the new text is in, if the caller knows. pages: for a box
@@ -634,6 +646,8 @@ class Change(Cover):
         picture)]. Each has something in it of the one before. The layer then does not look at the screen itself."""
         if self.go_at is None:
             self.told, self.pages = where or self.told, pages or None
+        if self.landed_at is None:
+            self.landed_at = time.perf_counter()
         super().go(after)
 
     def prepare(self):
@@ -650,6 +664,8 @@ class Change(Cover):
         coming.putdata([round(255 * (1 - i / self.comes)) for i in range(self.comes)])
         self.coming = coming
         self.lines = None    # the lines of the typing (known when it sets off)
+        self.typing = False  # has the typing set off?
+        self.early = None    # the first look at the screen that showed the new text: the layer was laid out by it, for the time being
         self.simple = False  # the screen could not be read: the old picture is simply taken away
         self.stage = None    # how many lines tall the box is in what the layer shows now
         self.hold = None     # where the top of the caret is kept out of sight, and what is shown there: (box, picture)
@@ -779,10 +795,10 @@ class Change(Cover):
         return types.SimpleNamespace(tall=tall, still=(r0, r1), down=down, first=first, pitch=pitch, count=count, full=full, bar=bar, beside=beside,
                                      top=top, last=last, stroke=stroke, row=(y0 + row_top - down, y0 + row_bottom - down))
 
-    def _lay_out(self):
+    def _lay_out(self, look=None):
         """The new text is in. Where its lines are, how the box has grown, and the way the typing goes: for each line
         [how far along the way it begins, how far its text reaches, how far it is settled]. Returns the length of the
-        whole way."""
+        whole way. look: what is beneath the layer, when it has been looked at already."""
         self.inset = inset = max(4, round(6 * self.scale))
         room = round(self.ROOM * self.scale)
         self.was = self.picture.convert("RGB")
@@ -808,7 +824,7 @@ class Change(Cover):
                 log.warning("Convert: the views of a text that is more than its box shows could not be put together (%s)", type(e).__name__)
             now = long.top if long else self._as_layer(self.pages[-1][1])
         else:
-            now = self._beneath()
+            now = look if look is not None else self._beneath()
         self.now = now
         inside = now.crop(self.at)
         self.paper = max(inside.getcolors(inside.width * inside.height), key=lambda found: found[0])[1]
@@ -1389,6 +1405,54 @@ class Change(Cover):
                 out.paste(Image.alpha_composite(under, over), (ix0 - a, iy0 - top))
         return out
 
+    def _box_changed(self, look):
+        """Does a look at the screen show another text in the box than the layer's picture has? (Where the box was:
+        what is round it may be changing by itself all the while. More than a caret coming on or going off.)"""
+        if self.before is not None and self.before.size == (self.width, self.height):
+            shown = self.before.convert("RGB")  # (the window as it drew itself then: like for like)
+        else:
+            shown = self.picture.convert("RGB")
+        part = self._within(self.core) or (0, 0, self.width, self.height)
+        marks = ImageChops.difference(look.crop(part), shown.crop(part)).convert("L").point(lambda v: 255 if v > 10 else 0)
+        return marks.histogram()[255] > round(60 * self.scale * self.scale)
+
+    def _get_ready(self, told, updates):
+        """Between the new text going in and the typing setting off (told: go() has been said, and its time has
+        come). The program takes a moment to draw the new text, and what it draws may go on changing for a while; it
+        is looked at once each time this is asked. Returns True when the typing may set off: the layer is laid out
+        by the screen as it stands still (or by what it was given: see go()).
+        Until then the old picture is not left lying over everything: from the first look that shows the new text,
+        the layer is laid out by that, for the time being, and shows the box as it is before the typing and nothing
+        else (in `updates`)."""
+        if told and self.pages:  # (all it needs was handed to it: the screen is not looked at)
+            self.distance = self._lay_out()
+            return True
+        if self.early is not None and not told:
+            return False  # (shown as it is before the typing; the caller has yet to say go)
+        look = self._as_layer(self.under())
+        late = time.perf_counter() > self.landed_at + self.SETTLE  # (a text replaced by the very same text changes nothing)
+        if self.early is None:
+            if not late and not self._box_changed(look):
+                time.sleep(0.03)
+                return False
+            self.distance = self._lay_out(look)
+            self.early, self.looks = look, [look]
+            updates.append((0, 0, self.width, self.height, layered.premultiplied_bgra(self._whole(self.m, 1))))
+            self.shown_early.set()
+            return False
+        # (standing still: as it was at the two looks before. But for something small that goes on changing by itself,
+        # a wheel that turns, a clock: it never stands still, and the layer may lie over all of a window)
+        little = max(400, self.width * self.height // 400)
+        still = len(self.looks) >= 2 and all(
+            ImageChops.difference(look, earlier).convert("L").point(lambda v: 255 if v > 10 else 0).histogram()[255] <= little for earlier in self.looks[-2:])
+        self.looks = self.looks[-1:] + [look]
+        if not still and not late:
+            time.sleep(0.03)
+            return False
+        if ImageChops.difference(look, self.early).getbbox() is not None:
+            self.distance = self._lay_out(look)  # (it went on changing after that first look: by how it stands now)
+        return True
+
     def draw(self, now):
         if self.simple:
             return Cover.draw(self, now)
@@ -1398,19 +1462,24 @@ class Change(Cover):
             self.laid = True
         if self.go_at is None and now - self.start > self.WAIT:
             self.go_at = now
-        if self.go_at is None or now < self.go_at:
-            return 1.0, updates
-        if self.lines is None:
-            began = time.perf_counter()
+        if not self.typing:
+            told = self.go_at is not None and now >= self.go_at
+            if not told and self.landed_at is None:
+                return 1.0, updates
             try:
-                self.distance = self._lay_out()
+                ready = self._get_ready(told, updates)
             except Exception as e:  # the screen cannot be read: the old picture is taken away across the whole of it, with no light
                 log.warning("Convert: what is under the picture of the box could not be read (%s)", type(e).__name__)
                 self.simple, self.lines = True, None
-            self.go_at += time.perf_counter() - began  # (however long that took, the typing is played in full)
-            if self.simple:
+                if told:
+                    self.go_at = now
                 more = Cover.draw(self, now)
                 return more and (more[0], updates + more[1])
+            finally:
+                self.shown_early.set()  # (nobody waits for it any longer than this)
+            if not ready:
+                return 1.0, updates
+            self.typing, self.go_at, self.stage = True, now, None  # (however long that took, the typing is played in full)
             longest = min(self.MOST, self.LONGEST + self.MORE * (self.total - 1))
             self.took = min(longest, max(self.SHORTEST, self.distance / (self.SPEED * self.scale)))
         p = max(0.0, (now - self.go_at) / self.took)
@@ -1627,8 +1696,10 @@ class Look:
                     # (a box that now scrolls what is in it says it is as tall as all its text: only what is seen of it)
                     r = seen_part(r, self.session.box_lines(), lambda part: window_part(window, part), room=self.room)
                     where = (int(r[0]) - box[0], int(r[1]) - box[1], int(r[2]) - box[0], int(r[3]) - box[1])
-                    if self.everything:
-                        pages, back = self._from_the_top(r, where)
+                # (the layer need not go on showing the old picture round the box while a long text is looked through)
+                self.change.landed(where)
+                if r and self.everything:
+                    pages, back = self._from_the_top(r, where)
             except Exception:
                 log.exception("Convert: where the input box is now could not be asked")
             self.change.go(0.02, where=where, pages=pages)
@@ -1673,6 +1744,7 @@ class Look:
         step = height - max(near, height / 4)
         if hidden < 4 * self.scale or step < 8 or math.ceil(hidden / step) > 1 + self.MOST_VIEWS:
             return None, None
+        self.change.shown_early.wait(0.3)  # (the layer has its own first look at the screen before the box is sent anywhere)
         last = self.change._beneath()  # (looked at once the new text is drawn)
         back = (at, last, where)
         try:
