@@ -411,7 +411,8 @@ class ResultOverlay:
         menu.add_separator()
         menu.add_command(label=t("重新翻译"), command=self.retranslate)
         menu.add_separator()
-        menu.add_command(label=t("关闭"), accelerator="Esc", command=self.close)
+        # (not self.close itself: the window is the menu's own, and is closed when the menu is gone. See retranslate)
+        menu.add_command(label=t("关闭"), accelerator="Esc", command=lambda: app.root.after(120, self.close))
         for widget in (win, c):
             widget.bind("<Escape>", lambda e: self.close())
             widget.bind("<Button-3>", self._show_menu)
@@ -576,7 +577,8 @@ class ResultOverlay:
 
         # Not from within the menu's own command. The menu is this window's, and while its entry is carried out
         # Windows is still taking the menu down: closing the window there, and making the next one, has ended the
-        # whole program (or left an empty window behind). A moment later the menu is gone
+        # whole program (or left an empty window behind; from the entry "Close", the menu itself stayed on the
+        # screen, an empty grey box). A moment later the menu is gone
         self.app.root.after(120, again)
 
     def _press(self, e):

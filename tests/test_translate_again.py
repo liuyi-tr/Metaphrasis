@@ -103,13 +103,13 @@ def menu_window():
     return found[0] if found else None
 
 
-def choose_again():
+def choose_again(keys=(0x28, 0x28, 0x28, 0x28, 0x0D)):
     """From another thread, as a hand would do it: when the menu is open, down to its fourth entry, and Enter."""
     end = time.perf_counter() + 5
     while time.perf_counter() < end and not menu_window():
         time.sleep(0.02)
     menu = menu_window()
-    for key in (0x28, 0x28, 0x28, 0x28, 0x0D) if menu else ():
+    for key in keys if menu else ():
         user32.PostMessageW(menu, 0x0100, key, 0)
         user32.PostMessageW(menu, 0x0101, key, 0)
         time.sleep(0.05)
@@ -164,6 +164,22 @@ wait(0.6)
 assert job.overlay.alive and done == [] and len(toasts) == 1 and [j for j in app.jobs if j not in before] == [], (done, toasts)
 job.overlay.close()
 print("3 OK asked for while the translation is still awaited, it says to wait and does nothing else")
+
+# 4 ---- the menu's last entry, "Close": the same holds for it. Closed from within the entry's own command, while
+# Windows was still taking the menu down, the window was gone but the menu stayed on the screen, an empty grey
+# box that nothing took away (seen in both runs of the live test). The window is closed a moment later
+job = shown()
+job.overlay.menu.invoke("end")            # (the entry's command, carried out as the menu carries it out)
+assert job.overlay.alive and done == [], ("closed from within the menu's own command", done)
+wait(0.6)
+assert not job.overlay.alive and done == [("closed", False)], (job.overlay.alive, done)
+# ... and chosen in the menu itself (opened as a right click opens it; up to its last entry, and Enter)
+job = shown()
+threading.Thread(target=choose_again, args=((0x26, 0x0D),), daemon=True).start()
+job.overlay._show_menu(types.SimpleNamespace(x_root=FAR[0] + 40, y_root=FAR[1] + 40))
+wait(1.0)
+assert not job.overlay.alive and menu_window() is None and errors == [], (job.overlay.alive, menu_window(), errors)
+print("4 OK \"close\" in the menu closes the window when the menu is gone, not from within the menu's own command")
 
 for w in list(app.windows):
     try:
