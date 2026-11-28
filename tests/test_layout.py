@@ -497,6 +497,22 @@ for said in ("动态工作流（Dynamic workflow）", "动态工作流 (Dynamic 
     parts = []
     render.render_translation(label17, [OcrLine(0, term, (30, 28, round(30 + f14.getlength(term)), 44))], [NS(line_ids=[0], translation=said)], {}, lang="zh", parts=parts)
     assert len(parts) == 1 and "".join(text for _, _, text, _ in parts[0]["lines"]).startswith("动态工作流"), (said, parts)
+# (there was room for all of it here, and all of it is written, in one line)
+assert len(parts[0]["lines"]) == 1 and "Dynamic workflow" in parts[0]["lines"][0][2], parts
+# ... where there is no room for it (a label at the edge of a card, a mark before it), it is written without the
+# brackets: they only say what stood there before. With them it was two tiny lines, one under the other
+card = gdi_text.draw(white, [(247, 68, term, f14, (110, 110, 110))])
+ImageDraw.Draw(card).rounded_rectangle((33, 20, round(247 + f14.getlength(term)) + 18, 90), radius=12, outline=(215, 215, 215))
+ImageDraw.Draw(card).ellipse((231, 58, 239, 66), fill=(200, 90, 60))
+at_edge = [OcrLine(0, term, (247, 56, round(247 + f14.getlength(term)), 72))]
+for said in ("动态工作流（Dynamic workflow）", "动态工作流 (Dynamic workflow)"):
+    parts = []
+    render.render_translation(card, at_edge, [NS(line_ids=[0], translation=said)], {}, lang="zh", parts=parts)
+    assert [(text, font.size >= 13) for _, _, text, font in parts[0]["lines"]] == [("动态工作流", True)], (said, parts[0]["lines"])
+# (brackets that say something else are the translation's own, and stay, however small)
+parts = []
+render.render_translation(card, at_edge, [NS(line_ids=[0], translation="动态工作流程编排（实验性功能，仅限内部）")], {}, lang="zh", parts=parts)
+assert "实验性功能" in "".join(text for _, _, text, _ in parts[0]["lines"]), parts[0]["lines"]
 print("17 OK a line of which the model read more than the OCR did, and left as it is, is not drawn again; a term with its source in brackets is")
 # 18 ---- a word is a word in every language that writes in letters: it is not broken at a letter with a mark on it
 # (German "überarbeiteter" came out as "ü" at the end of one line and "berarbeiteter" at the start of the next), nor

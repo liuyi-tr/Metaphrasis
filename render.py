@@ -105,6 +105,17 @@ def _more_read(source, translation):
     return not (bracketed and normalize(bracketed.group(1)) == was)
 
 
+def _without_gloss(source, translation):
+    """The translation without its own source in brackets at its end ("动态工作流（Dynamic workflow）": "动态工作流"),
+    if that is how it ends; else None. (Its own source: the same word, give or take an ending, "Agents" and "Agent".)"""
+    bracketed = re.search(r"\s*[（(]([^（()）]*)[)）]\s*$", translation)
+    if not bracketed or not translation[:bracketed.start()].strip():
+        return None
+    was, inside = normalize(source), normalize(bracketed.group(1))
+    same = len(inside) >= 3 and abs(len(was) - len(inside)) <= 2 and (was.startswith(inside) or inside.startswith(was))
+    return translation[:bracketed.start()].rstrip() if same else None
+
+
 _MARKS = "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007"  # stand in a text that is laid out for the pictures carried along in it
 
 
@@ -835,6 +846,13 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
                     if need <= area[1] - room:  # (one line, all of it: nothing hangs over into the space before the next item)
                         area, fitted, inner_w = (area[1] - need, area[1]), (trial, [whole]), need
                         break
+            if fitted is None and _without_gloss(source, translation):
+                # What does not fit its place at all, and ends with its own source in brackets (a term, and how the
+                # page calls it: "动态工作流（Dynamic workflow）"): without the brackets, then. They only say what
+                # stood there before; in two tiny lines, one under the other, nobody reads them
+                translation = _without_gloss(source, translation)
+                text_lines = wrap(translation, font, inner_w, extra)
+                fitted = (max_size, text_lines) if len(text_lines) <= len(rows) else _fit(translation, inner_w, inner_h, max_size, min_size, bold, extra)
             if fitted is None:
                 # doesn't fit at all: minimum size, extend the background downwards, but never over another text block below
                 fits = False
