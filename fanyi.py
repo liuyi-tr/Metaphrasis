@@ -1139,9 +1139,11 @@ class App:
         item = pystray.MenuItem
         act = self._act
 
-        def lang_items(kind, is_current):  # language names are written in their own language, not translated
+        def lang_items(kind, is_current, languages=i18n.LANGUAGES):  # language names are written in their own language, not translated
             return [item(name, act(f"{kind}:{code}"), checked=(lambda it, c=code: is_current(c)), radio=True)
-                    for code, name in i18n.LANGUAGES]
+                    for code, name in languages]
+
+        into = i18n.LANGUAGES + i18n.MORE_LANGUAGES  # what a text can be translated or converted into: more than the interface is in
 
         return pystray.Menu(
             item(lambda it: t("截图翻译    {hotkey}", hotkey=self.labels['capture']), act("capture"), default=True),
@@ -1151,9 +1153,9 @@ class App:
                 pystray.Menu.SEPARATOR,
                 item(lambda it: t("切换快捷键：{hotkey}", hotkey=self.labels['toggle']), lambda icon, it: None, enabled=False),
             )),
-            item(lambda it: t("译文语言"), pystray.Menu(*lang_items("target", lambda c: settings.lang_code(self.cfg.target_language) == c))),
+            item(lambda it: t("译文语言"), pystray.Menu(*lang_items("target", lambda c: settings.lang_code(self.cfg.target_language) == c, into))),
             item(lambda it: t("输入框转换成"), pystray.Menu(
-                *lang_items("convert", lambda c: settings.lang_code(self.cfg.convert_language) == c),
+                *lang_items("convert", lambda c: settings.lang_code(self.cfg.convert_language) == c, into),
                 pystray.Menu.SEPARATOR,
                 item(lambda it: t("快捷键：{hotkey}", hotkey=self.labels['convert'] or t("已关闭")), lambda icon, it: None, enabled=False),
             )),

@@ -867,9 +867,22 @@ for code in i18n.CODES:
     top = {it.text: it for it in app._build_menu().items if str(it) != "- - - -"}
     sub = top[i18n.t("输入框转换成")].submenu.items
     names = [it.text for it in sub if str(it) != "- - - -"]
-    assert names[:5] == [n for _, n in i18n.LANGUAGES] and names[5] == i18n.t("快捷键：{hotkey}", hotkey="Alt+1") and not sub[-1].enabled, names
-    assert [it.checked for it in sub[:5]] == [False, False, False, True, False]
-print("6 OK history follows the switch; the tray entry lists the five languages and shows the hotkey")
+    into = [n for _, n in i18n.LANGUAGES + i18n.MORE_LANGUAGES]   # the interface's five languages, and four more a text can be converted into
+    assert len(into) == 9 and names[:9] == into and names[9] == i18n.t("快捷键：{hotkey}", hotkey="Alt+1") and not sub[-1].enabled, names
+    assert [it.checked for it in sub[:9]] == [False, False, False, True, False, False, False, False, False]
+# one of the further languages, chosen from the tray: written to the config file by its own name, ticked, and asked for
+for code, name in (("fr", "Français"), ("es", "Español"), ("de", "Deutsch"), ("pt", "Português")):
+    app._tray_action("convert:" + code)
+    assert settings.load_config().convert_language == name == app.cfg.convert_language and settings.lang_code(name) == code, (code, settings.load_config().convert_language)
+    sub = {it.text: it for it in app._build_menu().items if str(it) != "- - - -"}[i18n.t("输入框转换成")].submenu.items
+    assert [it.text for it in sub if it.checked] == [name], [it.text for it in sub if it.checked]
+    app._tray_action("target:" + code)
+    assert settings.load_config().target_language == name and app.cfg.target_language == name
+reset()
+go()
+assert asked == [("我明天再回你", "Português")], asked
+assert [settings.lang_code(n) for n in ("French", "法语", "español", "German", "德语", "葡萄牙语", "Italiano")] == ["fr", "fr", "es", "de", "de", "pt", "other"]
+print("6 OK history follows the switch; the tray entry lists the nine languages and shows the hotkey")
 print("ALL OK")
 sys.stdout.flush()
 os._exit(0)

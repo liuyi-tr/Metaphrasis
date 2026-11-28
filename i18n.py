@@ -5,8 +5,10 @@ Supported: 简体中文, 繁體中文, English, 日本語, 한국어. Logs are E
 import ctypes
 
 LANGUAGES = [("zh", "简体中文"), ("zh-tw", "繁體中文"), ("en", "English"), ("ja", "日本語"), ("ko", "한국어")]
+# ... and languages a text can be translated or converted into besides: the interface is not in these
+MORE_LANGUAGES = [("fr", "Français"), ("es", "Español"), ("de", "Deutsch"), ("pt", "Português")]
 CODES = [code for code, _ in LANGUAGES]
-NAMES = dict(LANGUAGES)
+NAMES = dict(LANGUAGES + MORE_LANGUAGES)
 _current = "zh"
 
 

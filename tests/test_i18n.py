@@ -69,8 +69,14 @@ for code in i18n.CODES:
     assert t("译文语言") in subs and t("界面语言") in subs and t("显示模式") in subs, list(subs)
     tgt = [(it.text, it.checked) for it in subs[t("译文语言")].items]
     ui = [(it.text, it.checked) for it in subs[t("界面语言")].items]
-    assert [x[0] for x in tgt] == [n for _, n in i18n.LANGUAGES] and [x[1] for x in tgt] == [n == "日本語" for _, n in i18n.LANGUAGES], tgt
-    assert [x[1] for x in ui] == [c_ == code for c_, _ in i18n.LANGUAGES], (code, ui)
+    # a text can be translated into more languages than the interface is in: those come after its own five
+    into = i18n.LANGUAGES + i18n.MORE_LANGUAGES
+    assert [n for _, n in into[5:]] == ["Français", "Español", "Deutsch", "Português"], into
+    assert [x[0] for x in tgt] == [n for _, n in into] and [x[1] for x in tgt] == [n == "日本語" for _, n in into], tgt
+    assert [x[0] for x in ui] == [n for _, n in i18n.LANGUAGES] and [x[1] for x in ui] == [c_ == code for c_, _ in i18n.LANGUAGES], (code, ui)
+    fake.cfg.target_language = "Deutsch"   # (written to the config file by its own name: the entry is ticked by that)
+    assert [it.checked for it in fanyi.App._build_menu(fake).items[2].submenu.items] == [n == "Deutsch" for _, n in into]
+    fake.cfg.target_language = "日本語"
     if code == "en":
         assert "Target language" in labels and "Interface language" in labels and "Quit" in labels, labels
 print("3 OK 托盘菜单")

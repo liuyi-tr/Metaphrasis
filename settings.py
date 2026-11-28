@@ -497,12 +497,18 @@ _LANG_ALIASES = {
     "en": ("en", "en-us", "en-gb", "english", "英文", "英语", "英語"),
     "ja": ("ja", "jp", "ja-jp", "japanese", "日文", "日语", "日本語", "日本语"),
     "ko": ("ko", "kr", "ko-kr", "korean", "韩文", "韩语", "韓文", "한국어", "朝鲜语"),
+    "fr": ("fr", "fr-fr", "french", "français", "francais", "法文", "法语", "法語"),
+    "es": ("es", "es-es", "spanish", "español", "espanol", "西班牙文", "西班牙语", "西班牙語"),
+    "de": ("de", "de-de", "german", "deutsch", "德文", "德语", "德語"),
+    "pt": ("pt", "pt-pt", "pt-br", "portuguese", "português", "portugues", "葡萄牙文", "葡萄牙语", "葡萄牙語"),
 }
 _LANG_LABELS = {"zh": "简体中文", "zh-tw": "繁體中文", "en": "英文（English）", "ja": "日文（日本語）", "ko": "韩文（한국어）"}
 
 
 def lang_code(name):
-    """Normalize a target language the user typed to a code: zh / zh-tw / en / ja / ko; anything else is "other" (translated by the name as written)."""
+    """Normalize a target language the user typed to a code: zh / zh-tw / en / ja / ko, and fr / es / de / pt (those
+    four only so that the tray can tick them: they are translated by the name as written); anything else is "other"
+    (translated by the name as written)."""
     key = (name or "").strip().lower()
     for code, names in _LANG_ALIASES.items():
         if key in names:
