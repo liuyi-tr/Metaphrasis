@@ -528,6 +528,14 @@ def _carried(members, translation, framed, memo):
         share = sum(len(m.text) for m in members[:order.index(tag.id)]) / total  # how far into the block it stands
         hit = min(found, key=lambda m: abs(m.start() / max(1, len(translation)) - share))
         a, b = hit.start(), hit.end()
+        # (the frame may hold more than the OCR read of it, at one end: a word of code it could make nothing of. The
+        # model read that from the picture and wrote it next to the tag's word: it is in the tag's picture, and is
+        # not written out beside it a second time)
+        unread = tag.box[3] - tag.box[1]
+        if tag.frame[2] - tag.box[2] > unread:
+            b += len(re.match(r" ?[\x21-\x7e]*", translation[b:]).group())
+        if tag.box[0] - tag.frame[0] > unread:
+            a -= len(re.search(r"[\x21-\x7e]* ?$", translation[:a]).group())
         a -= translation[a - 1:a] == " "
         b += translation[b:b + 1] == " "
         tags[_MARKS[len(tags)]] = tag

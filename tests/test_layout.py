@@ -390,4 +390,74 @@ parts = []
 render.render_translation(counts, signs, [NS(line_ids=[0], translation="77 个赞"), NS(line_ids=[2], translation="803")], {}, lang="zh", parts=parts)
 assert [p["key"] for p in parts] == [(0,), (2,)], [p["key"] for p in parts]
 print("15 OK a count with a small sign before it, which the OCR read as a character or two, is left as the picture has it")
+
+# 16 ---- code labels in a sentence: a word or several on a small grey patch of their own (no line round it). A real
+# case, kept as it was on the screen: three lines of a list in a README, with the words as the OCR gave them. (It did
+# not read the last word on one of the patches, <keys>.)
+labels_img = Image.open(os.path.join(HERE, "data", "code_labels.png")).convert("RGB")
+
+
+def words_of(row):
+    """"word:x0,y0,x1,y1 ..." -> the words of a line as the OCR engine reports them."""
+    found = []
+    for item in row.split(" "):
+        word, box = item.rsplit(":", 1)
+        x0, y0, x1, y1 = (int(v) for v in box.split(","))
+        found.append(NS(text=word, bounding_rect=NS(x=x0, y=y0, width=x1 - x0, height=y1 - y0)))
+    return found
+
+
+labels = lines_of(labels_img,
+    words_of("Pick:39,10,61,22 the:64,11,83,22 language:86,11,139,25 under:142,11,176,22 Convert:179,11,225,22 typed:228,11,261,25 text:265,12,288,22 to:291,12,303,22 "
+             "in:307,10,317,22 the:320,11,339,22 tray:342,12,364,25 menu,:368,13,402,23 or:406,13,418,22 write:421,10,450,22 convert_language:457,12,553,24 in:561,10,571,21 "
+             "config.ini:579,12,639,24 ;:642,13,646,23 any:649,13,670,25"),
+    words_of("language:39,31,91,45 works.:94,31,130,42 To:133,31,147,42 change:150,30,191,45 the:194,30,213,42 hotkey,:217,31,257,45 add:261,31,283,42 a:286,33,292,42 "
+             "line:296,30,317,42 convert:324,32,366,42 =:372,36,378,41 under:428,31,461,42 [hotkey]:470,32,516,44 ;:520,34,524,43 to:527,32,539,42 do:543,31,558,42 "
+             "without:561,30,604,42 the:607,31,626,42 feature:629,30,670,42"),
+    words_of("altogether,:38,51,99,65 write:103,50,131,62 convert:139,53,181,62 =:186,56,193,61 off:198,52,217,62 there,:224,51,256,63 and:260,51,281,62 Alt:285,50,301,62 "
+             "+:305,53,312,60 1:317,51,322,62 stays:327,52,355,65 with:358,50,382,62 your:385,53,412,65 other:414,51,445,62 programs.:448,53,505,65"))
+framed = {l.text: l.frame for l in labels if l.frame}
+# each patch is one label, as wide as the patch is and no wider: a sign that stands right against it (the semicolon
+# after config.ini and after [hotkey]) is not in it; and the words on one patch are one label, whatever their heights
+PATCHES = {"convert_language": (453, 9, 557, 26), "config.ini": (574, 9, 643, 26), "convert =": (320, 29, 424, 46), "[hotkey]": (464, 29, 521, 46),
+           "convert = off": (134, 49, 221, 67)}
+assert sorted(framed) == sorted(PATCHES), sorted(framed)
+for text, (x0, y0, x1, y1) in PATCHES.items():
+    f = framed[text]
+    assert (f[0], f[2]) == (x0, x1) and abs(f[1] - y0) <= 1 and abs(f[3] - y1) <= 1, (text, f, (x0, y0, x1, y1))
+assert [l.text for l in labels if not l.frame] == ["Pick the language under Convert typed text to in the tray menu, or write", "in", "; any",
+                                                   "language works. To change the hotkey, add a line", "under", "; to do without the feature",
+                                                   "altogether, write", "there, and Alt + 1 stays with your other programs."], [l.text for l in labels if not l.frame]
+# carried along with the translation, each is the picture of its patch and nothing else: no semicolon comes with it,
+# and what the OCR did not read on a patch (<keys>) is not written out a second time beside its picture
+said = ("在托盘菜单的“Convert typed text to”下选择语言，或者在 config.ini 中写入 convert_language；任何语言都可以。要更换热键，就在 [hotkey] 下添加一行 "
+        "convert = <keys>；要完全不用这个功能，就在那里写 convert = off，这样 Alt + 1 仍归你的其他程序使用。")
+parts = []
+out16 = render.render_translation(labels_img, labels, [NS(line_ids=[l.id for l in labels], translation=said)], {}, lang="zh", parts=parts)
+assert len(parts) == 1 and len(parts[0]["stamps"]) == 5, [len(p["stamps"]) for p in parts]
+written = "".join(text for _, _, text, _ in parts[0]["lines"])
+assert not any(word in written for word in ("config.ini", "convert", "<keys>", "hotkey", "off", ";")) and written.count("；") == 2, written
+there = []   # which label each picture in the text is
+for _, place in parts[0]["stamps"]:
+    stamped = out16.crop(place)
+    there += [text for text, frame in framed.items() if stamped.size == (frame[2] - frame[0], frame[3] - frame[1]) and ImageChops.difference(stamped, labels_img.crop(frame)).getbbox() is None]
+assert sorted(there) == sorted(PATCHES), (there, "the labels are not all there as they were, each once")
+for text, frame in framed.items():
+    edge = labels_img.crop((frame[2] - 2, frame[1], frame[2], frame[3]))
+    assert min(min(p) for p in edge.getdata()) > 200, (text, "something that stood against the label came along with it")
+# ... and plain words are no labels: between the line above and the line below, a short word (the "is" of the second
+# of these lines) has ink over it and ink under it, the strokes of other letters, which are no frame. (Another real
+# case, from the same page: three lines of running text.)
+plain_img = Image.open(os.path.join(HERE, "data", "plain_lines.png")).convert("RGB")
+plain = lines_of(plain_img,
+    words_of("What:38,8,69,19 goes:72,10,99,22 in:103,7,113,18 is:117,7,125,19 real:129,7,149,19 text::153,9,177,19 Ctrl:180,7,200,19 +:204,10,212,17 Z:216,8,223,19 in:227,7,237,19 "
+             "that:240,7,263,19 program:267,10,315,22 takes:319,7,349,19 it:352,7,359,19 back.:363,7,392,19"),
+    words_of("If:39,29,47,40 you:49,32,70,44 click:74,29,99,41 somewhere:102,30,167,41 else:170,30,192,41 while:195,29,225,41 it:229,29,236,41 is:240,29,248,41 working,:251,29,299,44 "
+             "that:303,30,326,41 is:329,29,338,41 fine::341,29,365,41 once:368,32,396,41 your:399,32,425,44 hands:428,29,463,41 have:466,30,492,41 been:496,29,524,41 off:527,29,544,41 "
+             "the:546,30,565,41 keyboard:568,30,621,44 for:624,29,641,41 a:644,32,650,41"),
+    words_of("moment,:39,50,89,61 the:92,49,111,60 program:115,51,163,63 goes:167,51,194,63 back:198,49,224,60 to:227,50,239,60 the:242,49,261,60 input:265,48,294,62 box,:298,49,321,61 "
+             "replaces:325,49,371,62 the:374,49,393,60 text,:396,50,420,61 and:423,49,445,60 returns:449,50,489,60 you:492,51,513,63 to:516,50,528,60 where:531,49,566,60 you:569,51,590,63 "
+             "were.:594,51,624,60 If:628,48,635,59 it:638,48,646,60"))
+assert all(l.frame is None for l in plain) and len(plain) == 3, [(l.text[:30], l.frame) for l in plain]
+print("16 OK code labels on a grey patch: each patch is one label, as wide as it is; a sign against it is not part of it, and what the OCR missed on it is not written twice; plain words are no labels")
 print("ALL OK")

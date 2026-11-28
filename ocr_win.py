@@ -116,17 +116,20 @@ APART = 0.5  # of the line's height: a gap this wide between two words of a line
 def _frames(img, boxes):
     """For each word of a line (its box in the picture): the box of the small frame drawn round it, or None.
 
-    A tag at the end of a sentence, a key in "press Ctrl + K": a word or two in a frame of their own, in a smaller
-    size. A frame is seen as a line of ink above the word and another below it, closed at the sides, and ending near
-    the words that stand in it (so not a rule that runs on, nor the lines of a table, nor the border of a note or a
-    panel that holds more than those words). When one frame holds every word of the line (a button, a field), the
-    line is simply text in a frame, and nothing is said."""
+    A tag at the end of a sentence, a key in "press Ctrl + K", a piece of code in a sentence: a word or two in a
+    frame of their own, in a smaller size. A frame is seen as a line of ink above the word and another below it,
+    closed at the sides (a line drawn round the words, or a patch of colour behind them: then it is all of the
+    patch, the same for every word on it). It holds those words and no other word of the line (so not a rule that
+    runs on, nor the lines of a table, nor the border of a note or a panel in which more stands); and what stands
+    right against it, a sign after the tag with no space between, is not part of it. When one frame holds every
+    word of the line (a button, a field), the line is simply text in a frame, and nothing is said."""
     if len(boxes) < 2:
         return [None] * len(boxes)
     tall = max(b[3] - b[1] for b in boxes)
     left, top = max(0, min(b[0] for b in boxes) - 2 * tall), max(0, min(b[1] for b in boxes) - tall)
-    region = img.crop((left, top, min(img.width, max(b[2] for b in boxes) + 2 * tall), min(img.height, max(b[3] for b in boxes) + tall)))
-    r, g, b = ImageChops.difference(region.convert("RGB"), Image.new("RGB", region.size, tuple(int(v) for v in ImageStat.Stat(region.convert("RGB")).median))).split()
+    region = img.crop((left, top, min(img.width, max(b[2] for b in boxes) + 2 * tall), min(img.height, max(b[3] for b in boxes) + tall))).convert("RGB")
+    colours, ground = region.load(), tuple(int(v) for v in ImageStat.Stat(region).median)
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, ground)).split()
     ink = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 10 else 0).tobytes()
     w, h = region.size
 
@@ -145,10 +148,22 @@ def _frames(img, boxes):
             b += 1
         return a, b
 
-    def side(x, step, y0, y1, limit):
-        """From column x outwards while there is ink between the two lines: where the frame ends, or None if it does not."""
+    def side(x, step, y0, y1, limit, tone):
+        """From column x outwards while there is ink between the two lines: where the frame ends, or None if it does
+        not. A frame in a pale colour (a grey patch behind a word of code, a faint line round a tag) ends sooner:
+        where the ink is no longer its own. A sign that stands right against it, a semicolon after the tag with no
+        space between, is as dark as the text, its faint edges are coloured, and the frame ends before it. (Its own:
+        of the frame's colour, or at its soft edge of a shade on the way from the ground to that.)"""
+        way = [t - g for g, t in zip(ground, tone)] if tone else []
+        pale = tone is not None and max(abs(d) for d in way) < 100  # (a frame as dark as the text cannot be told from text by its colour)
+
+        def own(colour):
+            far = [(c - g) / d for c, g, d in zip(colour, ground, way) if abs(d) >= 6]  # how far along that way, in each of its colours
+            flat = all(abs(c - g) <= 10 for c, g, d in zip(colour, ground, way) if abs(d) < 6)
+            return bool(far) and flat and -0.2 <= min(far) and max(far) <= 1.3 and max(far) - min(far) <= 0.35
+
         for _ in range(limit):
-            if not 0 <= x < w or not any(ink[y * w + x] for y in range(y0, y1 + 1)):
+            if not 0 <= x < w or not any(ink[y * w + x] and (not pale or own(colours[x, y])) for y in range(y0, y1 + 1)):
                 return x
             x += step
         return None
@@ -164,22 +179,40 @@ def _frames(img, boxes):
         if above and below and abs(above[1][0] - below[1][0]) <= 4 and abs(above[1][1] - below[1][1]) <= 4:
             ya, yb = above[0], below[0]
             a, b = min(above[1][0], below[1][0]), max(above[1][1], below[1][1])
-            fx0, fx1 = side(a - 1, -1, ya, yb, yb - ya + 2), side(b, 1, ya, yb, yb - ya + 2)
+            # (a patch of colour behind the words, not a line round them, goes on above and below the rows right
+            # against this word: all of it is the frame. Else each word on it would have a frame of its own height)
+            most = max(8, round(0.8 * (b - a)))
+            while ya > 0 and yb - ya <= 3 * (y1 - y0) + 6 and run(ya - 1, a, b, most):
+                ya -= 1
+            while yb < h - 1 and yb - ya <= 3 * (y1 - y0) + 6 and run(yb + 1, a, b, most):
+                yb += 1
+            # (the frame's colour: what its top line is, when that is of one colour all along, as a line drawn or a
+            # patch is. The strokes of letters that happen to stand in a row are of many, and are no colour to go by)
+            line = [colours[x, ya] for x in range(a, b)]
+            line = line[len(line) // 10:len(line) - len(line) // 10] or line
+            tone = tuple(sorted(c[k] for c in line)[len(line) // 2] for k in range(3))
+            if any(max(c[k] for c in line) - min(c[k] for c in line) > 16 for k in range(3)):
+                tone = None
+            fx0, fx1 = side(a - 1, -1, ya, yb, yb - ya + 2, tone), side(b, 1, ya, yb, yb - ya + 2, tone)
             if fx0 is not None and fx1 is not None and yb - ya <= 3 * (y1 - y0) + 6:
                 frame = (left + fx0 + 1, top + ya, left + fx1, top + yb + 1)
         frames.append(frame)
     if frames[0] is not None and all(f == frames[0] for f in frames):
         return [None] * len(boxes)  # every word in the one frame: a line of text in a frame, nothing beside it
-    # A frame is the frame of the words found to stand in it only if it ends near them. One that runs on far beyond
-    # them is the border of something bigger, in which they stand with other things (a note with a sign at its
-    # beginning: the sign is taller than the letters, and the border is found for it alone). That is no tag: taken
-    # for one, all that is within the border would be carried along as the tag's picture
+    # A frame is the frame of the words found to stand in it only if no other word of the line stands in it. One
+    # that runs on far beyond them over more of the line is the border of something bigger, in which they stand with
+    # other things (a note with a sign at its beginning: the sign is taller than the letters, and the border is
+    # found for it alone). That is no tag: taken for one, all that is within the border would be carried along as the
+    # tag's picture. (Where it runs on over nothing that was read, it is a tag all the same: the OCR did not read
+    # all that stands on it.)
     room, first = 2 * tall, 0
     for i in range(1, len(frames) + 1):
         if i == len(frames) or frames[i] != frames[first]:
             frame = frames[first]
             if frame is not None and (boxes[first][0] - frame[0] > room or frame[2] - boxes[i - 1][2] > room):
-                frames[first:i] = [None] * (i - first)
+                others = [box for j, box in enumerate(boxes) if not first <= j < i]
+                if any(frame[0] < (box[0] + box[2]) / 2 < frame[2] for box in others):
+                    frames[first:i] = [None] * (i - first)
             first = i
     return frames
 
