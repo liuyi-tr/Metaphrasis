@@ -308,7 +308,13 @@ def is_foreign(insp, en_lines):
         return True
     en_chars = sum(len(l.text.replace(" ", "")) for l in en_lines)
     zh_chars = sum(len(l.text.replace(" ", "")) for l in insp.lines)
-    return zh_chars >= 8 and en_chars < 0.4 * zh_chars
+    if zh_chars < 8 or en_chars < 0.4 * zh_chars:
+        return zh_chars >= 8
+    # What the English engine makes of Korean is numbers, signs and a letter or two: sometimes few of them, sometimes
+    # many (the same two lines, cut a few pixels narrower). What counts is how much of it is words; and the Chinese
+    # engine gives such a text as Chinese characters that are no Chinese
+    words = sum(len(word) for l in en_lines for word in re.findall(r"[A-Za-z]{3,}", l.text))
+    return len(re.findall(r"[一-鿿]", " ".join(l.text for l in insp.lines))) >= 6 and words < 0.2 * zh_chars
 
 
 def _ink_lines(img):

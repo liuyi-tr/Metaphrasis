@@ -571,6 +571,19 @@ pieces = [OcrLine(0, "二 ． 歹 口 夕 0 厶", (27, 21, 148, 40)), OcrLine(1,
           OcrLine(3, "办 取 0 ℃ 翻 訊 C 圭 矿 。", (295, 23, 463, 41)), OcrLine(4, "設 定", (25, 63, 59, 80)), OcrLine(5, "卜", (84, 63, 93, 80)),
           OcrLine(6, "亻 ．", (116, 64, 149, 80)), OcrLine(7, "二 二 一 力 、 犭 变 更 ℃", (169, 62, 311, 80)), OcrLine(8, "圭 矿 。", (333, 63, 373, 81))]
 assert ocr_win.where_text_is(japanese, pieces) == pieces
+# ... and that it is such a text is seen however the picture is cut. What the English engine makes of it is numbers,
+# signs and a letter or two, sometimes many of them: what counts is how much of that is words. (A real case: the same
+# two lines, the selection a few pixels narrower, were taken for text the English engine reads, and set by its scraps:
+# one translation in a column of tiny characters, the other across the second line.)
+if ocr_win.has_language("zh"):
+    for cut in ((0, 0, 600, 130), (8, 6, 592, 124), (6, 6, 590, 124), (8, 8, 592, 126), (4, 10, 596, 120)):
+        piece = korean.crop(cut)
+        assert ocr_win.is_foreign(ocr_win.inspect(piece), ocr_win.recognize(piece)), ("not taken for a text the engines cannot read", cut)
+    # (English is no such text, nor is a row of numbers)
+    sample20 = Image.open(os.path.join(HERE, "data", "en_sample.png")).convert("RGB")
+    numbers20 = gdi_text.draw(white, [(30, 40, "12,345     6,789     1,024     98.6%", f14, (40, 40, 40)), (30, 72, "2026-11-28     7:00     3.14159     42", f14, (40, 40, 40))])
+    for name, picture in (("English", sample20), ("numbers", numbers20)):
+        assert not ocr_win.is_foreign(ocr_win.inspect(picture), ocr_win.recognize(picture)), name
 print("20 OK text this computer has no OCR for: where its lines are is told by the picture when the engines' scraps leave much of it out")
 # 21 ---- a note in one row: a small sign, a sentence, and after a wider space a second sentence (a real case: the
 # note about a usage limit). The first sentence stands between the sign and the second one, with as much room before
