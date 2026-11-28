@@ -713,6 +713,9 @@ together = render.render_translation(page25, lines25, [NS(line_ids=[0, 1], trans
 apart = render.render_translation(page25, lines25, [NS(line_ids=[i], translation=text) for i, text in enumerate(said25)], {}, lang="zh")
 sizes25 = [font.size for part in parts for _, _, _, font in part["lines"]]
 assert ImageChops.difference(together, apart).getbbox() is None and len(sizes25) == 2 and sizes25[0] >= sizes25[1] + 3, (sizes25, ImageChops.difference(together, apart).getbbox())
+# ... and so it is when the translation comes in one line, a sentence for the heading and a sentence for the note
+whole = render.render_translation(page25, lines25, [NS(line_ids=[0, 1], translation="".join(said25))], {}, lang="zh")
+assert ImageChops.difference(whole, apart).getbbox() is None, ImageChops.difference(whole, apart).getbbox()
 # (two rows of one size are one paragraph, in however many lines its translation comes: one block as ever)
 same25 = gdi_text.draw(white, [(24, 40, head, f14, (30, 30, 30)), (24, 66, note, f14, (30, 30, 30))])
 rows25 = [OcrLine(0, head, (24, 28, round(24 + f14.getlength(head)), 44)), OcrLine(1, note, (24, 54, round(24 + f14.getlength(note)), 70))]
