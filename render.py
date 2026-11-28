@@ -738,7 +738,9 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         # than its neighbours. Text that was of one size in the picture keeps to one size: once a block has had to be
         # made smaller, those after it of that size are no bigger. {(size in the picture, bold): size drawn in at
         # most}. Block after block, in the order they come: so the picture built up as the answer arrives and the
-        # one drawn afresh at the end are the same, and nothing on the screen is set anew
+        # one drawn afresh at the end are the same, and nothing on the screen is set anew. This is about running
+        # text. A label (a line in the middle of a button, one of the items of a bar) has room of its own: that it
+        # has to be made smaller there says nothing about other text, and it is not made smaller for other text
         memo["caps"], memo["capped"] = {}, {}  # (capped: the most each block may be, as it stood when the block first came)
 
     for block in blocks:
@@ -777,11 +779,13 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             # it, the two would read as one word
             apart = max(margin, round(0.45 * source_size))
             near = [l.box for l in lines if l.id not in key and min(y1, l.box[3]) - max(y0, l.box[1]) > 0.5 * min(y1 - y0, l.box[3] - l.box[1])]
-            before, after = (apart if any(abs(edge - end) <= 4 for edge in edges) else margin
-                             for edges, end in (([b[2] for b in near], span[0]), ([b[0] for b in near], span[1])))
+            at_left, at_right = (any(abs(edge - end) <= 4 for edge in edges)
+                                 for edges, end in (([b[2] for b in near], span[0]), ([b[0] for b in near], span[1])))
+            before, after = apart if at_left else margin, apart if at_right else margin
             area = (span[0] + before if centered else cover[0] + 1, max(cover[2] - 1, span[1] - after))
+            label = centered or at_right
         else:
-            area = (cover[0] + 1, cover[2] - 1)
+            area, label = (cover[0] + 1, cover[2] - 1), False
         center_x = (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
         extra = None
         if tags:  # what is carried along takes room in the line, and the room it stood in is free
@@ -794,9 +798,10 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             area = (area[0], max(area[1], reach))
 
         full = max_size = max(10, round(source_size))
-        if key not in memo["capped"]:
-            memo["capped"][key] = memo["caps"].get((full, bold), full)  # (no bigger than the text of its size before it)
-        max_size = min(max_size, memo["capped"][key])
+        if not label:
+            if key not in memo["capped"]:
+                memo["capped"][key] = memo["caps"].get((full, bold), full)  # (no bigger than the text of its size before it)
+            max_size = min(max_size, memo["capped"][key])
         min_size = min(max_size, max(10, round(source_size * 0.5)))
         inner_w = max(8, area[1] - area[0])
         font = _font(max_size, bold)
@@ -849,7 +854,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             bases, left, middle_x, more = [b + dy for b in bases], left + dx, None if middle_x is None else middle_x + dx, []
         elif alone:
             memo["drawn"].add(alone.id)
-        if 0.75 * full <= size < memo["caps"].get((full, bold), full):
+        if not label and 0.75 * full <= size < memo["caps"].get((full, bold), full):
             memo["caps"][full, bold] = size  # (one that has to be much smaller than the rest is smaller by itself)
         font = _font(size, bold)
         drawn, stamps, pictures = [], [], []

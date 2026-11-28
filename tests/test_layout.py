@@ -581,7 +581,10 @@ ends = sorted((round(x), round(x + font.getlength(text)), text, font.size) for p
 assert len(ends) == 5 and all(size >= 10 for _, _, _, size in ends), ends
 for (_, end, text, _), (start, _, after, _) in zip(ends, ends[1:]):
     assert start - end >= 6, ("%s runs up against %s" % (text, after), ends)
-print("22 OK a translation longer than its word, between two neighbours in a row, keeps a space to each")
+# (the long one is made smaller to fit its own place. That says nothing about the others: they are as big as they were)
+sizes22 = {text: size for _, _, text, size in ends}
+assert len({sizes22[said] for _, _, said in nav if said != "智能体（Agent）"}) == 1 and sizes22["账单"] > sizes22["智能体（Agent）"], sizes22
+print("22 OK a translation longer than its word, between two neighbours in a row, keeps a space to each; the others stay as big as they were")
 # 23 ---- translated into a language that takes more room (German): some blocks fit as they are and some have to be
 # made smaller to fit. Text that was of one size in the picture is of one size in the translation: not one paragraph
 # smaller than the next, nor one item of a list smaller than its neighbours
@@ -614,5 +617,16 @@ parts = []
 render.render_translation(page23, lines23, [NS(line_ids=ids[4:5], translation="Offline-Modus: Letzte Projekte ohne Verbindung öffnen und bearbeiten, auch unterwegs, im Zug und im Flugzeug, ganz ohne Netz und ohne Anmeldung."),
                                             NS(line_ids=ids[5:6], translation="Export: Seitenbereich wählen.")], {}, lang="de", parts=parts)
 assert parts[1]["lines"][0][3].size >= 14 > parts[0]["lines"][0][3].size, [part["lines"][0][3].size for part in parts]
+# (what keeps to one size is running text: paragraphs, the items of a list. A label in a button has room of its own: it
+# is not made smaller because a paragraph of its size had to be)
+f15 = gdi_text.font(15, False, "latin")
+edge23 = round(300 + f15.getlength("Restart now"))
+page23b = gdi_text.draw(page23, [(300, 290, "Restart now", f15, (60, 60, 60))])
+ImageDraw.Draw(page23b).rounded_rectangle((270, 268, edge23 + 30, 302), radius=8, outline=(150, 150, 150))
+lines23b = lines23 + [OcrLine(max(ids) + 1, "Restart now", (300, 278, edge23, 294))]
+parts = []
+render.render_translation(page23b, lines23b, [NS(line_ids=i, translation=t) for i, t in german] + [NS(line_ids=[max(ids) + 1], translation="Neu starten")], {}, lang="de", parts=parts)
+sizes23b = [part["lines"][0][3].size for part in parts]
+assert len(sizes23b) == 6 and len(set(sizes23b[:5])) == 1 and sizes23b[5] >= 15 > sizes23b[0], sizes23b
 print("23 OK text of one size in the picture is of one size in the translation, also where some of it had to be made smaller to fit")
 print("ALL OK")
