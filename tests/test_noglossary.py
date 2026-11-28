@@ -12,6 +12,9 @@ assert not hasattr(settings, "GLOSSARY_PATH") and not hasattr(settings, "load_gl
 assert list(inspect.signature(T.translate).parameters) == ["cfg", "image", "lines", "on_progress", "cancelled", "unreliable"]
 for t in ("中文", "English", "日本語"):
     p = T.system_prompt(t); assert "术语表" not in p and "4. OCR 结果" in p and "5. 已经是" in p and "6." not in p, t
+    # (the small framed label beside a sentence, "beta", is to be a block of its own: taken into the sentence and
+    # translated there, its frame cannot be kept)
+    assert "小标签" in p and "单独成块" in p, t
 assert "术语表" not in T._user_text((10, 10), [ocr_win.OcrLine(0, "hi there", (0, 0, 5, 5))])
 print("1 OK 代码里没有术语表了")
 
