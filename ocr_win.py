@@ -311,6 +311,73 @@ def is_foreign(insp, en_lines):
     return zh_chars >= 8 and en_chars < 0.4 * zh_chars
 
 
+def _ink_lines(img):
+    """The lines of text in a picture by its ink alone, with nothing read: (left, top, right, bottom) of each stretch
+    of ink that stands by itself on a row, from the top. A row: rows of the picture with something in them that is
+    not its commonest shade, between rows with nothing; as tall as a line of text may be. A stretch: what stands
+    further from the next than two line heights is another (words of a sentence stand closer than that)."""
+    grey = img.convert("L")
+    w, h = grey.size
+    ground = max(range(256), key=grey.histogram().__getitem__)
+    marks = grey.point(lambda v: 255 if abs(v - ground) > 48 else 0)
+    data = marks.tobytes()
+    inked = [data.find(b"\xff", y * w, (y + 1) * w) >= 0 for y in range(h)]
+    found, y = [], 0
+    while y < h:
+        if not inked[y]:
+            y += 1
+            continue
+        top = y
+        while y < h and inked[y]:
+            y += 1
+        tall = y - top
+        if not 6 <= tall <= max(12, h // 3):
+            continue
+        columns = marks.crop((0, top, w, y)).resize((w, 1), Image.BOX).tobytes()
+        x = 0
+        while x < w:
+            if not columns[x]:
+                x += 1
+                continue
+            left, right, gap = x, x, 0
+            while x < w and gap <= 2 * tall:
+                if columns[x]:
+                    right, gap = x + 1, 0
+                else:
+                    gap += 1
+                x += 1
+            if right - left >= tall:
+                found.append((left, top, right, top + tall))
+    return found
+
+
+def where_text_is(img, lines):
+    """For a picture whose text the engines here cannot read (see is_foreign: Japanese, Korean and the like with no
+    pack for them installed), the lines to go by. Its words are read by the model, from the picture; what is wanted
+    of the OCR is where the lines are. `lines` are what an engine made of it: scraps, their characters wrong.
+    Where those cover the text (Japanese, as the Chinese engine sees it) they are the lines. Where they leave much
+    of it out (Korean: a few scraps of the first line and nothing of the next), the lines are told by the picture's
+    ink instead, each with no text to it: nobody has to install a pack for the translation to stand where the
+    text stood."""
+    ink = _ink_lines(img)
+
+    def covered(box):  # do the engine's lines lie over half of this stretch or more?
+        x0, y0, x1, y1 = box
+        spans = sorted((max(x0, l.box[0]), min(x1, l.box[2])) for l in lines
+                       if min(y1, l.box[3]) - max(y0, l.box[1]) >= 0.5 * (y1 - y0))
+        total, upto = 0, x0
+        for a, b in spans:
+            if b > max(a, upto):
+                total += b - max(a, upto)
+                upto = b
+        return 2 * total >= x1 - x0
+
+    wide = sum(box[2] - box[0] for box in ink)
+    if not ink or 10 * sum(box[2] - box[0] for box in ink if covered(box)) >= 7 * wide:
+        return lines
+    return [OcrLine(i, "", box) for i, box in enumerate(ink)]
+
+
 def is_english(lines):
     """The English engine's output looks like plain English: at least two words and almost all letters ASCII (French or German accents make it return False)."""
     text = " ".join(l.text for l in lines)

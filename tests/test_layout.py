@@ -514,4 +514,31 @@ sizes19 = render._row_sizes(two, measured)
 assert sizes19[0] == sizes19[1] and 17 <= sizes19[0] <= 18.2, sizes19
 assert sizes19[2] > 1.5 * sizes19[0] and sizes19[3] < 0.7 * sizes19[0], sizes19                   # ... while a heading and a small note keep their own
 print("19 OK lines of one size that measure a little differently are drawn in one size")
+# 20 ---- text in a script this computer has no OCR for (Korean, with no Korean pack installed: nobody should have to
+# install one). Its words are read by the model, from the picture; what the OCR is for is where the lines are. The
+# engines that are there find a few scraps of it, all on its first line (below: what the Chinese engine gave). Where
+# the scraps leave much of the text out, the lines are told by the picture itself: by where its ink is
+korean = Image.open(os.path.join(HERE, "data", "korean_lines.png")).convert("RGB")
+scraps = [OcrLine(0, "0 | 垩 旦 彐", (25, 25, 102, 44)), OcrLine(1, "吕 空", (121, 25, 156, 44)), OcrLine(2, "天 卜 号", (223, 26, 257, 44)),
+          OcrLine(3, "四", (301, 25, 316, 44)), OcrLine(4, "岂 巪", (326, 25, 358, 44)), OcrLine(5, "L | 匚 h.", (380, 25, 418, 44))]
+where = ocr_win.where_text_is(korean, scraps)
+assert len(where) == 2 and [l.id for l in where] == [0, 1], [(l.id, l.box) for l in where]
+for line, (x0, y0, x1, y1) in zip(where, ((25, 25, 418, 44), (25, 65, 364, 84))):
+    assert all(abs(a - b) <= 4 for a, b in zip(line.box, (x0, y0, x1, y1))), (line.box, (x0, y0, x1, y1))
+parts = []
+out20 = render.render_translation(korean, where, [NS(line_ids=[0], translation="此程序会读取屏幕上的文字并进行翻译。"), NS(line_ids=[1], translation="设置可在托盘菜单中更改。")], {}, lang="zh", parts=parts)
+set20 = [(round(x), round(base), font.size) for part in parts for x, base, _, font in part["lines"]]
+assert len(set20) == 2 and abs(set20[0][0] - 25) <= 4 and abs(set20[1][0] - 25) <= 4, set20   # each on its own line, where its line began,
+# ... in one size, the size of the text that stood there: its ink is 17 rows tall, top to bottom (not taken for the
+# height of small letters, which made it a third bigger)
+assert set20[0][2] == set20[1][2] and 17 <= set20[0][2] <= 19, set20
+assert 36 <= set20[0][1] <= 46 and 76 <= set20[1][1] <= 86, set20
+# ... while scraps that do cover the text are kept as they are (Japanese as the Chinese engine reads it: the characters
+# are wrong, the places are right)
+japanese = Image.open(os.path.join(HERE, "data", "japanese_lines.png")).convert("RGB")
+pieces = [OcrLine(0, "二 ． 歹 口 夕 0 厶", (27, 21, 148, 40)), OcrLine(1, "画 面", (169, 23, 203, 39)), OcrLine(2, "文 字", (223, 23, 257, 40)),
+          OcrLine(3, "办 取 0 ℃ 翻 訊 C 圭 矿 。", (295, 23, 463, 41)), OcrLine(4, "設 定", (25, 63, 59, 80)), OcrLine(5, "卜", (84, 63, 93, 80)),
+          OcrLine(6, "亻 ．", (116, 64, 149, 80)), OcrLine(7, "二 二 一 力 、 犭 变 更 ℃", (169, 62, 311, 80)), OcrLine(8, "圭 矿 。", (333, 63, 373, 81))]
+assert ocr_win.where_text_is(japanese, pieces) == pieces
+print("20 OK text this computer has no OCR for: where its lines are is told by the picture when the engines' scraps leave much of it out")
 print("ALL OK")

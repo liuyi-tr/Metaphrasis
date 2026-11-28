@@ -275,6 +275,8 @@ def _script(text):
     letters = [c for c in text if c.isalpha()]
     if any(ord(c) >= 0x2E80 for c in letters):
         return "cjk"
+    if not text.strip():
+        return "other"  # (a line with no text to it: found by its ink, in a script no engine here reads)
     if all(c.isascii() or "LATIN" in unicodedata.name(c, "") for c in letters):
         return "latin"
     return "other"

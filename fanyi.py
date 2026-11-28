@@ -1593,6 +1593,8 @@ class App:
                         lines, unreliable = (insp.lines if insp else lines), True
                 else:
                     lines, unreliable = (insp.lines if insp and insp.lines else lines), True
+                if unreliable:  # (where the engine's scraps leave much of the text out, its lines are told by the picture itself)
+                    lines = ocr_win.where_text_is(crop, lines)
                 log.info("Job %d: looks Japanese, %s", job.id, "using Japanese OCR" if not unreliable else "no Japanese OCR pack, the model reads the image")
             t1 = time.perf_counter()
             # already in the target language: skip (only decided for Chinese, Japanese and English targets; other targets always translate)
