@@ -787,6 +787,11 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         translation = _strip_dup_bullets(members, translation)
         if normalize(source) == normalize(translation) or _sign_gone(source, translation) or _more_read(source, translation):
             continue
+        # A translation without a single letter in it (a number, a sign) translates nothing. Where it is not what the
+        # OCR read, the model has read the picture another way: a small sign the OCR took for a "0", for which the
+        # model gives the count it sees beside it. Drawn, the sign would be painted over with a number
+        if not any(c.isalpha() for c in translation):
+            continue
         if key not in memo:
             memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
         (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]

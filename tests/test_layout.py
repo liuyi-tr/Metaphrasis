@@ -401,8 +401,15 @@ kept = render.render_translation(counts, signs, [NS(line_ids=[0], translation="7
 assert ImageChops.difference(kept, counts).getbbox() is None and parts == [], ("a sign beside a count was painted over", ImageChops.difference(kept, counts).getbbox(), [p["key"] for p in parts])
 # ... a text that was translated is drawn as ever, whatever it begins with; and so is one of which more than a sign is gone
 parts = []
-render.render_translation(counts, signs, [NS(line_ids=[0], translation="77 个赞"), NS(line_ids=[2], translation="803")], {}, lang="zh", parts=parts)
+render.render_translation(counts, signs, [NS(line_ids=[0], translation="77 个赞"), NS(line_ids=[2], translation="近一万")], {}, lang="zh", parts=parts)
 assert [p["key"] for p in parts] == [(0,), (2,)], [p["key"] for p in parts]
+# ... a sign the OCR read as a character all of its own ("0" for a heart), where the model, going by the numbers it sees
+# in the picture, gives a count that stands elsewhere on the row ("5"). A translation without a single letter in it
+# translates nothing: the sign stays as the picture has it. (A real case: the heart was painted over with a 5.)
+alone15 = [OcrLine(0, "0", (29, 27, 45, 44), before=1), OcrLine(1, "77", (52, 27, end(52, "77"), 44), after=0), OcrLine(2, "12", (152, 27, end(152, "12"), 44))]
+parts = []
+kept = render.render_translation(counts, alone15, [NS(line_ids=[0], translation="5"), NS(line_ids=[1], translation="77"), NS(line_ids=[2], translation="1,2")], {}, lang="zh", parts=parts)
+assert ImageChops.difference(kept, counts).getbbox() is None and parts == [], ("a sign was painted over with a number", ImageChops.difference(kept, counts).getbbox(), [p["key"] for p in parts])
 print("15 OK a count with a small sign before it, which the OCR read as a character or two, is left as the picture has it")
 
 # 16 ---- code labels in a sentence: a word or several on a small grey patch of their own (no line round it). A real
