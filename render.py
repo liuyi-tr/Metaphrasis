@@ -450,8 +450,9 @@ def _centered(members, text_box, span, size):
     return max(centers) - min(centers) <= max(3, size * 0.3) and max(widths) - min(widths) > size
 
 
-def _analyze(img, px, members, sizes, baselines):
-    """Position, font size, colours, weight, alignment and row baselines of one text block (computed once per translation)."""
+def _analyze(img, px, members, sizes, baselines, beside=()):
+    """Position, font size, colours, weight, alignment and row baselines of one text block (computed once per translation).
+    beside: the boxes of what stands on the same row as the block's text and is not in the block."""
     width, height = img.size
     x0 = min(m.box[0] for m in members)
     y0 = min(m.box[1] for m in members)
@@ -467,6 +468,11 @@ def _analyze(img, px, members, sizes, baselines):
     bold = sum(_stroke_width(img, m.box, bg, fg) / sizes[m.id] > BOLD_THRESHOLD for m in members) * 2 > len(members)
     span = _free_span(px, img.size, cover, bg)
     centered = _centered(members, (x0, y0, x1, y1), span, size)
+    # (as much room before a line as after it makes it a centred label only when that room is the inside of something,
+    # a button. Where it ends at what stands beside the line on its row, a sign before it, the next sentence after it,
+    # it is the space between two things in a row, and the line begins where it begins)
+    if centered and any(span[0] - 2 <= b[2] <= x0 or x1 <= b[0] <= span[1] + 2 for b in beside):
+        centered = False
     return (x0, y0, x1, y1), size, pad, cover, bg, fg, bold, span, centered, _cut_shapes(img, cover, bg, size), _rows(members, baselines, size)
 
 
@@ -737,8 +743,15 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         # the picture's and no text. It is neither covered nor written again, and says nothing of the text's size)
         marks = [m for m in members if len(m.text.strip()) == 1 and m.text.strip() in _BULLETS and not getattr(m, "frame", None)
                  and getattr(m, "after", None) is None and getattr(m, "before", None) is not None]
+        # ... and so is a small sign before a line that the OCR read as a character or two ("(7)" for a clock), when the
+        # model takes it into the block with the line: it stays as the picture has it
+        marks += [m for m in members if m not in marks and len(m.text.strip()) <= 3 and sum(c.isalnum() for c in m.text) <= 1
+                  and not getattr(m, "frame", None) and getattr(m, "after", None) is None and getattr(m, "before", None) in key]
         if marks and len(marks) < len(members):
             members = [m for m in members if m not in marks]
+        # what stands on the same row as the block's text without being of the block (see _analyze)
+        beside = [by_id[i].box for m in members for i in (getattr(m, "after", None), getattr(m, "before", None))
+                  if i is not None and i in by_id and i not in {n.id for n in members}]
         alone = members[0] if len(members) == 1 and getattr(members[0], "frame", None) else None  # a framed tag in a block of its own
         moved = memo["carried"].get(alone.id) if alone else None
         members, translation, tags = _carried(members, block.translation, framed, memo)
@@ -748,7 +761,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         if normalize(source) == normalize(translation) or _sign_gone(source, translation) or _more_read(source, translation):
             continue
         if key not in memo:
-            memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"])
+            memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
         (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
         margin = max(2, pad)
         if len(members) == 1:

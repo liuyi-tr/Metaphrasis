@@ -541,4 +541,32 @@ pieces = [OcrLine(0, "二 ． 歹 口 夕 0 厶", (27, 21, 148, 40)), OcrLine(1,
           OcrLine(6, "亻 ．", (116, 64, 149, 80)), OcrLine(7, "二 二 一 力 、 犭 变 更 ℃", (169, 62, 311, 80)), OcrLine(8, "圭 矿 。", (333, 63, 373, 81))]
 assert ocr_win.where_text_is(japanese, pieces) == pieces
 print("20 OK text this computer has no OCR for: where its lines are is told by the picture when the engines' scraps leave much of it out")
+# 21 ---- a note in one row: a small sign, a sentence, and after a wider space a second sentence (a real case: the
+# note about a usage limit). The first sentence stands between the sign and the second one, with as much room before
+# it as after it. That does not make it a centred label: its translation begins where the sentence began, not some
+# way to the right of that
+used, resets = "You've used 75% of your limit", "Resets Wed, Dec 2, 7:00 PM"
+x1 = round(54 + f14.getlength(used))
+row21 = gdi_text.draw(white, [(54, 68, used, f14, (40, 40, 40)), (x1 + 10, 68, resets, f14, (110, 110, 110))])
+ImageDraw.Draw(row21).ellipse((28, 56, 44, 72), outline=(40, 40, 40), width=2)
+x3 = round(x1 + 10 + f14.getlength(resets))
+note21 = [OcrLine(0, "(7)", (27, 55, 45, 73), before=1), OcrLine(1, used, (54, 56, x1, 72), after=0, before=2), OcrLine(2, resets, (x1 + 10, 56, x3, 72), after=1)]
+parts = []
+render.render_translation(row21, note21, [NS(line_ids=[1], translation="你已使用 75% 的额度"), NS(line_ids=[2], translation="12 月 2 日周三晚上 7:00 重置")], {}, lang="zh", parts=parts)
+begins = {part["key"]: round(part["lines"][0][0]) for part in parts}
+assert abs(begins[(1,)] - 54) <= 3 and abs(begins[(2,)] - (x1 + 10)) <= 3, (begins, x1)
+# ... and when the model takes the sign into the block with the two sentences (the OCR read the sign as a character or
+# two; it is no text): the sign stays as the picture has it, and the translation begins where the first sentence began
+parts = []
+out21 = render.render_translation(row21, note21, [NS(line_ids=[0, 1, 2], translation="你已使用 75% 的额度，将于 12 月 2 日周三晚上 7:00 重置")], {}, lang="zh", parts=parts)
+assert len(parts) == 1 and abs(round(parts[0]["lines"][0][0]) - 54) <= 3 and unchanged(row21, out21, (24, 50, 48, 78)), ([p["lines"] for p in parts], "the sign was painted over")
+# (a label in the middle of a button is still centred: nothing stands beside it there)
+button21 = gdi_text.draw(white, [(260, 68, "Get more usage", f14, (40, 40, 40))])
+edge = round(260 + f14.getlength("Get more usage"))
+ImageDraw.Draw(button21).rounded_rectangle((230, 48, edge + 30, 80), radius=8, outline=(150, 150, 150))
+parts = []
+render.render_translation(button21, [OcrLine(0, "Get more usage", (260, 56, edge, 72))], [NS(line_ids=[0], translation="获取更多")], {}, lang="zh", parts=parts)
+x, _, text, font = parts[0]["lines"][0]
+assert abs((x + font.getlength(text) / 2) - (260 + edge) / 2) <= 3, (x, font.getlength(text), edge)
+print("21 OK a sentence between a sign and another sentence begins where it began; the sign stays; a label in a button is centred as ever")
 print("ALL OK")
