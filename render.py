@@ -96,9 +96,13 @@ def _more_read(source, translation):
     read the one only, and the model, which sees the picture, left the line as it is and handed back all of it.
     Such a line is left as the picture has it: drawn, it would be the same words once more, made small to fit where
     the part the OCR read stood, beside the rest that is still there. (The source is most of it: a translation that
-    merely begins with a word of its source is a translation.)"""
+    merely begins with a word of its source is a translation. And so is one with its source after it in brackets,
+    "动态工作流（Dynamic workflow）": a term, and how the page itself calls it.)"""
     was, now = normalize(source), normalize(translation)
-    return 4 <= len(was) < len(now) <= 2 * len(was) and (now.startswith(was) or now.endswith(was))
+    if not (4 <= len(was) < len(now) <= 2 * len(was) and (now.startswith(was) or now.endswith(was))):
+        return False
+    bracketed = re.search(r"[（(]([^（()）]*)[)）]\s*$", translation)
+    return not (bracketed and normalize(bracketed.group(1)) == was)
 
 
 _MARKS = "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007"  # stand in a text that is laid out for the pictures carried along in it

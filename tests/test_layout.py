@@ -489,7 +489,15 @@ assert ImageChops.difference(left, mixed).getbbox() is None and parts == [], ("a
 parts = []
 render.render_translation(mixed, [OcrLine(0, "OK", (30, 28, 50, 44))], [NS(line_ids=[0], translation="OK，我明天把文件发给你")], {}, lang="zh", parts=parts)
 assert len(parts) == 1, parts
-print("17 OK a line of which the model read more than the OCR did, and left as it is, is not drawn again")
+# ... and so is a translation with its source after it in brackets (a term, and how the page itself calls it): the model
+# did translate the line. It is drawn; left as it was, one such label stayed in English among others in Chinese
+term = "Dynamic workflow"
+label17 = gdi_text.draw(white, [(30, 40, term, f14, (40, 40, 40))])
+for said in ("动态工作流（Dynamic workflow）", "动态工作流 (Dynamic workflow)"):
+    parts = []
+    render.render_translation(label17, [OcrLine(0, term, (30, 28, round(30 + f14.getlength(term)), 44))], [NS(line_ids=[0], translation=said)], {}, lang="zh", parts=parts)
+    assert len(parts) == 1 and "".join(text for _, _, text, _ in parts[0]["lines"]).startswith("动态工作流"), (said, parts)
+print("17 OK a line of which the model read more than the OCR did, and left as it is, is not drawn again; a term with its source in brackets is")
 # 18 ---- a word is a word in every language that writes in letters: it is not broken at a letter with a mark on it
 # (German "überarbeiteter" came out as "ü" at the end of one line and "berarbeiteter" at the start of the next), nor
 # between two letters of an alphabet other than the Latin one
