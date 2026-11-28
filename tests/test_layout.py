@@ -569,4 +569,17 @@ render.render_translation(button21, [OcrLine(0, "Get more usage", (260, 56, edge
 x, _, text, font = parts[0]["lines"][0]
 assert abs((x + font.getlength(text) / 2) - (260 + edge) / 2) <= 3, (x, font.getlength(text), edge)
 print("21 OK a sentence between a sign and another sentence begins where it began; the sign stays; a label in a button is centred as ever")
+# 22 ---- the items of a navigation bar, in a row with a space between them. One translation is a good deal longer than
+# its word ("Agents" -> "智能体（Agent）"): it is made to fit the room there is between its neighbours, with a space left
+# to each. It does not run up against the next item as if the two were one word
+nav = [("Overview", 32, "概览"), ("Agents", 117, "智能体（Agent）"), ("Usage", 187, "用量"), ("Billing", 252, "账单"), ("Settings", 315, "设置")]
+bar = gdi_text.draw(white, [(x, 52, word, f14, (40, 40, 40)) for word, x, _ in nav])
+items = [OcrLine(i, word, (x, 39, round(x + f14.getlength(word)), 55)) for i, (word, x, _) in enumerate(nav)]
+parts = []
+render.render_translation(bar, items, [NS(line_ids=[i], translation=said) for i, (_, _, said) in enumerate(nav)], {}, lang="zh", parts=parts)
+ends = sorted((round(x), round(x + font.getlength(text)), text, font.size) for part in parts for x, _, text, font in part["lines"])
+assert len(ends) == 5 and all(size >= 10 for _, _, _, size in ends), ends
+for (_, end, text, _), (start, _, after, _) in zip(ends, ends[1:]):
+    assert start - end >= 6, ("%s runs up against %s" % (text, after), ends)
+print("22 OK a translation longer than its word, between two neighbours in a row, keeps a space to each")
 print("ALL OK")
