@@ -206,6 +206,20 @@ assert not any(t.startswith("•") for t in texts) and unchanged(img, out, (17, 
 img = listing([(20, 38, rows[0])])
 out, starts, texts = drawn(img, [OcrLine(0, "• " + rows[0], box(0, 19, 38, rows[0]))], [NS(line_ids=[0], translation="• 第一项是阿尔法")])
 assert texts == ["第一项是阿尔法"] and 33 <= starts[0] <= 38 and unchanged(img, out, (17, 18, 31, 44)), (starts, texts)
+# 8f: the OCR read each bullet as a stretch of its own, standing before its line, and the model took it into the block
+# with the line and wrote it out again: the same. The bullet is the picture's, and it is no text: the line is drawn
+# in its own size and weight, not in the dot's (small, and bold)
+img = listing([(20, 38, rows[0]), (20, 38, rows[1]), (20, 38, first), (None, 38, second)])
+lines = [OcrLine(0, "•", (21, 26, 28, 33), before=1), OcrLine(1, rows[0], box(0, 38, 38, rows[0]), after=0),
+         OcrLine(2, "•", (21, 52, 28, 59), before=3), OcrLine(3, rows[1], box(1, 38, 38, rows[1]), after=2),
+         OcrLine(4, "•", (21, 78, 28, 85), before=5), OcrLine(5, first, box(2, 38, 38, first), after=4), OcrLine(6, second, box(3, 38, 38, second))]
+parts = []
+out = render.render_translation(img, lines, [NS(line_ids=[0, 1], translation="• 第一项是阿尔法"), NS(line_ids=[2, 3], translation="• 第二项是贝塔"),
+                                             NS(line_ids=[4, 5, 6], translation="• 列表里的第一项，内容比较长，一行写不完，所以要换到第二行接着往下写才能写完整")], {}, lang="zh", parts=parts)
+written = [(round(x), text, font.size, part["key"]) for part in parts for x, _, text, font in part["lines"]]
+assert [text for _, text, _, _ in written][:2] == ["第一项是阿尔法", "第二项是贝塔"] and not any(text.startswith("•") for _, text, _, _ in written), written
+assert all(33 <= x <= 38 for x, _, _, _ in written) and written[0][2] == written[1][2] >= 13, written   # (the long item is made smaller to fit, as ever)
+assert unchanged(img, out, (17, 18, 31, 122)), "a bullet of the picture was painted over, or written again"
 print("8 OK list marks: the picture's bullets stay, no second one is written, and the lines of a list begin together", [round(s, 1) for s in starts])
 
 

@@ -701,6 +701,12 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         if not members:
             continue
         key = tuple(m.id for m in members)
+        # (a list mark the OCR read as a stretch of its own, taken into the block with the line it stands before: it is
+        # the picture's and no text. It is neither covered nor written again, and says nothing of the text's size)
+        marks = [m for m in members if len(m.text.strip()) == 1 and m.text.strip() in _BULLETS and not getattr(m, "frame", None)
+                 and getattr(m, "after", None) is None and getattr(m, "before", None) is not None]
+        if marks and len(marks) < len(members):
+            members = [m for m in members if m not in marks]
         alone = members[0] if len(members) == 1 and getattr(members[0], "frame", None) else None  # a framed tag in a block of its own
         moved = memo["carried"].get(alone.id) if alone else None
         members, translation, tags = _carried(members, block.translation, framed, memo)
