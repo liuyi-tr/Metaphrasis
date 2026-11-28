@@ -754,19 +754,6 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         inner_w = max(8, area[1] - area[0])
         font = _font(max_size, bold)
         text_lines = wrap(translation, font, inner_w, extra)
-        if 1 < len(text_lines) + 1 == len(rows) and sum(_length(font, line, extra) for line in text_lines) >= 0.7 * len(rows) * inner_w:
-            # nearly as long as its source, and just one line short of it: an empty line would be left under it
-            # (between two items of a list, between two paragraphs, that reads as a gap). Set a little narrower it
-            # takes all the lines the source had: the narrowest that does, so that the lines are of a length. (A
-            # translation that is plainly shorter is left as it is, on the first rows: its lines would be short ones)
-            narrower, step = None, max(2, round(source_size / 4))
-            for less in range(inner_w - step, round(0.7 * inner_w) - 1, -step):
-                tried = wrap(translation, font, less, extra)
-                if len(tried) > len(rows):
-                    break
-                if len(tried) == len(rows):
-                    narrower = tried
-            text_lines = narrower or text_lines
         if len(text_lines) <= len(rows):
             # the usual case: same size as the source, one translated line on each source baseline
             size, bases = max_size, rows[:len(text_lines)]

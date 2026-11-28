@@ -87,23 +87,6 @@ first = ink_rows_of(out, (30, 30, 660, 56), (255, 255, 255))
 assert first and 34 <= first[0] <= 40 and 50 <= first[1] <= 54, first  # first translated line sits on the first source row
 third = ink_rows_of(out, (30, 82, 660, 110), (255, 255, 255))
 assert third is None, third  # two lines of Chinese replace three of English: the third row is empty, not a squeezed-in line
-# 3b: a translation that is nearly as long as its source and comes out just one line short: it is set a little
-# narrower and takes all the lines the source had. An empty line is not left under it (in a list or between two
-# paragraphs that reads as a gap, something missing), and the lines are still about as long as the source's
-img4 = Image.new("RGB", (700, 200), (255, 255, 255))
-para4 = ["If you click somewhere else while it is working, that is fine: once", "your hands have been off the keyboard for a moment, the program", "goes back to the input box, replaces the text, and returns you to", "where you were, and tells you so."]
-img4 = gdi_text.draw(img4, [(30, 50 + 24 * i, t, F(15, 400, "Segoe UI"), (94, 93, 89)) for i, t in enumerate(para4)])
-lines4 = ocr_win.recognize(img4)
-assert len(lines4) == 4, [l.text for l in lines4]
-zh4 = "如果转换过程中你点了别的地方，也没关系：只要你的手离开键盘片刻，程序就会回到输入框，替换文本，然后把光标带回你原来的位置，并且会明确地告诉你这件事情已经做完了，不用担心。"
-parts4 = []
-out4 = render.render_translation(img4, lines4, [NS(line_ids=[l.id for l in lines4], translation=zh4)], {}, lang="zh", parts=parts4)
-set4 = [(round(x), text, font.size) for x, _, text, font in parts4[0]["lines"]]
-wide4 = max(l.box[2] for l in lines4) - 30
-assert len(set4) == 4 and len({size for _, _, size in set4}) == 1 and set4[0][2] >= 14, set4            # four lines, in the source's size
-long4 = [parts4[0]["lines"][i][3].getlength(text) for i, (_, text, _) in enumerate(set4)]
-assert max(long4) <= wide4 + 2 and min(long4[:3]) >= 0.6 * wide4, (long4, wide4)                       # ... none longer than the source's, the first three about as long
-assert ink_rows_of(out4, (30, 106, 660, 134), (255, 255, 255)) is not None, "the fourth row is left empty"
 print("3 OK paragraph: rows", [round(r, 1) for r in rows], "first line ink rows", first)
 
 # 4 ---- colours
