@@ -427,6 +427,29 @@ for n, picture in enumerate(seen):
         assert same(picture.crop((6, 117, 594, 144)), was.crop((6, 117, 594, 144))), (n, "the old text went before the typing got to it")
 half = next(n for n, picture in enumerate(seen) if typed(picture, 92, 38) >= 19)
 assert tops[half] == 80 and what(seen[half], 23 + 14 * 33, 100) == "old", "the old text ahead of the typing is gone too soon"
+# the same when the box has a bar of its own to scroll its text by, at its right edge (a box in a page, whose text has
+# become more than it shows). The bar's knob stands across the lines, in the rows between them too. It is not a
+# letter of any of them, and the lines are found as they are: the box grows a line at a time all the same. It does not
+# stand there at its full height from the start, the typing going over several lines at once
+assert fx.bar_width(new_box, 6, 1.0) == 0, fx.bar_width(new_box, 6, 1.0)     # (no bar: nothing is taken for one)
+barred = new_box.copy()
+ImageDraw.Draw(barred).rectangle((584, 4, 597, barred.height - 5), fill=(241, 241, 241))   # the bar: a shade off the paper,
+ImageDraw.Draw(barred).rectangle((588, 30, 593, 100), fill=(193, 193, 193))                # ... and its knob
+assert fx.bar_width(barred, 6, 1.0) == 16, fx.bar_width(barred, 6, 1.0)      # (from where the bar begins to the box's edge)
+now_bar = page(barred, 28, up=52)
+with_bar = fx.Change((100, 120, 700, 310), was, 1.0, under=lambda: now_bar, core=(0, 80, 600, 150), where=lambda: (0, 28, 600, 150))
+bar_shots = run(with_bar)[1]
+seen_bar = on_screen(bar_shots, now_bar)
+assert (with_bar.m, with_bar.n, with_bar.way) == (2, 4, "up"), (with_bar.m, with_bar.n, with_bar.way)
+tops_bar = [box_top(picture) for picture in seen_bar]
+assert tops_bar == sorted(tops_bar, reverse=True) and sorted(set(tops_bar)) == [28, 54, 80], sorted(set(tops_bar))
+for n, picture in enumerate(seen_bar):
+    there = 2 + (80 - tops_bar[n]) // 26
+    out = [typed(picture, tops_bar[n] + 12 + 26 * j, new_counts[j]) if j < there else 0 for j in range(4)]
+    for j in range(1, 4):                                                  # (line after line, as without the bar)
+        assert not out[j] or out[j - 1] == new_counts[j - 1], (n, tops_bar[n], out)
+assert not any(found[0] >= 584 for im in bar_shots for y in (40, 62, 100, 126) for found in lit(im, y=y)), "the light falls on the bar"
+assert same(seen_bar[-1].crop((0, 0, 600, 112)), now_bar.crop((0, 0, 600, 112))) and box_top(seen_bar[-1]) == 28
 
 
 

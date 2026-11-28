@@ -187,6 +187,30 @@ def line_rows(picture, inset):
     return found
 
 
+def bar_width(picture, inset, scale):
+    """How wide a band at the right edge of a picture of an input box holds a bar to scroll its text by; 0 when none
+    is to be seen. A box that scrolls what is in it by itself (one in a page) has that bar within its own rectangle.
+    Its knob stands across the lines, in the rows between them as well, and is not a letter of any of them: taken
+    for text, it makes one line of several. It is told by that: something a little way in from the right edge, at
+    most, that goes straight down from one line of the text through every empty row under it to the next (the
+    faintest shade off the paper counts: what the knob runs in is the bar's as well)."""
+    w, h = picture.size
+    zone = min(round(24 * scale), w // 4)
+    if zone <= inset or h < 3:
+        return 0
+    rows = text_rows(picture.crop((0, 0, w - zone, h)), inset)  # the lines, by what is left of that band
+    ground = _ground(picture, inset)
+    marks = picture.convert("L").crop((w - zone, 0, w - inset, h)).point(lambda v: 255 if abs(v - ground) > 6 else 0)
+    first = None  # the first column of the band with such a thing in it
+    for (_, _, _, above), (_, below, _, _) in zip(rows, rows[1:]):
+        if below > above:
+            through = marks.crop((0, above, marks.width, below)).resize((marks.width, 1), Image.BOX).tobytes()
+            at = through.find(b"\xff")
+            if at >= 0:
+                first = at if first is None else min(first, at)
+    return 0 if first is None else zone - first
+
+
 def caret(picture, inset, left=None, right=None):
     """The caret in a picture of an input box, when it is to be seen there and stands after the last letter of the
     last line: (left, top, right, bottom) in the picture, else None. It is a thin upright stroke that is taller than
@@ -655,6 +679,9 @@ class Change(Cover):
         self.paper = max(inside.getcolors(inside.width * inside.height), key=lambda found: found[0])[1]
         # how far in from its left and right edge the box's text may begin: past its border, where it has one
         left, right = sides(now.crop(own), inset)
+        # (a bar at its right edge by which the box scrolls its text is no text: its knob is not a letter of any line)
+        bar = bar_width(inside, inset, self.scale)
+        right, xt = max(right, bar), x1 - bar
         self.left, self.right = x0 + left, x1 - right
         # the caret, if it is to be seen after the new text: it stands taller than the letters, in lines set closely
         # its top is among the hanging letters of the line above. The layer works with the screen without it: the
@@ -665,7 +692,8 @@ class Change(Cover):
             inside.paste(self.paper, stroke)
         self.clean = now.copy()
         self.clean.paste(inside, self.at[:2])
-        found = line_rows(inside, inset)
+        text = inside.crop((0, 0, xt - x0, inside.height))  # the box as far as its text goes
+        found = line_rows(text, inset)
         rows = [(top + y0, bottom + y0) for _, top, bottom, _ in found] or [(y0, y1)]  # the rows that are plainly text,
         inks = [(first + y0, last + y0) for first, _, _, last in found] or [(y0, y1)]  # ... and all of each line
         # each line has the box from just under the line above to just under itself: all of it, the tip of a letter
@@ -710,7 +738,7 @@ class Change(Cover):
         self.across = {y0 + y for y in rows_across(inside, inset)}  # the rows of the box's own border, above and below
         blank = Image.new("L", (self.width, self.height), 0)
         self.new = blank.copy()  # where the light may fall on the new text (as it is in the end)
-        self.new.paste(letters(inside, self.scale, (left, right)), self.at[:2])
+        self.new.paste(letters(text, self.scale, (left, right - bar)), self.at[:2])
         line = sorted(bottom - top for top, bottom in rows)[len(rows) // 2]
         self.ahead, self.soft = max(2, round(self.AHEAD * line)), max(12, round(self.SOFT * line))
         steps = [i / (self.soft - 1) for i in range(self.soft)]
@@ -721,10 +749,10 @@ class Change(Cover):
         for j in range(1, n + 1):
             top, bottom = self._band(j, n)
             edge = inset if bottom - top > 2 * inset else 0
-            ends = text_end(now.crop((x0, top, x1, bottom)), edge)
+            ends = text_end(now.crop((x0, top, xt, bottom)), edge)
             if j <= self.m:  # the old text of the line the typing goes over, in the box as it was
                 top, bottom = self._band(j, self.m)
-                ends = max(ends, text_end(self._rest(self.m).crop((x0, top, x1, bottom)), edge))
+                ends = max(ends, text_end(self._rest(self.m).crop((x0, top, xt, bottom)), edge))
             reach = min(x1, x0 + max(ends, inset) + room)
             self.lines.append([way, reach, x0])
             way += reach - x0 + self.comes
@@ -738,7 +766,7 @@ class Change(Cover):
             if stroke:
                 held = (x0 + stroke[0] - 1, y0 + stroke[1] - 1, x0 + stroke[2] + 1, top)
             else:
-                ends = text_end(self.clean.crop((x0, top, x1, bottom)), inset if bottom - top > 2 * inset else 0)
+                ends = text_end(self.clean.crop((x0, top, xt, bottom)), inset if bottom - top > 2 * inset else 0)
                 tall = rows[-1][1] - rows[-1][0]
                 held = (x0 + ends - 1, rows[-1][0] - round(0.5 * tall), x0 + ends + max(4, round(0.4 * tall)), top) if ends else None
             held = held and (max(x0, held[0]), max(y0, held[1]), min(x1, held[2]), held[3])
