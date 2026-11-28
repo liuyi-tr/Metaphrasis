@@ -967,7 +967,10 @@ class Change(Cover):
         for left, right, row, cut, floats in self.runs:  # (cut: how far down what hangs from the frame's edge reaches)
             if s == self.m:
                 out.paste(was.crop((left, 0, right, self.height)), (left, 0))
-            if row and (self.above == "over" or (self.above is None and edge - row <= self.near)):
+            # (one way for all of the frame's columns: a column that by itself looks as if the frame had grown over what
+            # stays there, while the rest went up, is a line of the talk changing by itself. Taken its own way, a piece
+            # of an old letter was left standing in the room)
+            if row and self.above == "over":
                 if s != self.m:
                     out.paste(was.crop((left, 0, right, row + to_come)), (left, 0))
                     out.paste(was.crop((left, row + whole, right, cut + whole)), (left, row + to_come))

@@ -6,7 +6,7 @@ left to right, a light on the edge where it changes, and only as far as the text
 No API, no keys, no clipboard, nothing read off the screen. One layer is opened for a moment, far off the screen; the
 others are only asked what they would draw. No cost.
 usage: test_convert_look.py [app dir]"""
-import ctypes, sys, time
+import ctypes, os, sys, time
 from _app import APP
 from PIL import Image, ImageChops, ImageDraw
 import layered
@@ -747,6 +747,25 @@ for n, picture in enumerate(under_bar):
         assert picture.crop((122, 72, 878, found[0] - 1)).convert("RGB").getcolors(4) == [(756 * (found[0] - 73), (250, 250, 250))], (n, found[0], "the room the frame has yet to grow into is not plain paper")
 assert bar_tops[0] == 124 and sorted(set(bar_tops)) == [72, 98, 124], sorted(set(bar_tops))
 assert same(under_bar[-1], bar_now)
+# The last lines of the talk, just above the frame, change by themselves all the while (an answer is being written:
+# words are added, dots move, a count runs), and the talk has gone up with the frame. A few columns of those lines
+# cannot be told as the others can. They are the frame's all the same and are treated as the rest are: the room the
+# frame has yet to grow into is plain paper all across. Not paper in one column and a piece of an old letter in the
+# next. (The two pictures are a real case: a page in a browser, kept as the layer saw it.)
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+live_was, live_now = (Image.open(os.path.join(DATA, name)).convert("RGB") for name in ("live_line_was.png", "live_line_now.png"))
+live = fx.Change((136, 278, 790, 440), live_was, 1.0, under=lambda: live_now, core=(62, 89, 598, 129), where=lambda: (62, 69, 598, 129), spill=3, before=live_was)
+live_shots = run(live)[1]
+assert (live.n, live.m, live.way) == (3, 2, "up"), (live.n, live.m, live.way)
+rooms = 0
+for n, picture in enumerate(on_screen(live_shots, live_now)):
+    px = picture.convert("RGB").load()
+    top = next(y for y in range(40, 120) if px[300, y][2] > px[300, y][0] + 60)   # (the frame's border is blue)
+    if top > 64:
+        rooms += 1
+        room = picture.convert("RGB").crop((24, 58, 630, top - 2))
+        assert room.getcolors(2) == [(room.width * room.height, (255, 255, 255))], (n, top, "a piece of the old line is left in the room the frame has yet to grow into", room.getcolors(9))
+assert rooms, "the frame was never seen shorter than it is in the end"
 # ... nor anything beside the frame that went up with the talk (the end of a line wider than the frame): it is not the
 # frame's, and the layer leaves it alone
 past_was, past_now = bar_was.copy(), bar_now.copy()
