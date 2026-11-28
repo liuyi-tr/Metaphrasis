@@ -1333,11 +1333,13 @@ class Change(Cover):
         elif s < self.total:
             # (as tall as it gets, with lines of its text still to come that are out of sight: what the box shows
             # meanwhile is not what is on the screen. The box is held back, all of it, and nothing else)
+            # (... as far as its text goes: a bar it scrolls by is its program's own, and is seen as that draws it)
             there = self._rest(s).copy()
             there.paste(self._stage(s).crop((0, 0, self.width, top)), (0, 0))
-            out.paste(there.crop(self.at), self.at[:2])
+            held = (x0, self.at[1], self.xt, y1)
+            out.paste(there.crop(held), held[:2])
         else:
-            out.paste(self._rest(s).crop((x0, top, x1, y1)), (x0, top))
+            out.paste(self._rest(s).crop((x0, top, self.xt, y1)), (x0, top))
             if self.hold and line == self.total:  # (what is above the last line is the screen itself: all but the top of the caret)
                 out.paste(self.hold[1], self.hold[0][:2])
         return out
@@ -1429,19 +1431,22 @@ class Change(Cover):
             self.hold = None
             clear = Image.new("RGBA", (hx1 - hx0, hy1 - hy0), (0, 0, 0, 0))
             updates.append((hx0, hy0, hx1, hy1, layered.premultiplied_bgra(clear)))
+        # (in a box that is as tall as it gets, the typing is drawn as far as the text goes and no further: a bar the box
+        # scrolls by, at its right edge, is left to its program)
+        edge = self.xt if stage >= self.n else x1
         for j, line in enumerate(self.lines[:current], 1):
             begins, reach, settled = line
             at = x0 + round(gone - begins)
-            if settled >= x1:
+            if settled >= edge:
                 continue
-            a, b = settled, min(x1, at + self.ahead + self.soft + 1)
+            a, b = settled, min(edge, at + self.ahead + self.soft + 1)
             if b > a:
                 top, bottom = self._band(j, stage)
                 if stage > self.n and not y0 <= top < bottom <= y1:
                     line[2] = x1  # (a line that has gone up out of sight, or half out of it: nothing more is drawn of it)
                     continue
                 updates.append((a, top, b, bottom, layered.premultiplied_bgra(self._strip(j, stage, at, a, b))))
-                line[2] = max(a, min(x1, at - self.comes - self.tail - 2))
+                line[2] = max(a, min(edge, at - self.comes - self.tail - 2))
         return 1.0, updates
 
 

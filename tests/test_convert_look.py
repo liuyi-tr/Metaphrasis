@@ -456,6 +456,11 @@ for n, picture in enumerate(seen_bar):
     if tops_bar[n] > 28:
         strip = picture.convert("RGB").crop((584, tops_bar[n] + 2, 598, 148))
         assert strip.getcolors(2) == [(strip.width * strip.height, PAPER)], (n, tops_bar[n], "the bar is in a box that is still growing", strip.getcolors(6))
+    else:
+        # ... and once the box is as tall as it gets, the bar that is seen is the program's own, alive: the layer shows no
+        # picture of one. Nothing of the layer lies over the bar from then on
+        assert bar_shots[n].getchannel("A").crop((584, 30, 598, 148)).getbbox() is None, (n, "the layer lies over the bar of a box that is as tall as it gets")
+assert any(top == 28 for top in tops_bar[:-20]), "the box was never seen at its full height before the end"
 assert seen_bar[-1].convert("RGB").getpixel((590, 28 + 60)) == (193, 193, 193)
 assert same(seen_bar[-1].crop((0, 0, 600, 112)), now_bar.crop((0, 0, 600, 112))) and box_top(seen_bar[-1]) == 28
 
@@ -1058,6 +1063,28 @@ whole_lines = fx.Change((100, 120, 700, 310), was, 1.0, under=lambda: whole_view
 whole_seen = on_screen(run(whole_lines, pages=[(0, whole_views[0]), (78, whole_views[1]), (130, whole_views[2])])[1], whole_views[-1])
 assert (whole_lines.m, whole_lines.n, whole_lines.total, whole_lines.way) == (2, 4, 9, "up"), (whole_lines.m, whole_lines.n, whole_lines.total, whole_lines.way)
 assert box_top(whole_seen[0]) == 80 and same(whole_seen[-1].crop((0, 0, 600, 112)), whole_views[-1].crop((0, 0, 600, 112)))
+# ... also in a box that has its bar in itself (one in a page), while the lines of a long text come in at its bottom:
+# the bar's columns are left to the program all the while, its knob wherever the program has it
+def with_knob(view, knob):
+    im = view.copy()
+    ImageDraw.Draw(im).rectangle((584, 34, 597, 145), fill=(241, 241, 241))
+    ImageDraw.Draw(im).rectangle((588, knob, 593, knob + 30), fill=(193, 193, 193))
+    return im
+
+
+knob_views = [with_knob(view, knob) for view, knob in zip(views, (36, 70, 112))]
+knobbed = fx.Change((100, 120, 700, 310), was, 1.0, under=lambda: knob_views[-1], core=(0, 80, 600, 150), where=lambda: (0, 28, 600, 150))
+knob_shots = run(knobbed, pages=[(0, knob_views[0]), (80, knob_views[1]), (130, knob_views[2])])[1]
+assert (knobbed.m, knobbed.n, knobbed.total, knobbed.way) == (2, 4, 9, "up"), (knobbed.m, knobbed.n, knobbed.total, knobbed.way)
+knob_seen, at_full = on_screen(knob_shots, knob_views[-1]), 0
+for n, picture in enumerate(knob_seen):
+    if box_top(picture) > 28:    # still growing: no bar yet
+        strip = picture.convert("RGB").crop((584, box_top(picture) + 2, 598, 148))
+        assert strip.getcolors(2) == [(strip.width * strip.height, PAPER)], (n, "the bar is in a box that is still growing", strip.getcolors(6))
+    else:                        # as tall as it gets: the program's own bar, nothing of the layer over it
+        at_full += 1
+        assert knob_shots[n].getchannel("A").crop((584, 30, 598, 148)).getbbox() is None, (n, "the layer lies over the bar while the text goes up")
+assert at_full > 40, at_full
 # A chat program's box stands in a frame, and the bar its text is scrolled by stands beside the box in that frame, not
 # in the box. It is told by the views (its knob is somewhere else in each), and is not there while the frame is still
 # growing either: only when the box is as tall as it gets
