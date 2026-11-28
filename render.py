@@ -35,8 +35,11 @@ _current_lang = "zh"  # set by render_translation per call; _font picks the fami
 BOLD_THRESHOLD = 0.13  # stroke width / font size above this counts as bold. Measured on 5,000 sans-serif lines of known weight (browser-drawn and GDI-drawn): on light backgrounds 0% of regular text and 94% of bold lie above it, on dark ones 4% and 99% (light-on-dark text is drawn heavier, so semibold stays regular on light backgrounds and turns bold on dark)
 BG_TOLERANCE = 10  # colour distance to the background that still counts as background (screenshots are lossless, so a flat background is exactly uniform)
 
-# Latin words, numbers and URLs are not split; everything else wraps per character
-_TOKEN = re.compile(r"[A-Za-z0-9_\-+.#/:@%&'’]+|\s+|.", re.S)
+# Words, numbers and URLs are not split. A word: letters of the Latin, Greek and Cyrillic alphabets with their marks
+# (the letters of a German, French, Spanish or Portuguese word with a mark on them are letters of that word). Then a
+# run of spaces, or any other single character: Chinese and Japanese may go on to the next line after any of them
+_WORD = r"A-Za-z0-9_\-+.#/:@%&'’\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u0300-\u036f\u0370-\u03ff\u0400-\u052f\u1e00-\u1eff"
+_TOKEN = re.compile(r"[" + _WORD + r"]+|\s+|.", re.S)
 # punctuation that must not start a line; it hangs on the previous line
 _NO_LINE_START = set("，。、；：！？）》」』】〕”’…—,.;:!?)]}%")
 _INK_RUN = re.compile(rb"[\x30-\xff]+")  # a run of pixels the text covers by a fifth or more

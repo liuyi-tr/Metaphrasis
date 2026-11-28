@@ -507,4 +507,17 @@ parts = []
 render.render_translation(mixed, [OcrLine(0, "OK", (30, 28, 50, 44))], [NS(line_ids=[0], translation="OK，我明天把文件发给你")], {}, lang="zh", parts=parts)
 assert len(parts) == 1, parts
 print("17 OK a line of which the model read more than the OCR did, and left as it is, is not drawn again")
+# 18 ---- a word is a word in every language that writes in letters: it is not broken at a letter with a mark on it
+# (German "überarbeiteter" came out as "ü" at the end of one line and "berarbeiteter" at the start of the next), nor
+# between two letters of an alphabet other than the Latin one
+render._current_lang = "latin"
+f18 = render._font(14)
+for text, word in (("Dies ist ein überarbeiteter Entwurf", "überarbeiteter"), ("C'est déjà réglé complètement", "complètement"), ("la sesión de mañana empieza", "mañana"),
+                   ("isto não é possível agora", "possível"), ("это переработанный вариант", "переработанный"), ("αυτό είναι αναθεωρημένο κείμενο", "αναθεωρημένο")):
+    for into in (1, 2, len(word) - 1):   # the line is full after the first letter of that word, after the second, before its last
+        lines = render.wrap(text, f18, max(f18.getlength(text[:text.index(word) + into]), f18.getlength(word) + 1))   # (a line holds the word, at least)
+        assert " ".join(lines) == text and any(word in line.split(" ") for line in lines), (text, into, lines)
+# ... while Chinese and Japanese go on to the next line after any character, as ever
+assert len(render.wrap("这是一段没有空格的中文需要在任何一个字后面都可以换行", f18, f18.getlength("这是一段没有空格的"))) >= 3
+print("18 OK a word with marked letters, or in another alphabet, is not broken in the middle")
 print("ALL OK")
