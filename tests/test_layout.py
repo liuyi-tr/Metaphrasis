@@ -218,7 +218,7 @@ out = render.render_translation(img, lines, [NS(line_ids=[0, 1], translation="�
                                              NS(line_ids=[4, 5, 6], translation="• 列表里的第一项，内容比较长，一行写不完，所以要换到第二行接着往下写才能写完整")], {}, lang="zh", parts=parts)
 written = [(round(x), text, font.size, part["key"]) for part in parts for x, _, text, font in part["lines"]]
 assert [text for _, text, _, _ in written][:2] == ["第一项是阿尔法", "第二项是贝塔"] and not any(text.startswith("•") for _, text, _, _ in written), written
-assert all(33 <= x <= 38 for x, _, _, _ in written) and written[0][2] == written[1][2] >= 13, written   # (the long item is made smaller to fit, as ever)
+assert all(33 <= x <= 38 for x, _, _, _ in written) and written[0][2] == written[1][2] >= 13, written   # (the long item, which comes last, is made smaller to fit, as ever)
 assert unchanged(img, out, (17, 18, 31, 122)), "a bullet of the picture was painted over, or written again"
 print("8 OK list marks: the picture's bullets stay, no second one is written, and the lines of a list begin together", [round(s, 1) for s in starts])
 
@@ -582,4 +582,37 @@ assert len(ends) == 5 and all(size >= 10 for _, _, _, size in ends), ends
 for (_, end, text, _), (start, _, after, _) in zip(ends, ends[1:]):
     assert start - end >= 6, ("%s runs up against %s" % (text, after), ends)
 print("22 OK a translation longer than its word, between two neighbours in a row, keeps a space to each")
+# 23 ---- translated into a language that takes more room (German): some blocks fit as they are and some have to be
+# made smaller to fit. Text that was of one size in the picture is of one size in the translation: not one paragraph
+# smaller than the next, nor one item of a list smaller than its neighbours
+page23 = Image.new("RGB", (700, 330), (255, 255, 255))
+body = ["Version 2.4 is ready to install. It brings an offline mode, a", "redesigned export dialog and faster search.",
+        "Your projects and settings are kept. The update downloads in", "the background and is applied the next time you start.",
+        "Offline mode: open and edit recent projects.", "Export: pick a page range before saving.", "Fixed a crash when pasting large images."]
+rows23 = [40, 64, 104, 128, 172, 198, 224]
+page23 = gdi_text.draw(page23, [(30, y, t, F(15, 400, "Segoe UI"), (60, 60, 60)) for y, t in zip(rows23, body)])
+lines23 = ocr_win.recognize(page23)
+assert len(lines23) == 7, [l.text for l in lines23]
+ids = [l.id for l in lines23]
+german = [(ids[0:2], "Version 2.4 kann jetzt installiert werden. Sie bringt einen Offline-Modus, einen überarbeiteten Exportdialog und eine schnellere Suche mit."),
+          (ids[2:4], "Deine Projekte und Einstellungen bleiben erhalten. Das Update wird im Hintergrund geladen und beim nächsten Start angewendet."),
+          (ids[4:5], "Offline-Modus: Letzte Projekte ohne Verbindung öffnen und bearbeiten."), (ids[5:6], "Export: Seitenbereich wählen."),
+          (ids[6:7], "Absturz beim Einfügen großer Bilder behoben.")]
+parts = []
+render.render_translation(page23, lines23, [NS(line_ids=i, translation=t) for i, t in german], {}, lang="de", parts=parts)
+sizes23 = [part["lines"][0][3].size for part in parts]
+assert len(sizes23) == 5 and len(set(sizes23)) == 1 and 11 <= sizes23[0] <= 15, sizes23
+# ... block after block, in the order they come: built up as the answer arrives (here: the first two, then the rest)
+# the picture is the same as drawn afresh at the end, and nothing that is on the screen already is set anew
+notes23 = {}
+some23 = [NS(line_ids=i, translation=t) for i, t in german]
+step23 = render.render_translation(page23, lines23, some23[:2], notes23, lang="de")
+step23 = render.render_translation(page23, lines23, some23[2:], notes23, lang="de", onto=step23)
+assert ImageChops.difference(step23, render.render_translation(page23, lines23, some23, notes23, lang="de")).getbbox() is None, "built up block by block it is another picture"
+# (a block that has to be much smaller than the rest is smaller by itself: the others are not made tiny for its sake)
+parts = []
+render.render_translation(page23, lines23, [NS(line_ids=ids[4:5], translation="Offline-Modus: Letzte Projekte ohne Verbindung öffnen und bearbeiten, auch unterwegs, im Zug und im Flugzeug, ganz ohne Netz und ohne Anmeldung."),
+                                            NS(line_ids=ids[5:6], translation="Export: Seitenbereich wählen.")], {}, lang="de", parts=parts)
+assert parts[1]["lines"][0][3].size >= 14 > parts[0]["lines"][0][3].size, [part["lines"][0][3].size for part in parts]
+print("23 OK text of one size in the picture is of one size in the translation, also where some of it had to be made smaller to fit")
 print("ALL OK")

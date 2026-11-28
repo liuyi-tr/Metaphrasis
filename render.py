@@ -733,6 +733,13 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
     if onto is None or "carried" not in memo:  # a picture begun afresh: nothing has been carried or written in it yet
         memo["carried"] = {}  # framed tags carried along with a block as pictures: {line id: how far it was moved}
         memo["drawn"] = set()  # ... and those written out as text where they stand
+        # Some blocks fit as they are, some have to be made smaller to fit (a translation into a language that takes
+        # more room): each set by itself, one paragraph comes out smaller than the next, one item of a list smaller
+        # than its neighbours. Text that was of one size in the picture keeps to one size: once a block has had to be
+        # made smaller, those after it of that size are no bigger. {(size in the picture, bold): size drawn in at
+        # most}. Block after block, in the order they come: so the picture built up as the answer arrives and the
+        # one drawn afresh at the end are the same, and nothing on the screen is set anew
+        memo["caps"], memo["capped"] = {}, {}  # (capped: the most each block may be, as it stood when the block first came)
 
     for block in blocks:
         members = [by_id[i] for i in block.line_ids if i in by_id]
@@ -786,7 +793,10 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
                 reach = max(reach, _free_span(px, img.size, (cover[0], cover[1], max(cover[2], reach), cover[3]), bg)[1] - margin)
             area = (area[0], max(area[1], reach))
 
-        max_size = max(10, round(source_size))
+        full = max_size = max(10, round(source_size))
+        if key not in memo["capped"]:
+            memo["capped"][key] = memo["caps"].get((full, bold), full)  # (no bigger than the text of its size before it)
+        max_size = min(max_size, memo["capped"][key])
         min_size = min(max_size, max(10, round(source_size * 0.5)))
         inner_w = max(8, area[1] - area[0])
         font = _font(max_size, bold)
@@ -839,6 +849,8 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             bases, left, middle_x, more = [b + dy for b in bases], left + dx, None if middle_x is None else middle_x + dx, []
         elif alone:
             memo["drawn"].add(alone.id)
+        if 0.75 * full <= size < memo["caps"].get((full, bold), full):
+            memo["caps"][full, bold] = size  # (one that has to be much smaller than the rest is smaller by itself)
         font = _font(size, bold)
         drawn, stamps, pictures = [], [], []
         gap = max(2, round(size * 0.25)) if tags else 0
