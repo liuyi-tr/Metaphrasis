@@ -87,6 +87,17 @@ def _sign_gone(source, translation):
     return bool(now) and 0 < len(was) - len(now) <= 3 and (was.endswith(now) or was.startswith(now))
 
 
+def _more_read(source, translation):
+    """Is the translation the source as it stands, with more before or after it? Then nothing was translated here
+    either: the line is in two languages (an example in a table: English, then a few words of Chinese), the OCR
+    read the one only, and the model, which sees the picture, left the line as it is and handed back all of it.
+    Such a line is left as the picture has it: drawn, it would be the same words once more, made small to fit where
+    the part the OCR read stood, beside the rest that is still there. (The source is most of it: a translation that
+    merely begins with a word of its source is a translation.)"""
+    was, now = normalize(source), normalize(translation)
+    return 4 <= len(was) < len(now) <= 2 * len(was) and (now.startswith(was) or now.endswith(was))
+
+
 _MARKS = "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007"  # stand in a text that is laid out for the pictures carried along in it
 
 
@@ -713,7 +724,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         members = _past_marks(img, _as_one_line(members, memo["sizes"], memo["baselines"]), memo)
         source = " ".join(m.text for m in members)
         translation = _strip_dup_bullets(members, translation)
-        if normalize(source) == normalize(translation) or _sign_gone(source, translation):
+        if normalize(source) == normalize(translation) or _sign_gone(source, translation) or _more_read(source, translation):
             continue
         if key not in memo:
             memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"])

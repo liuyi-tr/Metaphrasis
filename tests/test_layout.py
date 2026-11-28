@@ -491,4 +491,20 @@ plain = lines_of(plain_img,
              "were.:594,51,624,60 If:628,48,635,59 it:638,48,646,60"))
 assert all(l.frame is None for l in plain) and len(plain) == 3, [(l.text[:30], l.frame) for l in plain]
 print("16 OK code labels on a grey patch: each patch is one label, as wide as it is; a sign against it is not part of it, and what the OCR missed on it is not written twice; plain words are no labels")
+# 17 ---- a line in two languages (an example in a table: English, then a few words of Chinese), of which the OCR read
+# the English only. A model that sees the picture and leaves the line as it is hands back all of it: the OCR's text and
+# the rest. Nothing was translated: the line is left as the picture has it. (Drawn, it was the same words once more,
+# made tiny to fit where the English stood, beside the Chinese that was still there.)
+english = "I'll send you the file"
+fz = gdi_text.font(14, False, "zh")
+mixed = gdi_text.draw(white, [(30, 40, english, f14, (40, 40, 40)), (round(30 + f14.getlength(english + " ")), 40, "等我回家", fz, (40, 40, 40))])
+half = [OcrLine(0, english, (30, 28, round(30 + f14.getlength(english)), 44))]
+parts = []
+left = render.render_translation(mixed, half, [NS(line_ids=[0], translation=english + " 等我回家")], {}, lang="zh", parts=parts)
+assert ImageChops.difference(left, mixed).getbbox() is None and parts == [], ("a line the model left as it is was drawn again", [p["lines"] for p in parts])
+# ... but a translation that only begins with the words of its source is a translation, and is drawn
+parts = []
+render.render_translation(mixed, [OcrLine(0, "OK", (30, 28, 50, 44))], [NS(line_ids=[0], translation="OK，我明天把文件发给你")], {}, lang="zh", parts=parts)
+assert len(parts) == 1, parts
+print("17 OK a line of which the model read more than the OCR did, and left as it is, is not drawn again")
 print("ALL OK")
