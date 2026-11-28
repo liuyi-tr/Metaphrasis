@@ -211,6 +211,24 @@ def bar_width(picture, inset, scale):
     return 0 if first is None else zone - first
 
 
+def rows_down(upper, lower, expected, slack):
+    """By how many rows one view of a text (lower) is further down than another view of it (upper), the two of one
+    size: what is at the bottom of the one is at the top of the other. Looked for within `slack` rows of `expected`
+    (what the caller was told), the nearest first. None when the two have nothing in common there, or too little to
+    tell by."""
+    w, h = upper.size
+    least = max(4, h // 8)  # so many rows of the one must be in the other
+
+    def alike(d):
+        marks = ImageChops.difference(upper.crop((0, d, w, h)), lower.crop((0, 0, w, h - d))).convert("L").point(lambda v: 255 if v > 10 else 0)
+        return marks.histogram()[255] <= max(8, w * (h - d) // 500)
+
+    for d in sorted(range(expected - slack, expected + slack + 1), key=lambda d: abs(d - expected)):
+        if 0 < d <= h - least and alike(d):
+            return d
+    return None
+
+
 def caret(picture, inset, left=None, right=None):
     """The caret in a picture of an input box, when it is to be seen there and stands after the last letter of the
     last line: (left, top, right, bottom) in the picture, else None. It is a thin upright stroke that is taller than
@@ -572,7 +590,14 @@ class Change(Cover):
     it puts a button above the grown frame) is seen as it happens, and nothing of it is acted out by the layer. The
     room in that frame which the box has yet to grow into shows what the frame is growing over, where that stays,
     and plain paper where it has gone. When the last line is being typed the layer holds back only what of that
-    line is still to come, and at the end it is gone."""
+    line is still to come, and at the end it is gone.
+
+    The new text may also take more lines than the box ever shows: the box stops growing and scrolls, and what it
+    shows in the end is the end of the text. The typing is of the text all the same, from its first line: the layer
+    is given what the box shows with its text sent to the top, and each view further down (see go()). Once the box
+    is as tall as it gets, each new line comes in at its bottom and what is above goes up a line, the first out of
+    sight, the way it does under anybody's hands; the layer then holds back the box alone, all of it, until the
+    last line."""
 
     SPEED = 620      # pixels a second (at 100% scaling) at which the typing travels
     SHORTEST, LONGEST = 0.55, 1.40  # seconds the typing of one line takes, whatever its length
@@ -584,6 +609,7 @@ class Change(Cover):
     PEAK = 1.0       # how much of the light the letters get where it is brightest (waiting_fx.TINT of it reaches their colour)
     ROOM = 10        # pixels past the end of the text that the typing still travels (at 100% scaling)
     SETTLE = 0.5     # seconds, at most, that the screen is given to show the new text before the typing sets off
+    MOST = 6.0       # seconds the typing takes at the very most, however many lines there are
 
     def __init__(self, box, picture, scale, under=None, core=None, where=None, spill=None, before=None):
         """box, picture: what the layer covers, and what is there now. core: where in it the input box is (left, top,
@@ -597,13 +623,17 @@ class Change(Cover):
         self.core = tuple(core) if core else (0, 0, box[2] - box[0], box[3] - box[1])
         self.where = where or (lambda: None)
         self.told = None  # where the box is now, as go() was told
+        self.pages = None  # what the box shows from the top of its text down, when it holds more than it shows (see go())
         self.spill = max(2, round(3 * scale)) if spill is None else spill
         super().__init__(box, picture, scale)
 
-    def go(self, after=0.0, where=None):
-        """where: where in the layer the box is now that the new text is in, if the caller knows."""
-        if self.go_at is None and where:
-            self.told = where
+    def go(self, after=0.0, where=None, pages=None):
+        """where: where in the layer the box is now that the new text is in, if the caller knows. pages: for a box
+        that holds more than it shows, what is beneath the layer with the text sent to its top, then a view further
+        down each time, and at last as it is in the end: [(rows down from the top, as far as the caller can say,
+        picture)]. Each has something in it of the one before. The layer then does not look at the screen itself."""
+        if self.go_at is None:
+            self.told, self.pages = where or self.told, pages or None
         super().go(after)
 
     def prepare(self):
@@ -656,13 +686,96 @@ class Change(Cover):
             seen.append(now)
             time.sleep(0.03)
 
+    def _as_layer(self, picture):
+        picture = picture.convert("RGB")
+        return picture if picture.size == (self.width, self.height) else picture.resize((self.width, self.height))
+
+    def _lay_pages(self, inset):
+        """The views the layer was given of a box that holds more than it shows (see go()), put together into one
+        picture of all its text. Returns what the typing needs of that, or None when they cannot be put together
+        (the typing is then of what the box shows in the end):
+        tall: all the text, as wide as the box, the rows of the first view at its top; still: the rows of the box
+        between which the text moves (above and below them is what stays whatever is shown); down: how many rows
+        further down the last view is than the first; first, pitch: where the first line's share of `tall` begins,
+        and how many rows a line has; count: how many lines there are; full: how many of them are whole in the
+        first view; bar: how wide a bar to scroll by stands at the box's right edge; top, last: all the layer with
+        the text at its top and as it is in the end (without the caret); stroke, row: where in the box the caret is
+        in the end, if it is to be seen, and the rows of its last line that are plainly text."""
+        x0, y0, x1, y1 = self.at
+        w, h = x1 - x0, y1 - y0
+        pictures = [self._as_layer(picture) for _, picture in self.pages]
+        views = [picture.crop(self.at) for picture in pictures]
+        if len(views) < 2 or w <= 4 * inset:
+            return None
+        bar = max(bar_width(view, inset, self.scale) for view in (views[0], views[-1]))
+        a, b = inset, w - max(inset, bar, min(round(24 * self.scale), w // 4))  # (compared where text is, not a bar)
+        # the rows in which anything is another from one view to the next: between them the text moves
+        other = Image.new("L", (1, h), 0)
+        for view in views[1:]:
+            marks = ImageChops.difference(views[0].crop((a, 0, b, h)), view.crop((a, 0, b, h))).convert("L").point(lambda v: 255 if v > 10 else 0)
+            other = ImageChops.lighter(other, marks.resize((1, h), Image.BOX).point(lambda v: 255 if v else 0))
+        moved = other.getbbox()
+        if not moved:
+            return None
+        r0, r1 = moved[1], moved[3]
+        offsets = [0]
+        for (said, _), (before, _), upper, lower in zip(self.pages[1:], self.pages, views, views[1:]):
+            d = rows_down(upper.crop((a, r0, b, r1)), lower.crop((a, r0, b, r1)), round(said - before), max(4, round(6 * self.scale)))
+            if d is None:
+                return None
+            offsets.append(offsets[-1] + d)
+        down = offsets[-1]
+        end = views[-1]
+        paper = max(end.getcolors(w * h), key=lambda found: found[0])[1]
+        stroke = caret(end, inset, inset, max(inset, bar))
+        if stroke:
+            end = end.copy()
+            end.paste(paper, stroke)
+        tall = Image.new("RGB", (w, down + h), paper)
+        tall.paste(views[0].crop((0, 0, w, r0)), (0, 0))
+        for off, view in zip(offsets, views[:-1] + [end]):
+            tall.paste(view.crop((0, r0, w, r1)), (0, off + r0))
+        tall.paste(end.crop((0, r1, w, h)), (0, down + r1))
+        # its lines: they stand a whole number of line heights apart (a line may be empty: the rows of text only show
+        # where there are letters), and each has as many rows as that
+        found = line_rows(tall.crop((0, 0, w - bar, tall.height)), inset)
+        if len(found) < 2:
+            return None
+        tops = [top for _, top, _, _ in found]
+        gaps = sorted(below - above for above, below in zip(tops, tops[1:]))
+        rough = gaps[len(gaps) // 2]
+        places = [0]
+        for above, below in zip(tops, tops[1:]):
+            places.append(places[-1] + max(1, round((below - above) / rough)))
+        mean_place, mean_top = sum(places) / len(places), sum(tops) / len(tops)
+        pitch = sum((k - mean_place) * (t - mean_top) for k, t in zip(places, tops)) / sum((k - mean_place) ** 2 for k in places)
+        if pitch < 6:
+            return None
+        first = sum((ink_first + ink_last) / 2 - k * pitch for (ink_first, _, _, ink_last), k in zip(found, places)) / len(found) - pitch / 2
+        count = places[-1] + 1
+        # (whole in the first view: every line down to the first whose letters go on below the rows in which that view
+        # is another than the rest. Of that one the view has the top at most, and it is not typed there)
+        under = next(((k, ink_first) for (ink_first, _, _, ink_last), k in zip(found, places) if ink_last > r1), None)
+        if under is None or under[0] < 1 or down < 2:
+            return None
+        full = under[0]
+        top = pictures[0]
+        cut = max(r0, min(under[1], round(first + full * pitch)))
+        if cut < r1:
+            top = top.copy()
+            top.paste(paper, (x0 + a, y0 + cut, x0 + b, y0 + r1))
+        last = pictures[-1].copy()
+        last.paste(end, (x0, y0))
+        _, row_top, row_bottom, _ = found[-1]
+        return types.SimpleNamespace(tall=tall, still=(r0, r1), down=down, first=first, pitch=pitch, count=count, full=full, bar=bar,
+                                     top=top, last=last, stroke=stroke, row=(y0 + row_top - down, y0 + row_bottom - down))
+
     def _lay_out(self):
         """The new text is in. Where its lines are, how the box has grown, and the way the typing goes: for each line
         [how far along the way it begins, how far its text reaches, how far it is settled]. Returns the length of the
         whole way."""
         self.inset = inset = max(4, round(6 * self.scale))
         room = round(self.ROOM * self.scale)
-        self.now = now = self._beneath()
         self.was = self.picture.convert("RGB")
         try:
             box = self._within(self.told or self.where())
@@ -675,13 +788,27 @@ class Change(Cover):
         self.own = own
         core, box = ((b[0], max(0, b[1] - spill), b[2], min(self.height, b[3] + spill)) for b in (core, own))
         self.at = x0, y0, x1, y1 = box
+        # a box that holds more than it shows, and the layer was given what it shows from the top of its text down:
+        # the typing is laid out by the first of those views, and goes on from there through the rest (long). Else, and
+        # when those views cannot be put together, by what the box shows in the end
+        long = None
+        if self.pages:
+            try:
+                long = self._lay_pages(inset)
+            except Exception as e:
+                log.warning("Convert: the views of a text that is more than its box shows could not be put together (%s)", type(e).__name__)
+            now = long.top if long else self._as_layer(self.pages[-1][1])
+        else:
+            now = self._beneath()
+        self.now = now
         inside = now.crop(self.at)
         self.paper = max(inside.getcolors(inside.width * inside.height), key=lambda found: found[0])[1]
         # how far in from its left and right edge the box's text may begin: past its border, where it has one
         left, right = sides(now.crop(own), inset)
         # (a bar at its right edge by which the box scrolls its text is no text: its knob is not a letter of any line)
-        bar = bar_width(inside, inset, self.scale)
+        bar = max(bar_width(inside, inset, self.scale), long.bar if long else 0)
         right, xt = max(right, bar), x1 - bar
+        self.xt = xt
         self.left, self.right = x0 + left, x1 - right
         # the caret, if it is to be seen after the new text: it stands taller than the letters, in lines set closely
         # its top is among the hanging letters of the line above. The layer works with the screen without it: the
@@ -727,6 +854,16 @@ class Change(Cover):
                     self.meets = [round(first + j * pitch) for j in range(count + 1)]
                     self.rows = [rows[places.index(j)] if j in places else None for j in range(count)]
                     break
+        self.total, self.last, self.hidden = self.n, self.clean, 0  # (nothing of the text is out of sight, until it is found otherwise)
+        if long and self.way and self.n != long.full:
+            # (the lines the box's growth tells of are not the lines its text is found to have: nothing is made of the views)
+            self.pages = self.pages[-1:]
+            return self._lay_out()
+        if long and not self.way:  # a box as tall as it was: its lines are where the text's are (an empty one is a line too)
+            self.n = self.m = long.full
+            self.meets = [y0] + [min(y1, max(y0, y0 + round(long.first + j * long.pitch))) for j in range(1, long.full)] + [y1]
+            by_line = {int(((top + bottom) / 2 - y0 - long.first) // long.pitch): (top, bottom) for top, bottom in rows}
+            self.rows = [by_line.get(j) for j in range(long.full)]
         self._lay_beside(grown if self.way else 0)
         n, rows = self.n, [row for row in self.rows if row]
         # where the old text stood, as far as that is in the box now: all of the box as it was, to its very edges (it
@@ -756,6 +893,21 @@ class Change(Cover):
             reach = min(x1, x0 + max(ends, inset) + room)
             self.lines.append([way, reach, x0])
             way += reach - x0 + self.comes
+        if long:
+            # the lines that are out of sight when the text is at its top: they come in at the bottom of the box, one
+            # after the other, from the picture of all the text. The last of them is the last line as the box shows it
+            # in the end, and the caret is there
+            self.tall, self.still, self.hidden, self.total, self.last = long.tall, long.still, long.down, long.count, long.last
+            self.line_first, self.line_pitch = long.first, long.pitch
+            self.new_tall = Image.new("L", long.tall.size, 0)
+            self.new_tall.paste(letters(long.tall.crop((0, 0, xt - x0, long.tall.height)), self.scale, (left, right - bar)), (0, 0))
+            for j in range(n + 1, self.total + 1):
+                top, bottom = round(long.first + (j - 1) * long.pitch), round(long.first + j * long.pitch)
+                ends = text_end(long.tall.crop((0, top, xt - x0, bottom)), inset if bottom - top > 2 * inset else 0)
+                reach = min(x1, x0 + max(ends, inset) + room)
+                self.lines.append([way, reach, x0])
+                way += reach - x0 + self.comes
+            stroke, n, rows = long.stroke, self.total, rows + [long.row]
         # the top of the caret, where it reaches up out of the last line's share of the box: it is kept out of sight
         # until the typing gets to it (the line above is typed, and seen, long before). Where it is: as found; when
         # it is not to be seen (it blinks, and may come on at any moment), after the last letter and as high as a
@@ -766,12 +918,12 @@ class Change(Cover):
             if stroke:
                 held = (x0 + stroke[0] - 1, y0 + stroke[1] - 1, x0 + stroke[2] + 1, top)
             else:
-                ends = text_end(self.clean.crop((x0, top, xt, bottom)), inset if bottom - top > 2 * inset else 0)
+                ends = text_end(self.last.crop((x0, top, xt, bottom)), inset if bottom - top > 2 * inset else 0)
                 tall = rows[-1][1] - rows[-1][0]
                 held = (x0 + ends - 1, rows[-1][0] - round(0.5 * tall), x0 + ends + max(4, round(0.4 * tall)), top) if ends else None
             held = held and (max(x0, held[0]), max(y0, held[1]), min(x1, held[2]), held[3])
             if held and held[2] > held[0] and held[3] > held[1]:
-                self.hold = (held, self.clean.crop(held).convert("RGBA"))
+                self.hold = (held, self.last.crop(held).convert("RGBA"))
         return way + self.tail
 
     def _lay_beside(self, grown):
@@ -1033,17 +1185,46 @@ class Change(Cover):
     # --- the box at each stage: s lines tall ---
     def _down(self, s):
         """How far below their place in the end the lines stand while the box is s lines tall (it grows upwards)."""
-        return round((self.n - s) * self.pitch) if self.way == "up" else 0
+        return round((self.n - s) * self.pitch) if self.way == "up" and s < self.n else 0
+
+    def _off(self, s):
+        """How many rows of the text are out of sight above the box when its line s has just come in at the bottom
+        (s lines of it are written, more than the box shows): a line more with each line, and in the end as many as
+        there are."""
+        return min(self.hidden, max(0, round(self.hidden - (self.total - s) * self.line_pitch))) if s > self.n else 0
 
     def _band(self, j, s):
-        """Where line j is while the box is s lines tall: (top, bottom) of its share of the box."""
+        """Where line j is while the box is s lines tall: (top, bottom) of its share of the box. With s more than the
+        box shows: while line s is its last (the lines above have gone up, the first of them out of sight)."""
+        if s > self.n:
+            y, off = self.at[1], self._off(s)
+            return y + round(self.line_first + (j - 1) * self.line_pitch) - off, y + round(self.line_first + j * self.line_pitch) - off
         down = self._down(s)
         return self.meets[j - 1] + down, self.meets[j] + down
+
+    def _page(self, s):
+        """The layer when the box shows the text down to its line s and no further (more lines than it shows have
+        been written, and the first are out of sight): the screen as it is in the end, and in the box, between the
+        rows that stay, that part of the picture of all the text."""
+        if ("page", s) not in self.made:
+            x0, y0, x1, y1 = self.at
+            (r0, r1), off = self.still, self._off(s)
+            out = self.last.copy()
+            out.paste(self.tall.crop((0, off + r0, self.xt - x0, off + r1)), (x0, y0 + r0))
+            under = self._band(s, s)[1]
+            if s < self.total and under < y0 + r1:  # (what is under its last line is not written yet)
+                out.paste(self.paper, (self.left, max(y0 + r0, under), self.right, y0 + r1))
+            self.made["page", s] = out
+        return self.made["page", s]
 
     def _stage(self, s):
         """The layer while the box is s lines tall, those lines written: put together from the screen as it was and
         as it now is. (At n lines it is the screen as it now is.) The caret is in none of it."""
-        if s >= self.n or not self.way:
+        if s >= self.total:
+            return self.last
+        if s > self.n:
+            return self._page(s)
+        if s == self.n or not self.way:
             return self.clean
         if ("stage", s) not in self.made:
             h = self.height
@@ -1070,7 +1251,7 @@ class Change(Cover):
         if ("empty", s) not in self.made:
             out, down = self._stage(s).copy(), self._down(s)
             x0, y0, x1, y1 = self.at
-            for j in range(1, min(s, self.n) + 1):
+            for j in range(1, s + 1) if s <= self.n else (s,):  # (with more lines than the box shows: the one that has just come in)
                 # all of a line's share of the box, to the very top and bottom of it and to its sides (a box may fit its
                 # letters closely, and the caret stands taller than they); only the box's own border is left as it is
                 top, bottom = self._band(j, s)
@@ -1115,9 +1296,15 @@ class Change(Cover):
                 out.paste(there.crop(span), span[:2])
             else:  # (beside the box only where something moved with it)
                 out.paste(there.crop(span), span[:2], self.shade.crop(span))
+        elif s < self.total:
+            # (as tall as it gets, with lines of its text still to come that are out of sight: what the box shows
+            # meanwhile is not what is on the screen. The box is held back, all of it, and nothing else)
+            there = self._rest(s).copy()
+            there.paste(self._stage(s).crop((0, 0, self.width, top)), (0, 0))
+            out.paste(there.crop(self.at), self.at[:2])
         else:
             out.paste(self._rest(s).crop((x0, top, x1, y1)), (x0, top))
-            if self.hold and line == self.n:  # (what is above the last line is the screen itself: all but the top of the caret)
+            if self.hold and line == self.total:  # (what is above the last line is the screen itself: all but the top of the caret)
                 out.paste(self.hold[1], self.hold[0][:2])
         return out
 
@@ -1136,7 +1323,7 @@ class Change(Cover):
             still.paste(255, (max(0, at + self.ahead + self.soft - a), 0, b - a, height))
         still.paste(self.going.resize((self.soft, height)), (at + self.ahead - a, 0))
         ahead = Image.composite(self._rest(s).crop(part), self._empty(s).crop(part), still)
-        if s < self.n:
+        if s < self.total:
             piece = Image.composite(self._stage(s).crop(part), ahead, out_so_far).convert("RGBA")
         else:  # (the new text is the real one, beneath the layer)
             piece = ahead.convert("RGBA")
@@ -1146,11 +1333,16 @@ class Change(Cover):
         reach = self.lines[j - 1][1]
         if reach < b:
             light.paste(0, (max(0, reach - a), 0, b - a, height))  # (no light over the empty rest of the line)
-        down = self._down(s)
+        if s > self.n:  # (a line that came in from below: its letters are in the picture of all the text)
+            x, y = self.at[0], self.at[1] - self._off(s)
+            letters_there = self.new_tall.crop((a - x, top - y, b - x, bottom - y))
+        else:
+            down = self._down(s)
+            letters_there = self.new.crop((a, top - down, b, bottom - down))
         glow = Image.new("RGBA", (b - a, height), self.tint + (0,))
-        glow.putalpha(ImageChops.multiply(light, self.new.crop((a, top - down, b, bottom - down))))
+        glow.putalpha(ImageChops.multiply(light, letters_there))
         out = Image.alpha_composite(piece, glow)
-        if self.hold and s == self.n:
+        if self.hold and s == self.total:
             # where the top of the caret is kept out of sight, the screen is not seen through the layer: what is seen
             # there instead is the screen without the caret
             hx0, hy0, hx1, hy1 = self.hold[0]
@@ -1183,22 +1375,22 @@ class Change(Cover):
             if self.simple:
                 more = Cover.draw(self, now)
                 return more and (more[0], updates + more[1])
-            longest = self.LONGEST + self.MORE * (self.n - 1)
+            longest = min(self.MOST, self.LONGEST + self.MORE * (self.total - 1))
             self.took = min(longest, max(self.SHORTEST, self.distance / (self.SPEED * self.scale)))
         p = max(0.0, (now - self.go_at) / self.took)
         if p >= 1:
             return None
         gone = self.distance * p * p * (3 - 2 * p)  # slow to set off, slow to arrive
         current = max(j for j, line in enumerate(self.lines, 1) if line[0] <= gone or j == 1)
-        stage = min(self.n, max(self.m, current))
-        x0, _, x1, _ = self.at
+        stage = min(self.total, max(self.m, current))
+        x0, y0, x1, y1 = self.at
         if stage != self.stage:  # the typing has got to the end of a line and the box grows by one (or it sets off)
             self.stage = stage
             self.made = {key: picture for key, picture in self.made.items() if key[1] == stage}  # (the earlier stages are done with)
             updates.append((0, 0, self.width, self.height, layered.premultiplied_bgra(self._whole(stage, current))))
             for line in self.lines:
                 line[2] = x0
-        if self.hold and current == self.n and x0 + round(gone - self.lines[-1][0]) - self.comes >= self.hold[0][2]:
+        if self.hold and current == self.total and x0 + round(gone - self.lines[-1][0]) - self.comes >= self.hold[0][2]:
             hx0, hy0, hx1, hy1 = self.hold[0]  # the typing has got to the caret: its top is let out with the rest of it
             self.hold = None
             clear = Image.new("RGBA", (hx1 - hx0, hy1 - hy0), (0, 0, 0, 0))
@@ -1211,6 +1403,9 @@ class Change(Cover):
             a, b = settled, min(x1, at + self.ahead + self.soft + 1)
             if b > a:
                 top, bottom = self._band(j, stage)
+                if stage > self.n and not y0 <= top < bottom <= y1:
+                    line[2] = x1  # (a line that has gone up out of sight, or half out of it: nothing more is drawn of it)
+                    continue
                 updates.append((a, top, b, bottom, layered.premultiplied_bgra(self._strip(j, stage, at, a, b))))
                 line[2] = max(a, min(x1, at - self.comes - self.tail - 2))
         return 1.0, updates
@@ -1241,10 +1436,13 @@ class Look:
 
     Nothing here may stop a conversion: whatever goes wrong is logged, and the text is converted without the effect."""
 
+    MOST_VIEWS = 4   # of a text that is more than its box shows: so many views of it, after the first, are looked at
+
     def __init__(self, session, scale):
         self.session, self.scale = session, scale
         self.cover = self.change = self.light = None
         self._told = False
+        self.everything = False  # does the result take the place of all the box holds? (see replacing)
         self.window = None  # the window the box is in (known when the result goes in),
         self.room = None    # ... and how much room the box had then above and below its lines (None: not known)
 
@@ -1316,10 +1514,12 @@ class Look:
         if self.cover:
             self.cover.go(0.08)  # (the box is given a moment to draw itself without the selection)
 
-    def replacing(self, old=None, new=None):
+    def replacing(self, old=None, new=None, everything=False):
         """The result is about to go in: the box with its old text is laid over it, and so is the room round it that
         the box may grow into when `new` takes the place of `old` (a box grows upwards or downwards, as its program
-        has it: both are covered, and what else has changed there is let through as soon as the change sets off)."""
+        has it: both are covered, and what else has changed there is let through as soon as the change sets off).
+        everything: `old` is all the box holds, not a part of it that was selected."""
+        self.everything = bool(everything)
         self._lights_out(at_once=True)
         try:
             found = box_picture(self.session, self.scale)
@@ -1380,7 +1580,7 @@ class Look:
         """The new text is in underneath: the old turns into it, line by line. The layer is told where the box is now
         (it may have grown): asked here, while the conversion can still ask."""
         if self.change:
-            where = None
+            where = pages = back = None
             try:
                 time.sleep(0.05)  # (a moment for the box to take its new size and draw the new text)
                 r, box, window = self.session.box_rect(), self.change.box, self.window
@@ -1388,9 +1588,79 @@ class Look:
                     # (a box that now scrolls what is in it says it is as tall as all its text: only what is seen of it)
                     r = seen_part(r, self.session.box_lines(), lambda part: window_part(window, part), room=self.room)
                     where = (int(r[0]) - box[0], int(r[1]) - box[1], int(r[2]) - box[0], int(r[3]) - box[1])
+                    if self.everything:
+                        pages, back = self._from_the_top(r, where)
             except Exception:
                 log.exception("Convert: where the input box is now could not be asked")
-            self.change.go(0.02, where=where)
+            self.change.go(0.02, where=where, pages=pages)
+            if back:
+                self._back(*back)
+
+    def _alike(self, one, other, part):
+        """Are two looks at what is beneath the layer alike where the box is (part)? But for something small."""
+        marks = ImageChops.difference(one.convert("RGB").crop(part), other.convert("RGB").crop(part)).convert("L").point(lambda v: 255 if v > 10 else 0)
+        return marks.histogram()[255] <= max(40, (part[2] - part[0]) * (part[3] - part[1]) // 400)
+
+    def _moved(self, earlier, part, patience=0.45):
+        """What is beneath the layer once the box no longer shows what it showed (earlier) and has stopped changing:
+        two looks alike. OSError when that does not come about."""
+        end, seen = time.perf_counter() + patience, None
+        while True:
+            now = self.change.under()
+            if seen is not None and not self._alike(now, earlier, part) and self._alike(now, seen, part):
+                return now
+            if time.perf_counter() > end:
+                raise OSError("the box did not show another part of its text")
+            seen = now
+            time.sleep(0.02)
+
+    def _from_the_top(self, seen, where):
+        """A box that holds more than it shows (it has stopped growing, and scrolls) shows the end of the new text:
+        the lines before that are out of sight above. So that the typing can be of all the text, from its first
+        line, the box is sent to the top of its text, where nothing of that is seen (the layer lies over it), and
+        then down a view at a time, and each is looked at. seen: where the box is on the screen, as far as it is
+        seen; where: that within the layer. Returns ([(rows down, picture)], what sends it back): the last picture is
+        the box as it is in the end; see Change.go, and _back, which is for when the layer has them. (None, None)
+        when the box's program does not say how its text is scrolled, when none of it is out of sight, or more than
+        a few views of it: the box is left alone then, and the typing is of what it shows."""
+        near = round(24 * self.scale)  # (what scrolls a box is a little bigger than the box: a bar stands beside it)
+        found = self.session.box_scroll((int(seen[0]) - near, int(seen[1]) - near, int(seen[2]) + near, int(seen[3]) + near))
+        height = seen[3] - seen[1]
+        if not found or not 0 < found[1] < 100 or found[0] <= 0 or height < 8:
+            return None, None
+        at, share = found
+        reach = height * (100 / share - 1)  # rows there are to go through from its top to its end,
+        hidden = at / 100 * reach           # ... and how many of them are above what it shows now
+        step = height - max(near, height / 4)
+        if hidden < 4 * self.scale or step < 8 or math.ceil(hidden / step) > 1 + self.MOST_VIEWS:
+            return None, None
+        last = self.change._beneath()  # (looked at once the new text is drawn)
+        back = (at, last, where)
+        try:
+            pages, shown = [], last
+            for k in range(math.ceil(hidden / step)):
+                if not self.session.box_scroll_to(100 * k * step / reach):
+                    raise OSError("the box did not take it")
+                shown = self._moved(shown, where)
+                pages.append((k * step, shown))
+            return pages + [(hidden, last)], back
+        except Exception as e:
+            log.info("Convert: the text above what the box shows could not be looked at (%s: %s); the typing is of what it shows", type(e).__name__, e)
+            self._back(*back)
+            return None, None
+
+    def _back(self, at, last, where, patience=0.6):
+        """The box is sent back to where its text was, and is given a moment to show it."""
+        try:
+            self.session.box_scroll_to(at)
+            end = time.perf_counter() + patience
+            while not self._alike(self.change.under(), last, where):
+                if time.perf_counter() > end:
+                    log.info("Convert: the box does not show its text as it did before it was looked through")
+                    break
+                time.sleep(0.02)
+        except Exception:
+            log.exception("Convert: the box could not be sent back to the end of its text")
 
     def over(self):
         """The conversion has ended, however it ended: nothing stays lying over the box."""

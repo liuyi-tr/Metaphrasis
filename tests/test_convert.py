@@ -323,6 +323,9 @@ class FakeSession:
         r = world["rect"]
         return [(r[0] + 8.5, r[1] + 6.25, r[2] - 40.75, r[3] - 6.5)] if r and world.get("lines", True) else []
 
+    def box_scroll(self, within=None):
+        return None  # (it does not say how its text is scrolled: all it holds is seen)
+
     def close(self):
         pass
 
@@ -451,7 +454,7 @@ class FakeLayer:  # a picture of the box laid over it: here only what is done wi
         story.append(self.name + " up")
         return True
 
-    def go(self, after=0.0, where=None):
+    def go(self, after=0.0, where=None, pages=None):
         if self.go_at is None:
             self.go_at = after
             story.append(self.name + " goes")

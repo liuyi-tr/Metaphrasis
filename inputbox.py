@@ -35,9 +35,12 @@ VT_I4, VT_BSTR, VT_BOOL = 3, 8, 11
 # UI Automation ids: properties, the text pattern, control types, a text attribute
 _CONTROL_TYPE, _CLASS_NAME, _IS_PASSWORD, _HAS_VALUE, _VALUE, _VALUE_READ_ONLY = 30003, 30012, 30019, 30043, 30045, 30046
 _TEXT_PATTERN, _EDIT, _TEXT, _DOCUMENT, _IS_READ_ONLY_ATTRIBUTE = 10014, 50004, 50020, 50030, 40015
+_SCROLL_PATTERN = 10004
 # positions in the COM method tables (UIAutomationClient.h)
 _RELEASE = 2                                               # IUnknown
-_COMPARE_ELEMENTS, _GET_FOCUSED_ELEMENT = 3, 8             # IUIAutomation
+_COMPARE_ELEMENTS, _GET_FOCUSED_ELEMENT, _RAW_VIEW_WALKER = 3, 8, 16  # IUIAutomation
+_PARENT_ELEMENT = 3                                        # IUIAutomationTreeWalker
+_SET_SCROLL_PERCENT, _VERTICAL_PERCENT, _VERTICAL_VIEW, _VERTICALLY_SCROLLABLE = 4, 6, 8, 10  # IUIAutomationScrollPattern
 _SET_FOCUS, _GET_CURRENT_PROPERTY_VALUE, _GET_CURRENT_PATTERN_AS, _BOUNDING_RECTANGLE = 3, 10, 14, 43  # IUIAutomationElement
 _GET_SELECTION, _DOCUMENT_RANGE = 5, 7                     # IUIAutomationTextPattern
 _ARRAY_LENGTH, _ARRAY_ELEMENT = 3, 4                       # IUIAutomationTextRangeArray
@@ -264,7 +267,7 @@ class Session:
         self._tasks = queue.Queue()
         self._silent = False  # the program did not answer in time
         self.seen = None  # what the last look found, for the log (no text in it)
-        self._automation = self._box = self._away = None  # COM objects; touched on the session thread only
+        self._automation = self._box = self._away = self._scroll = None  # COM objects; touched on the session thread only
         threading.Thread(target=self._run, name="uia", daemon=True).start()
 
     def _run(self):
@@ -282,7 +285,7 @@ class Session:
                     result.append(None)
                 done.set()
         finally:
-            for pointer in (self._box, self._away, self._automation):
+            for pointer in (self._scroll, self._box, self._away, self._automation):
                 _release(pointer)
             ole32.CoUninitialize()
 
@@ -360,6 +363,44 @@ class Session:
             _release(whole)
             _release(pattern)
 
+    def _scrolls(self, within):
+        _release(self._scroll)
+        self._scroll = None
+        walker = ctypes.c_void_p()
+        if not self._box or _method(self._automation, _RAW_VIEW_WALKER, _OUT)(ctypes.byref(walker)) < 0 or not walker:
+            return None
+        element, mine = self._box, False  # (mine: one we were handed on the way up, to be given back)
+        try:
+            for _ in range(4):
+                pattern, r = ctypes.c_void_p(), wintypes.RECT()
+                if _method(element, _GET_CURRENT_PATTERN_AS, ctypes.c_int, ctypes.POINTER(GUID), _OUT)(
+                        _SCROLL_PATTERN, ctypes.byref(GUID("{88f4d42a-e881-459d-a77c-73bbbb7e02dc}")), ctypes.byref(pattern)) >= 0 and pattern:
+                    can, at, seen = wintypes.BOOL(), ctypes.c_double(-1.0), ctypes.c_double(-1.0)
+                    if (_method(pattern, _VERTICALLY_SCROLLABLE, ctypes.POINTER(wintypes.BOOL))(ctypes.byref(can)) >= 0 and can.value
+                            and _method(pattern, _VERTICAL_PERCENT, ctypes.POINTER(ctypes.c_double))(ctypes.byref(at)) >= 0
+                            and _method(pattern, _VERTICAL_VIEW, ctypes.POINTER(ctypes.c_double))(ctypes.byref(seen)) >= 0
+                            and _method(element, _BOUNDING_RECTANGLE, ctypes.POINTER(wintypes.RECT))(ctypes.byref(r)) >= 0
+                            and 0 <= at.value <= 100 and 0 < seen.value <= 100 and r.right > r.left and r.bottom > r.top
+                            and (within is None or (within[0] <= r.left and within[1] <= r.top and r.right <= within[2] and r.bottom <= within[3]))):
+                        self._scroll = pattern
+                        return at.value, seen.value
+                    _release(pattern)
+                parent = ctypes.c_void_p()
+                if _method(walker, _PARENT_ELEMENT, ctypes.c_void_p, _OUT)(element, ctypes.byref(parent)) < 0 or not parent:
+                    return None
+                if mine:
+                    _release(element)
+                element, mine = parent, True
+            return None
+        finally:
+            if mine:
+                _release(element)
+            _release(walker)
+
+    def _scroll_to(self, percent):
+        return bool(self._scroll) and _method(self._scroll, _SET_SCROLL_PERCENT, ctypes.c_double, ctypes.c_double)(
+            -1.0, min(100.0, max(0.0, float(percent)))) >= 0  # (-1: across, it stays where it is)
+
     # --- for the caller ---
     def look(self, tries=3, pause=0.35, keep=False):
         """Focus(kind, selected text, all the text of the box) for the place that has the keyboard now.
@@ -392,6 +433,19 @@ class Session:
         """Where the text of the kept box is on the screen, a rectangle for each line of it:
         [(left, top, right, bottom)]. [] when the program does not say."""
         return self._ask(self._lines) or []
+
+    def box_scroll(self, within=None):
+        """How the text of the kept box is scrolled, when its program says: (how far down it is, how much of it is
+        seen), both in percent. Asked of the box and, when it does not scroll itself, of what it stands in, a few
+        steps up (a chat program's box is as tall as all its text, and stands in something that scrolls it). Only
+        something no bigger than `within` (left, top, right, bottom on the screen) is taken: where the box is seen
+        and a little more, never a page the box is in. None when nothing there says it scrolls up and down."""
+        return self._ask(lambda: self._scrolls(within))
+
+    def box_scroll_to(self, percent):
+        """Send the text of the kept box that far down (in percent), by what box_scroll found: no key goes into the
+        box and its caret stays where it is. False when it could not be told."""
+        return bool(self._ask(lambda: self._scroll_to(percent)))
 
     def mark_away(self):
         """Remember the place that has the keyboard now (where the user went), to hand the keyboard back to it."""

@@ -1883,9 +1883,12 @@ class App:
                 ui(self._convert_note, None)
                 look.replaced()
 
+            # (is what was taken all the box held? Also when the user had selected all of it by hand)
+            all_of_it = take_all or (whole is not None and "".join(text.split()) == "".join(whole.split()))
+
             def put(patient=False):
                 return inputbox.put_in_place(session, place, selection, out, owner, whole=whole, everything=take_all, same=out == text,
-                                             pasted=landed, cover=lambda: look.replacing(text, out), patient=patient)
+                                             pasted=landed, cover=lambda: look.replacing(text, out, everything=all_of_it), patient=patient)
 
             # the user may have clicked elsewhere meanwhile: the result still goes into the box as long as the box holds what it held
             how = put()

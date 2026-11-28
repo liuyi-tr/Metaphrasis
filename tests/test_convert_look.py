@@ -238,12 +238,13 @@ print("5a OK the picture over the box is exactly the box; it is taken away from 
 
 
 # --- the old text turning into the new ---
-def run(layer):
-    """Every frame of a layer from the moment it is told to go, 60 a second: (the picture before that, [pictures])."""
+def run(layer, **told):
+    """Every frame of a layer from the moment it is told to go, 60 a second: (the picture before that, [pictures]).
+    told: what it is told as it goes (see Change.go)."""
     glass = Glass(layer)
     assert glass.frame(layer.start + 0.01)
     first = glass.image()
-    layer.go(0)
+    layer.go(0, **told)
     shots = []
     while glass.frame(layer.go_at + len(shots) / 60):
         shots.append(glass.image())
@@ -972,7 +973,92 @@ assert len(steps) >= 12 and steps[0] < 120 and steps[-1] >= end_of(20), (len(ste
 assert fx._room(old_box, "中" * 40, "short", 1.0) == 0 and fx._room(old_box, "", "x" * 400, 1.0) == 0
 room = fx._room(old_box, "中" * 40, "word " * 80, 1.0)
 assert 2 * 26 <= room <= 420, room
-print("5c OK a text that takes more lines is typed in from where the old text begins, and the box grows a line each time the typing gets to the end of one")
+# A text that takes more lines than the box ever shows: the box grows as far as it goes and then scrolls. What it shows
+# in the end is the end of the text, its first lines are out of sight above. The typing is of the text all the same,
+# from its first line, as anybody would type it: the box grows a line at a time until it is as tall as it gets, and
+# from then on each new line comes in at the bottom while what is above it goes up a line and the first goes out of
+# sight. (The layer is given the box as it is with its text sent to the top, and each view further down to the end.)
+LONG = [38, 36, 34, 32, 30, 28, 26, 24, 9]     # the letters in each line of the text: no two lines are alike
+
+
+def scrolled(counts, seen, down, more=0):
+    """A box that shows `seen` lines of a text of len(counts) lines, `down` rows from its top: as lines_image (26 rows
+    to a line, its border round it), the text moving within rows 6 .. height - 6 of it. more: rows of room under
+    the last line of the text, more than a line has."""
+    text = Image.new("RGB", (596, 26 * len(counts) + 6 + more), PAPER)
+    d = ImageDraw.Draw(text)
+    for row, chars in enumerate(counts):
+        for n in range(chars):
+            d.rectangle((18 + 14 * n, 6 + 26 * row, 25 + 14 * n, 22 + 26 * row), fill=INK)
+    im = Image.new("RGB", (600, 18 + 26 * seen), PAPER)
+    ImageDraw.Draw(im).rectangle((0, 0, 599, im.height - 1), outline=EDGE, width=2)
+    im.paste(text.crop((0, down, 596, down + 26 * seen + 6)), (2, 6))
+    return im
+
+
+def slots(picture, top):
+    """How many letters of the new text there are in each of the box's four lines, from the left."""
+    return [typed(picture, top + 12 + 26 * j, 40) for j in range(4)]
+
+
+assert same(scrolled(LONG[:4], 4, 0), lines_image(LONG[:4]))     # (at its top, such a box is like any other)
+views = [page(scrolled(LONG, 4, down), 28, up=52) for down in (0, 80, 130)]
+long_layer = fx.Change((100, 120, 700, 310), was, 1.0, under=lambda: views[-1], core=(0, 80, 600, 150), where=lambda: (0, 28, 600, 150))
+long_shots = run(long_layer, pages=[(0, views[0]), (80, views[1]), (130, views[2])])[1]
+assert (long_layer.m, long_layer.n, long_layer.total, long_layer.way) == (2, 4, 9, "up"), (long_layer.m, long_layer.n, long_layer.total, long_layer.way)
+long_seen = on_screen(long_shots, views[-1])
+long_tops = [box_top(picture) for picture in long_seen]
+assert long_tops == sorted(long_tops, reverse=True) and sorted(set(long_tops)) == [28, 54, 80], sorted(set(long_tops))   # it grows a line at a time, as ever
+# the first line typed is the first line of the text, where the old text began: not a line from the middle of it
+assert max(typed(picture, 92, 40) for n, picture in enumerate(long_seen) if long_tops[n] == 80) == LONG[0], "the typing does not begin with the first line of the text"
+line_now = []
+for n, picture in enumerate(long_seen):
+    if long_tops[n] == 28:       # as tall as it gets: its four lines are four of the text's that follow one another,
+        out = slots(picture, 28)  # ... all out but the last of them, which is being typed
+        at = next((s for s in range(4, 10) if out[:3] == LONG[s - 4:s - 1] and out[3] <= LONG[s - 1]), None)
+        assert at is not None, (n, out, "what the box shows is not four lines of the text that follow one another")
+        line_now.append(at)
+        # nothing but the box is held back: its frame is as it is in the end, and what is round it is the screen itself
+        assert long_shots[n].getchannel("A").crop((0, 0, 600, 25)).getbbox() is None and long_shots[n].getchannel("A").crop((0, 153, 600, 190)).getbbox() is None, (n, "the layer holds back something outside the box")
+assert line_now == sorted(line_now) and sorted(set(line_now)) == [4, 5, 6, 7, 8, 9], sorted(set(line_now))   # every line in its turn, to the last
+assert same(long_seen[-1].crop((0, 0, 600, 112)), views[-1].crop((0, 0, 600, 112)))                         # in the end: the screen as it is
+assert all(not lit(im, y=10) and not lit(im, y=186) for im in long_shots)
+assert fx.Change.LONGEST + 3 * fx.Change.MORE < len(long_shots) / 60 <= min(fx.Change.MOST, fx.Change.LONGEST + 8 * fx.Change.MORE) + 0.02, len(long_shots)
+# the same in a box that was as tall as it gets before (its old text was more than it shows too): it does not grow, the
+# typing goes over what is seen of the old text from the box's first line, and then the text goes up line by line
+old_full = page(lines_image([30, 30, 30, 12], ink=OLD), 28, up=52)
+full_layer = fx.Change((100, 120, 700, 310), old_full, 1.0, under=lambda: views[-1], core=(0, 28, 600, 150), where=lambda: (0, 28, 600, 150))
+full_seen = on_screen(run(full_layer, pages=[(0, views[0]), (80, views[1]), (130, views[2])])[1], views[-1])
+assert (full_layer.m, full_layer.n, full_layer.total, full_layer.way) == (4, 4, 9, None), (full_layer.m, full_layer.n, full_layer.total, full_layer.way)
+assert all(box_top(picture) == 28 for picture in full_seen)
+first_out = next(slots(picture, 28) for picture in full_seen if slots(picture, 28)[1] > 0)
+assert first_out[0] == LONG[0], (first_out, "the typing does not begin with the first line of the text")
+assert what(full_seen[4], 23 + 14 * 20, 28 + 12 + 26 + 8) == "old", "the old text ahead of the typing is gone too soon"
+full_now = [next((s for s in range(5, 10) if out[:3] == LONG[s - 4:s - 1] and out[3] <= LONG[s - 1]), None) for out in (slots(picture, 28) for picture in full_seen)]
+assert sorted(set(s for s in full_now if s)) == [5, 6, 7, 8, 9] and [s for s in full_now if s] == sorted(s for s in full_now if s), full_now
+assert same(full_seen[-1].crop((0, 0, 600, 112)), views[-1].crop((0, 0, 600, 112)))
+# the end of the text need not stand where a line stood at the start (there is room under its last line): the views
+# are put together by what they show, wherever they were said to be
+roomy_views = [page(scrolled(LONG, 4, down, more=5), 28, up=52) for down in (0, 80, 135)]
+roomy = fx.Change((100, 120, 700, 310), was, 1.0, under=lambda: roomy_views[-1], core=(0, 80, 600, 150), where=lambda: (0, 28, 600, 150))
+roomy_seen = on_screen(run(roomy, pages=[(0, roomy_views[0]), (78, roomy_views[1]), (137, roomy_views[2])])[1], roomy_views[-1])
+assert (roomy.m, roomy.n, roomy.total) == (2, 4, 9) and roomy.hidden == 135, (roomy.m, roomy.n, roomy.total, roomy.hidden)
+assert same(roomy_seen[-1].crop((0, 0, 600, 107)), roomy_views[-1].crop((0, 0, 600, 107)))
+# (every view may show whole lines only, with nothing cut at its edges: the box is as many lines tall as it shows, all
+# the same, and as many as it was before)
+whole_views = [page(scrolled(LONG, 4, down), 28, up=52) for down in (0, 78, 130)]
+whole_lines = fx.Change((100, 120, 700, 310), was, 1.0, under=lambda: whole_views[-1], core=(0, 80, 600, 150), where=lambda: (0, 28, 600, 150))
+whole_seen = on_screen(run(whole_lines, pages=[(0, whole_views[0]), (78, whole_views[1]), (130, whole_views[2])])[1], whole_views[-1])
+assert (whole_lines.m, whole_lines.n, whole_lines.total, whole_lines.way) == (2, 4, 9, "up"), (whole_lines.m, whole_lines.n, whole_lines.total, whole_lines.way)
+assert box_top(whole_seen[0]) == 80 and same(whole_seen[-1].crop((0, 0, 600, 112)), whole_views[-1].crop((0, 0, 600, 112)))
+# views that cannot be put together (one is missing between two of them: nothing is in both) are not guessed at. The
+# typing is then of what the box shows in the end, as it is for a box that cannot be asked for more
+apart = fx.Change((100, 120, 700, 310), was, 1.0, under=lambda: views[-1], core=(0, 80, 600, 150), where=lambda: (0, 28, 600, 150))
+apart_seen = on_screen(run(apart, pages=[(0, views[0]), (130, views[2])])[1], views[-1])
+assert (apart.m, apart.n, apart.total) == (2, 4, 4), (apart.m, apart.n, apart.total)
+assert max(typed(picture, 92, 40) for picture in apart_seen if box_top(picture) == 80) == LONG[5]
+assert same(apart_seen[-1].crop((0, 0, 600, 112)), views[-1].crop((0, 0, 600, 112)))
+print("5c OK a text that takes more lines is typed in from where the old text begins, and the box grows a line each time the typing gets to the end of one; one that takes more lines than the box shows goes up line by line from then on")
 
 # ---------- 6) one conversion: what is laid over the box, and when ----------
 story = []
@@ -987,10 +1073,13 @@ class Fake:
         story.append(self.name + " up")
         return True
 
-    def go(self, after=0.0, where=None):
+    def go(self, after=0.0, where=None, pages=None):
         if self.go_at is None:
-            self.go_at, self.told = after, where
+            self.go_at, self.told, self.pages = after, where, pages
             story.append(self.name + " goes")
+
+    def _beneath(self):
+        return self.under()
 
     def close(self):
         story.append(self.name + " off")
@@ -1070,6 +1159,79 @@ look.session.rect, look.session.lines = (100.0, 158.0, 700.0, 262.0), [(100.0, 1
 fx.window_part = lambda window, box: beyond(False)(box)
 look.replaced()
 assert look.change.told == (0, 180 - look.change.box[1], 600, 262 - look.change.box[1]), (look.change.told, look.change.box)
+assert look.change.pages is None
+look.over()
+
+
+# A box that says how its text is scrolled, when all it holds was replaced and the result is more than it shows: so
+# that the typing can be of all the text from its first line, the box is sent to the top of its text beneath the
+# layer, then down a view at a time, each is looked at and handed to the layer, and the box is sent back to where it
+# was. Nothing of that is seen: the layer lies over the box all the while.
+class Scrolls(Box):
+    def __init__(self, rect, lines, at, share):
+        super().__init__(rect, lines)
+        self.at, self.share, self.asked, self.sent, self.stuck = at, share, [], [], False
+
+    def box_scroll(self, within=None):
+        self.asked.append(within)
+        return None if self.share is None else (self.at, self.share)
+
+    def box_scroll_to(self, percent):
+        self.sent.append(round(percent, 2))
+        if not self.stuck:
+            self.at = percent
+        return True
+
+
+def scrolled_to(session):
+    """What a window shows of such a box: something that is another wherever its text has been sent."""
+    def part(window, box):
+        im = Image.new("RGB", (box[2] - box[0], box[3] - box[1]), PAPER)
+        ImageDraw.Draw(im).rectangle((0, 190 - box[1], 599, 250 - box[1]), fill=(round(session.at), 40, 40))
+        return im
+    return part
+
+
+def long_result(at=100.0, share=100 * 82 / 242, everything=True):
+    """One conversion whose result is more than the box shows: the box is 82 rows tall and its text 242, sent `at`
+    percent of the way down."""
+    session = Scrolls(BOX, [(100.0, 200.0, 400.0, 258.0)], at, share)
+    look = fx.Look(session, 1.0)
+    look.replacing("中" * 40, "word " * 200, everything=everything)
+    session.rect, session.lines = (100.0, 20.0, 700.0, 262.0), [(100.0, 180.0, 690.0, 200.0), (100.0, 198.0, 650.0, 222.0), (100.0, 218.0, 400.0, 242.0), (100.0, 238.0, 300.0, 260.0)]
+    fx.window_part = scrolled_to(session)
+    look.replaced()
+    return look, session
+
+
+look, session = long_result()
+# (asked only of what is about as big as the box is seen to be: never of a page the box stands in)
+assert session.asked == [(76, 156, 724, 286)], session.asked
+# 160 rows of the text are out of sight above the 82 that are seen: looked at from the top, each view with a good part
+# of the one before in it, and then back to where it was
+assert session.sent == [0.0, 36.25, 72.5, 100.0] and session.at == 100.0, session.sent
+assert [round(down) for down, _ in look.change.pages] == [0, 58, 116, 160], [down for down, _ in look.change.pages]
+assert [picture.getpixel((300, 200 - look.change.box[1]))[0] for _, picture in look.change.pages] == [0, 36, 72, 100]   # (each as the box showed it there)
+assert all(picture.size == look.change.size for _, picture in look.change.pages) and look.change.told == (0, 180 - look.change.box[1], 600, 262 - look.change.box[1])
+look.over()
+# not when a part of the text was replaced (what is above it is not new, and is not typed), nor when the box does not
+# say how it scrolls, nor when nothing of its text is out of sight: the box is left alone
+for look, session in (long_result(everything=False), long_result(share=None), long_result(at=0.0), long_result(share=100.0)):
+    assert session.sent == [] and look.change.pages is None and look.change.go_at is not None, (session.sent, look.change.pages)
+    look.over()
+# nor when it is more than a few views of it: such a text is typed as what the box shows of it in the end
+look, session = long_result(share=100 * 82 / 900)
+assert session.sent == [] and look.change.pages is None, session.sent
+look.over()
+# a box that says it scrolls and then does not: nothing is made of it, and it is sent back all the same
+session = Scrolls(BOX, [(100.0, 200.0, 400.0, 258.0)], 100.0, 100 * 82 / 242)
+session.stuck = True
+look = fx.Look(session, 1.0)
+look.replacing("中" * 40, "word " * 200, everything=True)
+session.rect, session.lines = (100.0, 20.0, 700.0, 262.0), [(100.0, 180.0, 690.0, 200.0), (100.0, 238.0, 300.0, 260.0)]
+fx.window_part = scrolled_to(session)
+look.replaced()
+assert session.sent == [0.0, 100.0] and look.change.pages is None and look.change.go_at is not None, session.sent
 look.over()
 fx.grab = lambda box: Image.new("RGB", (box[2] - box[0], box[3] - box[1]), PAPER)
 del story[:]
