@@ -630,6 +630,26 @@ for x in range(180, 780, 20):   # (something in the frame above the box that run
 assert fx.frame_round(dashed, framed_box(2), 1.0) == (120, 124, 880, 200), fx.frame_round(dashed, framed_box(2), 1.0)
 assert fx.frame_round(Image.new("RGB", (900, 220), PAPER), framed_box(2), 1.0) == framed_box(2)
 assert fx.frame_round(page(lines_image([34, 12]), 80), (6, 86, 594, 144), 1.0) == (0, 80, 600, 150)   # (a box with a border of its own, told as its inside)
+# everything in the box is selected (by hand, or a conversion was taken back: its program then leaves the text
+# selected). Nearly all of the box is the colour of the selection, with the letters light on that. The frame it stands
+# in is the same frame: its paper is what is round the box, and at the ends of its lines
+MARKED, ON_MARKED = (51, 103, 209), (240, 244, 255)
+
+
+def select_all_of(picture, counts, left, top):
+    """The lines of such a box (see scene, lines_image) drawn as selected, from (left, top) of its first line's share."""
+    d = ImageDraw.Draw(picture)
+    for row, chars in enumerate(counts):
+        d.rectangle((left, top + 26 * row, left + 14 * chars - 1, top + 26 * row + 25), fill=MARKED)
+        for n in range(chars):
+            d.rectangle((left + 14 * n, top + 5 + 26 * row, left + 7 + 14 * n, top + 21 + 26 * row), fill=ON_MARKED)
+    return picture
+
+
+chosen = select_all_of(scene([42, 42, 42, 30]), [42, 42, 42, 30], 180, framed_box(4)[1])
+assert fx.frame_round(chosen, framed_box(4), 1.0) == (120, 72, 880, 200), fx.frame_round(chosen, framed_box(4), 1.0)
+# (a box with a border of its own, all selected: found as it is when nothing is selected)
+assert fx.frame_round(page(select_all_of(lines_image([40, 40]), [40, 40], 20, 7), 80), (6, 86, 594, 144), 1.0) == fx.frame_round(page(lines_image([40, 40]), 80), (6, 86, 594, 144), 1.0)
 
 
 def only_the_box(layer_shots, top=72, why=""):
@@ -1002,6 +1022,13 @@ look.replacing("中" * 40, "word " * 80)
 top = max(10, 175 - grew)   # (16 pixels of shade round the frame, and the room it may grow into: as far as the window goes)
 assert look.change.box == (44, top, 776, 289 + grew) and look.change.core == (56, 200 - top, 656, 260 - top), (look.change.box, look.change.core, grew)
 assert look.change.before.size == look.change.size and look.change.before.getpixel((20, 188 - top)) == EDGE, "what the window showed there before is not kept"
+# ... the same when everything in the box is selected as the result goes in (the user selected it, or took a conversion
+# back and converts again): the layer is as wide as the frame all the same, not a strip down the middle of it
+whole_window = inside_window.copy()
+select_all_of(inside_window, [42, 42], 60, 194)
+look.replacing("中" * 40, "word " * 80)
+assert look.change.box == (44, top, 776, 289 + grew) and look.change.core == (56, 200 - top, 656, 260 - top), (look.change.box, look.change.core, grew)
+inside_window.paste(whole_window)
 fx.window_part = lambda window, box: Image.new("RGB", (box[2] - box[0], box[3] - box[1]), (1, 2, 3))
 look.replacing("中" * 40, "short")  # (one that will not grow: the box alone, as ever)
 assert look.change.box == WITH and look.change.before is None, look.change.box

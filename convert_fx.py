@@ -281,8 +281,18 @@ def frame_round(picture, box, scale):
         return own
     picture = picture.convert("RGB")
     inside = picture.crop((x0, y0, x1, y1))
-    paper = max(inside.getcolors(inside.width * inside.height), key=lambda found: found[0])[1]
+    shades = inside.getcolors(inside.width * inside.height)
+    paper = max(shades, key=lambda found: found[0])[1]
     reach, thick = round(120 * scale), max(2, round(4 * scale))
+    # (everything in the box may be selected: nearly all of it is then the colour of the selection. Its paper is what
+    # is right round it, above and below, when that is in the box as well: at the ends of its lines)
+    close = [picture.crop(part) for part in ((x0, max(0, y0 - thick - 2), x1, y0), (x0, y1, x1, min(h, y1 + thick + 2))) if part[3] > part[1]]
+    about = {}
+    for count, shade in (one for part in close for one in part.getcolors(part.width * part.height)):
+        about[shade] = about.get(shade, 0) + count
+    most = max(about, key=about.get) if about else paper
+    if most != paper and 50 * sum(count for count, shade in shades if shade == most) >= inside.width * inside.height:
+        paper = most
     ay0, ay1 = max(0, y0 - reach), min(h, y1 + reach)
     area = picture.crop((0, ay0, w, ay1))
     bands = ImageChops.difference(area, Image.new("RGB", area.size, paper)).split()
