@@ -703,6 +703,29 @@ def _past_marks(img, members, memo):
             for m in members]
 
 
+def _kinds_apart(block, by_id, sizes):
+    """A model sometimes gives two kinds of text as one block: a heading and the smaller, paler note under it, the
+    translation in two lines. Set as one block, all of it is in one size and one colour: the note as big and as dark
+    as the heading. Where the translation comes in as many lines as the block has stretches of rows of one size, each
+    stretch is a block by itself, with its line of the translation. Returns the blocks to set: this one, or those."""
+    said = [part for part in block.translation.split("\n") if part.strip()]
+    members = [by_id[i] for i in block.line_ids if i in by_id]
+    if len(said) < 2 or len(members) < 2:
+        return [block]
+    kinds = []  # [its size (that of the biggest in it: a list mark is smaller than its line), the lines], row after row
+    for m in members:
+        last = kinds[-1][1][-1] if kinds else None
+        if last is not None and (min(m.box[3], last.box[3]) - max(m.box[1], last.box[1]) > 0.5 * min(m.box[3] - m.box[1], last.box[3] - last.box[1])  # (on the row of the one before it,
+                                 or max(sizes[m.id], kinds[-1][0]) < 1.15 * min(sizes[m.id], kinds[-1][0])):  # or a row of the size of the rows before it)
+            kinds[-1][1].append(m)
+            kinds[-1][0] = max(kinds[-1][0], sizes[m.id])
+        else:
+            kinds.append([sizes[m.id], [m]])
+    if len(kinds) != len(said):
+        return [block]
+    return [types.SimpleNamespace(line_ids=[m.id for m in rows], translation=text) for (_, rows), text in zip(kinds, said)]
+
+
 def render_translation(img, lines, blocks, memo=None, lang="zh", parts=None, onto=None):
     """Return a new image with every text block covered and replaced by its translation.
 
@@ -743,6 +766,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         ink = {l.id: _ink_rows(img, l.box) for l in lines}
         memo["sizes"] = _row_sizes(lines, ink)
         memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
+    blocks = [each for block in blocks for each in _kinds_apart(block, by_id, memo["sizes"])]
     plans = []
     framed = [l for l in lines if getattr(l, "frame", None)]
     if onto is None or "carried" not in memo:  # a picture begun afresh: nothing has been carried or written in it yet

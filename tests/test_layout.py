@@ -700,4 +700,24 @@ render.render_translation(sample24, lines24, [NS(line_ids=i, translation=t) for 
 sizes24 = [part["lines"][0][3].size for part in parts]
 assert len(sizes24) == 5 and len(set(sizes24)) == 1 and sizes24[0] >= 11, sizes24
 print("24 OK a real answer in French: the paragraphs and the items of the list are of one size")
+# 25 ---- a heading and the smaller, paler note under it, which a model gives as one block, its translation in two
+# lines (a real case). They are two kinds of text: each line of the translation is set in the size and the colour of
+# the row it belongs to, as if they had come as two blocks. Not the note as big and as dark as the heading
+f17, f13 = gdi_text.font(17, False, "latin"), gdi_text.font(13, False, "latin")
+head, note = "Your changes have not been saved yet.", "Leave this page and they will be lost for good."
+page25 = gdi_text.draw(white, [(24, 40, head, f17, (30, 30, 30)), (24, 72, note, f13, (130, 130, 130))])
+lines25 = [OcrLine(0, head, (24, 25, round(24 + f17.getlength(head)), 45)), OcrLine(1, note, (24, 61, round(24 + f13.getlength(note)), 76))]
+said25 = ["你的更改尚未保存。", "离开此页面后，这些更改将永久丢失。"]
+parts = []
+together = render.render_translation(page25, lines25, [NS(line_ids=[0, 1], translation="\n".join(said25))], {}, lang="zh", parts=parts)
+apart = render.render_translation(page25, lines25, [NS(line_ids=[i], translation=text) for i, text in enumerate(said25)], {}, lang="zh")
+sizes25 = [font.size for part in parts for _, _, _, font in part["lines"]]
+assert ImageChops.difference(together, apart).getbbox() is None and len(sizes25) == 2 and sizes25[0] >= sizes25[1] + 3, (sizes25, ImageChops.difference(together, apart).getbbox())
+# (two rows of one size are one paragraph, in however many lines its translation comes: one block as ever)
+same25 = gdi_text.draw(white, [(24, 40, head, f14, (30, 30, 30)), (24, 66, note, f14, (30, 30, 30))])
+rows25 = [OcrLine(0, head, (24, 28, round(24 + f14.getlength(head)), 44)), OcrLine(1, note, (24, 54, round(24 + f14.getlength(note)), 70))]
+parts = []
+render.render_translation(same25, rows25, [NS(line_ids=[0, 1], translation="\n".join(said25))], {}, lang="zh", parts=parts)
+assert [part["key"] for part in parts] == [(0, 1)], [part["key"] for part in parts]
+print("25 OK a heading and the smaller note under it, given as one block, are each set in their own size and colour")
 print("ALL OK")
