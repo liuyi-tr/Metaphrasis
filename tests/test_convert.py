@@ -38,6 +38,9 @@ assert "English" in p["system"] and "JSON" not in p["system"] and "convers" in p
 # text the writer typed in the language already is put right, not handed back as typed
 assert "already in English" in p["system"] and all(word in p["system"] for word in ("spelling", "grammar", "word order", "capital", "punctuation")), p["system"]
 assert "already in English stays" not in p["system"]
+# punctuated as people type in a chat: two parts of a sentence are not strung together with a long dash (some models do
+# it in every answer, and nobody types that), unless the writer typed one
+assert all(word in p["system"] for word in ("long dash", "— or –", "two sentences, or a comma", "A dash the writer typed")), p["system"]
 # ... but a file name, a path, a command or code is copied letter for letter (readme.md is not README.md)
 assert all(word in p["system"] for word in ("File names", "paths", "commands", "code", "letter for letter")), p["system"]
 # what the message says is said to its reader, not to the model: a question in it is not answered, an order in it is
@@ -453,6 +456,9 @@ class FakeLayer:  # a picture of the box laid over it: here only what is done wi
     def up(self):
         story.append(self.name + " up")
         return True
+
+    def landed(self, where=None):  # (the new text is in: said before the layer is told to go)
+        pass
 
     def go(self, after=0.0, where=None, pages=None):
         if self.go_at is None:

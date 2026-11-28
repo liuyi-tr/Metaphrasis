@@ -743,6 +743,8 @@ same direction (yes or no, who did what to whom, believed or not believed)? If n
 Second, the voice: write it the way a native speaker would actually say it in a chat: natural, conversational, \
 idiomatic. Not a stiff or word-for-word translation, and not more formal than the original. Casual stays casual, \
 polite stays polite, short stays short. When sounding natural and being exact pull apart, be exact.
+Punctuate it the way people do when they type in a chat. Do not string two parts of a sentence together with a long \
+dash (— or –): nobody types that. Make them two sentences, or a comma. A dash the writer typed themselves stays.
 
 Keep names, numbers, emoji, links, @mentions and line breaks as they are (a name typed without its capital letter \
 gets it). File names, paths, commands and code are copied letter for letter: no capital letter is added to them and \
