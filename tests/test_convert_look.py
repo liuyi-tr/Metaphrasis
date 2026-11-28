@@ -450,6 +450,13 @@ for n, picture in enumerate(seen_bar):
     for j in range(1, 4):                                                  # (line after line, as without the bar)
         assert not out[j] or out[j - 1] == new_counts[j - 1], (n, tops_bar[n], out)
 assert not any(found[0] >= 584 for im in bar_shots for y in (40, 62, 100, 126) for found in lit(im, y=y)), "the light falls on the bar"
+# ... and while the box is still growing there is no bar in it: a box shows one only once its text is more than it
+# holds. (Shown from the start, the knob would stand in a box that is not yet full.) In the end it is there
+for n, picture in enumerate(seen_bar):
+    if tops_bar[n] > 28:
+        strip = picture.convert("RGB").crop((584, tops_bar[n] + 2, 598, 148))
+        assert strip.getcolors(2) == [(strip.width * strip.height, PAPER)], (n, tops_bar[n], "the bar is in a box that is still growing", strip.getcolors(6))
+assert seen_bar[-1].convert("RGB").getpixel((590, 28 + 60)) == (193, 193, 193)
 assert same(seen_bar[-1].crop((0, 0, 600, 112)), now_bar.crop((0, 0, 600, 112))) and box_top(seen_bar[-1]) == 28
 
 
@@ -1051,6 +1058,36 @@ whole_lines = fx.Change((100, 120, 700, 310), was, 1.0, under=lambda: whole_view
 whole_seen = on_screen(run(whole_lines, pages=[(0, whole_views[0]), (78, whole_views[1]), (130, whole_views[2])])[1], whole_views[-1])
 assert (whole_lines.m, whole_lines.n, whole_lines.total, whole_lines.way) == (2, 4, 9, "up"), (whole_lines.m, whole_lines.n, whole_lines.total, whole_lines.way)
 assert box_top(whole_seen[0]) == 80 and same(whole_seen[-1].crop((0, 0, 600, 112)), whole_views[-1].crop((0, 0, 600, 112)))
+# A chat program's box stands in a frame, and the bar its text is scrolled by stands beside the box in that frame, not
+# in the box. It is told by the views (its knob is somewhere else in each), and is not there while the frame is still
+# growing either: only when the box is as tall as it gets
+def scene_view(down, knob):
+    """The window of `scene`, its frame with room for four lines: the box shows the text LONG `down` rows from its
+    top, and beside the box stands a bar to scroll by, its knob beginning at row `knob`."""
+    im = scene([0, 0, 0, 0])
+    text = Image.new("RGB", (600, 26 * len(LONG)), PAPER)
+    d = ImageDraw.Draw(text)
+    for row, chars in enumerate(LONG):
+        for n in range(chars):
+            d.rectangle((14 * n, 5 + 26 * row, 7 + 14 * n, 21 + 26 * row), fill=INK)
+    im.paste(text.crop((0, down, 600, down + 104)), (180, 84))
+    ImageDraw.Draw(im).rectangle((786, knob, 790, knob + 29), fill=(190, 190, 190))
+    return im
+
+
+side_was, side_views = scene([30, 12], ink=OLD), [scene_view(0, 88), scene_view(78, 120), scene_view(130, 156)]
+side = fx.Change(WINDOW, side_was, 1.0, under=lambda: side_views[-1], core=framed_box(2), where=lambda: framed_box(4), before=side_was)
+side_seen = on_screen(run(side, pages=[(0, side_views[0]), (78, side_views[1]), (130, side_views[2])])[1], side_views[-1])
+assert (side.m, side.n, side.total, side.way) == (2, 4, 9, "up"), (side.m, side.n, side.total, side.way)
+side_tops = [frame_top(picture, 300) for picture in side_seen]
+assert side_tops == sorted(side_tops, reverse=True) and sorted(set(side_tops)) == [72, 98, 124], sorted(set(side_tops))
+for n, picture in enumerate(side_seen):
+    if side_tops[n] > 72:
+        strip = picture.convert("RGB").crop((784, side_tops[n] + 2, 794, 198))
+        assert strip.getcolors(2) == [(strip.width * strip.height, PAPER)], (n, side_tops[n], "the bar stands beside a box that is still growing", strip.getcolors(6))
+    else:   # as tall as it gets: the bar is the program's own, where the program has its knob
+        assert picture.convert("RGB").getpixel((788, 170)) == (190, 190, 190) and picture.convert("RGB").getpixel((788, 100)) == PAPER, (n, "the bar is not as the program draws it")
+assert same(side_seen[-1].crop((0, 0, 900, 160)), side_views[-1].crop((0, 0, 900, 160)))
 # views that cannot be put together (one is missing between two of them: nothing is in both) are not guessed at. The
 # typing is then of what the box shows in the end, as it is for a box that cannot be asked for more
 apart = fx.Change((100, 120, 700, 310), was, 1.0, under=lambda: views[-1], core=(0, 80, 600, 150), where=lambda: (0, 28, 600, 150))

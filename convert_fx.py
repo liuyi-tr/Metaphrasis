@@ -698,9 +698,11 @@ class Change(Cover):
         between which the text moves (above and below them is what stays whatever is shown); down: how many rows
         further down the last view is than the first; first, pitch: where the first line's share of `tall` begins,
         and how many rows a line has; count: how many lines there are; full: how many of them are whole in the
-        first view; bar: how wide a bar to scroll by stands at the box's right edge; top, last: all the layer with
-        the text at its top and as it is in the end (without the caret); stroke, row: where in the box the caret is
-        in the end, if it is to be seen, and the rows of its last line that are plainly text."""
+        first view; bar: how wide a bar to scroll by stands at the box's right edge; beside: the columns of the
+        layer in which one stands beside the box instead (its knob is somewhere else in the last view than in the
+        first), or None; top, last: all the layer with the text at its top and as it is in the end (without the
+        caret; in `top` the bar is as it is in the end, too); stroke, row: where in the box the caret is in the
+        end, if it is to be seen, and the rows of its last line that are plainly text."""
         x0, y0, x1, y1 = self.at
         w, h = x1 - x0, y1 - y0
         pictures = [self._as_layer(picture) for _, picture in self.pages]
@@ -759,15 +761,22 @@ class Change(Cover):
         if under is None or under[0] < 1 or down < 2:
             return None
         full = under[0]
-        top = pictures[0]
+        top = pictures[0].copy()
         cut = max(r0, min(under[1], round(first + full * pitch)))
         if cut < r1:
-            top = top.copy()
             top.paste(paper, (x0 + a, y0 + cut, x0 + b, y0 + r1))
+        near, beside = min(round(24 * self.scale), self.width - x1), None
+        if near > 0:
+            marks = ImageChops.difference(pictures[0].crop((x1, y0, x1 + near, y1)), pictures[-1].crop((x1, y0, x1 + near, y1))).convert("L").point(lambda v: 255 if v > 10 else 0).getbbox()
+            more = max(1, round(2 * self.scale))  # (what stands at the ends of the bar may be a little wider than its knob)
+            beside = marks and (max(x1, x1 + marks[0] - more), min(x1 + near, x1 + marks[2] + more))
+        for left, right in ((x1 - bar, x1), beside or (0, 0)):
+            if right > left:
+                top.paste(pictures[-1].crop((left, y0, right, y1)), (left, y0))
         last = pictures[-1].copy()
         last.paste(end, (x0, y0))
         _, row_top, row_bottom, _ = found[-1]
-        return types.SimpleNamespace(tall=tall, still=(r0, r1), down=down, first=first, pitch=pitch, count=count, full=full, bar=bar,
+        return types.SimpleNamespace(tall=tall, still=(r0, r1), down=down, first=first, pitch=pitch, count=count, full=full, bar=bar, beside=beside,
                                      top=top, last=last, stroke=stroke, row=(y0 + row_top - down, y0 + row_bottom - down))
 
     def _lay_out(self):
@@ -807,6 +816,17 @@ class Change(Cover):
         left, right = sides(now.crop(own), inset)
         # (a bar at its right edge by which the box scrolls its text is no text: its knob is not a letter of any line)
         bar = max(bar_width(inside, inset, self.scale), long.bar if long else 0)
+        # (the columns such a bar stands in, in the box or beside it, and what each of those columns is like in the
+        # box as it was, with no bar: its commonest colour there. While the box is still growing they are shown so,
+        # see _stage)
+        self.bars = []
+        for columns in ((x1 - bar, x1) if bar else None, long.beside if long else None):
+            if columns and core[3] - core[1] > 2 * spill:
+                tones = Image.new("RGB", (columns[1] - columns[0], 1))
+                for x in range(*columns):
+                    column = self.was.crop((x, core[1] + spill, x + 1, core[3] - spill))
+                    tones.putpixel((x - columns[0], 0), max(column.getcolors(column.height), key=lambda found: found[0])[1])
+                self.bars.append((columns[0], columns[1], tones))
         right, xt = max(right, bar), x1 - bar
         self.xt = xt
         self.left, self.right = x0 + left, x1 - right
@@ -1236,6 +1256,7 @@ class Change(Cover):
                     out.paste(self.paper, (self.left, y0 + self._to_come(s), self.right, y0 + down))
                 out.paste(self.clean.crop((x0, y0, x1, self.meets[s])), (x0, y0 + down))    # the box's first s lines, as far down as they then stand,
                 out.paste(self.clean.crop((x0, self.meets[s] + down, x1, h)), (x0, self.meets[s] + down))  # ... and what is under them, as it is
+                rows, edges = (self.own[1] + down, self.own[3]), self.across | {y + down for y in self.across}
             else:
                 below = self.meets[s]
                 out.paste(self.clean.crop((x0, 0, x1, below)), (x0, 0))                     # the box's first s lines, where they are,
@@ -1243,6 +1264,19 @@ class Change(Cover):
                 under = below + y1 - self.meets[self.n]
                 if under < y1 - self._to_come(s):  # (the frame's edge is nearer than that: plain paper between them)
                     out.paste(self.paper, (self.left, under, self.right, y1 - self._to_come(s)))
+                rows, edges = (self.own[1], under - self.spill), self.across | {y + below - self.meets[self.n] for y in self.across}
+            # a bar to scroll the text by is not there yet: a box shows one only when it holds more than it shows, and
+            # this one is still growing. (Its knob, shown from the start, would stand in a box that is not yet full.)
+            # Its columns are as they were in the box before; the box's own border across them stays
+            for left, right, tones in self.bars:
+                y = rows[0]
+                while y < rows[1]:
+                    end = y
+                    while end < rows[1] and end not in edges:
+                        end += 1
+                    if end > y:
+                        out.paste(tones.resize((right - left, end - y)), (left, y))
+                    y = end + 1
             self.made["stage", s] = out
         return self.made["stage", s]
 
