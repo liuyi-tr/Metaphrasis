@@ -503,4 +503,15 @@ for text, word in (("Dies ist ein überarbeiteter Entwurf", "überarbeiteter"), 
 # ... while Chinese and Japanese go on to the next line after any character, as ever
 assert len(render.wrap("这是一段没有空格的中文需要在任何一个字后面都可以换行", f18, f18.getlength("这是一段没有空格的"))) >= 3
 print("18 OK a word with marked letters, or in another alphabet, is not broken in the middle")
+# 19 ---- two lines in one size, one under the other, each a block of its own: how tall the ink of a line is depends on
+# the characters it happens to have, and the two measure a little differently (18 and 17). They are one size, and are
+# drawn in one: not the second a size smaller than the first. (A real case: two lines of Japanese.)
+two = [OcrLine(0, "このプログラムは画面の文字を読み取って翻訳します。", (27, 21, 463, 41)), OcrLine(1, "設定はトレイメニューから変更できます。", (25, 62, 373, 81)),
+       OcrLine(2, "大きな見出しの行", (27, 110, 300, 142)), OcrLine(3, "小さな注記の行です", (27, 160, 200, 172))]
+measured = {0: (22, 39), 1: (64, 80), 2: (111, 141), 3: (161, 171)}
+assert round(render._size(two[0], measured[0])) != round(render._size(two[1], measured[1]))     # (measured one by one they differ)
+sizes19 = render._row_sizes(two, measured)
+assert sizes19[0] == sizes19[1] and 17 <= sizes19[0] <= 18.2, sizes19
+assert sizes19[2] > 1.5 * sizes19[0] and sizes19[3] < 0.7 * sizes19[0], sizes19                   # ... while a heading and a small note keep their own
+print("19 OK lines of one size that measure a little differently are drawn in one size")
 print("ALL OK")

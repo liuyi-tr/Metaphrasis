@@ -323,6 +323,22 @@ def _row_sizes(lines, ink):
             if b.id in telling and abs(ca - cb) <= 0.3 * min(ha, hb) and max(ha, hb) <= 1.4 * min(ha, hb):
                 same.append(own[b.id])
         result[a.id] = statistics.median(same) if same else own[a.id]
+    # Lines of one size, one under the other, measure a little differently: how tall the ink of a line is depends on
+    # the characters it happens to have. Drawn by that, one line of a paragraph comes out a size smaller than the
+    # next. Sizes within a few per cent of each other are one size: that of most of the text among them
+    wide = {l.id: max(1, l.box[2] - l.box[0]) for l in lines}
+    left = dict(result)
+    while left:
+        anchor = max(left.values(), key=lambda s: sum(wide[i] for i, v in left.items() if abs(v - s) <= 0.07 * s))
+        group = sorted((v, i) for i, v in left.items() if abs(v - anchor) <= 0.07 * anchor)
+        half, run = sum(wide[i] for _, i in group) / 2, 0
+        for v, i in group:  # (the middle one of them, each counting for as much as it is wide)
+            run += wide[i]
+            if run >= half:
+                break
+        for _, i in group:
+            result[i] = v
+            del left[i]
     return result
 
 
