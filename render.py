@@ -9,6 +9,7 @@ import math
 import os
 import re
 import statistics
+import types
 import unicodedata
 from functools import lru_cache
 
@@ -76,7 +77,27 @@ def normalize(text):
     return re.sub(r"[\W_]+", "", text).lower()
 
 
-def wrap(text, font, max_width):
+def _sign_gone(source, translation):
+    """Is the translation simply the source without a character or two at one end of it? Then nothing in it was
+    translated (a count, a name), and what the model left out is no text: a small sign standing beside the text (the
+    heart before a count of likes, a speech bubble, little bars), which the OCR read as characters. The model sees
+    the picture; the OCR does not. Such a block is left as the picture has it: drawn anew, its cover would take the
+    sign away with it."""
+    was, now = normalize(source), normalize(translation)
+    return bool(now) and 0 < len(was) - len(now) <= 3 and (was.endswith(now) or was.startswith(now))
+
+
+_MARKS = "\ue000\ue001\ue002\ue003\ue004\ue005\ue006\ue007"  # stand in a text that is laid out for the pictures carried along in it
+
+
+def _length(font, text, extra=None):
+    """How long a text is when drawn. extra: the widths of the marks in it that stand for pictures (see _carried)."""
+    if not extra:
+        return font.getlength(text)
+    return font.getlength("".join(c for c in text if c not in extra)) + sum(extra[c] for c in text if c in extra)
+
+
+def wrap(text, font, max_width, extra=None):
     lines = []
     for para in text.splitlines() or [""]:
         cur = ""
@@ -84,7 +105,7 @@ def wrap(text, font, max_width):
             if not cur and tok.isspace():
                 continue
             cand = cur + tok
-            if font.getlength(cand) <= max_width or (cur and tok in _NO_LINE_START):
+            if _length(font, cand, extra) <= max_width or (cur and tok in _NO_LINE_START):
                 cur = cand
                 continue
             if cur:
@@ -92,9 +113,9 @@ def wrap(text, font, max_width):
                 cur = ""
             if tok.isspace():
                 continue
-            while len(tok) > 1 and font.getlength(tok) > max_width:  # force-split an overlong word
+            while len(tok) > 1 and _length(font, tok, extra) > max_width:  # force-split an overlong word
                 cut = len(tok) - 1
-                while cut > 1 and font.getlength(tok[:cut]) > max_width:
+                while cut > 1 and _length(font, tok[:cut], extra) > max_width:
                     cut -= 1
                 lines.append(tok[:cut])
                 tok = tok[cut:]
@@ -109,13 +130,13 @@ def _line_height(size):
     return max(size + 2, round(size * 1.28))
 
 
-def _fit(text, width, height, max_size, min_size, bold):
+def _fit(text, width, height, max_size, min_size, bold, extra=None):
     """Largest font size in [min_size, max_size] that fits width x height."""
     best = None
     lo, hi = min_size, max_size
     while lo <= hi:
         mid = (lo + hi) // 2
-        lines = wrap(text, _font(mid, bold), width)
+        lines = wrap(text, _font(mid, bold), width, extra)
         if len(lines) * _line_height(mid) <= height:
             best = (mid, lines)
             lo = mid + 1
@@ -276,15 +297,18 @@ def _size(line, ink):
 def _row_sizes(lines, ink):
     """Font size of every source line. Text on one row with similar height usually shares a size (a row of buttons, a table header), and the row's median is steadier than any single line."""
     own = {l.id: _size(l, ink[l.id]) for l in lines}
+    # a character or two say little about a size: an icon the OCR took for a letter, a bullet, "OK". Such a line
+    # takes the size of the text beside it, and gives none to it
+    telling = {l.id for l in lines if sum(c.isalnum() for c in l.text) >= 3}
     result = {}
     for a in lines:
         ha, ca = a.box[3] - a.box[1], (a.box[1] + a.box[3]) / 2
         same = []
         for b in lines:
             hb, cb = b.box[3] - b.box[1], (b.box[1] + b.box[3]) / 2
-            if abs(ca - cb) <= 0.3 * min(ha, hb) and max(ha, hb) <= 1.4 * min(ha, hb):
+            if b.id in telling and abs(ca - cb) <= 0.3 * min(ha, hb) and max(ha, hb) <= 1.4 * min(ha, hb):
                 same.append(own[b.id])
-        result[a.id] = statistics.median(same)
+        result[a.id] = statistics.median(same) if same else own[a.id]
     return result
 
 
@@ -411,7 +435,133 @@ def _analyze(img, px, members, sizes, baselines):
     bold = sum(_stroke_width(img, m.box, bg, fg) / sizes[m.id] > BOLD_THRESHOLD for m in members) * 2 > len(members)
     span = _free_span(px, img.size, cover, bg)
     centered = _centered(members, (x0, y0, x1, y1), span, size)
-    return (x0, y0, x1, y1), size, pad, cover, bg, fg, bold, span, centered, _rows(members, baselines, size)
+    return (x0, y0, x1, y1), size, pad, cover, bg, fg, bold, span, centered, _cut_shapes(img, cover, bg, size), _rows(members, baselines, size)
+
+
+def _cut_shapes(img, cover, bg, size):
+    """What else is to be covered with a block: boxes round the part that stands outside its cover of every small
+    shape the cover cuts in two.
+
+    A tag at the end of a line has a rounded frame round it. The line's cover takes the tag's word and the left of
+    the frame, and would leave the right end of the frame standing by itself. Such a shape goes whole. What runs on
+    (a rule under a heading, the border of a table) is left as it is, and so is a letter of a neighbouring line that
+    the cover merely touches from above or below."""
+    width, height = img.size
+    x0, y0, x1, y1 = cover
+    reach_x, reach_y = round(1.6 * size), round(0.8 * size)
+    left, top = max(0, x0 - reach_x), max(0, y0 - reach_y)
+    region = img.crop((left, top, min(width, x1 + reach_x), min(height, y1 + reach_y)))
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, tuple(bg[:3]))).split()
+    ink = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > BG_TOLERANCE else 0).tobytes()
+    w, h = region.size
+    cx0, cy0, cx1, cy1 = x0 - left, y0 - top, x1 - left, y1 - top  # the cover, within the region
+    if not any(ink):
+        return []
+
+    def outside(x, y):
+        return 0 <= x < w and 0 <= y < h and not (cx0 <= x < cx1 and cy0 <= y < cy1)
+
+    around = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
+    edge = [(x, y) for x in range(cx0, cx1) for y in {cy0, cy1 - 1}] + [(x, y) for y in range(cy0, cy1) for x in {cx0, cx1 - 1}]
+    seen, shapes = {}, []
+    for ex, ey in edge:
+        if not ink[ey * w + ex]:
+            continue
+        for dx, dy in around:
+            x, y = ex + dx, ey + dy
+            if not outside(x, y) or not ink[y * w + x]:
+                continue
+            sideways = x < cx0 or x >= cx1  # it leaves the cover to the left or right, not upwards or downwards
+            if (x, y) in seen:
+                shapes[seen[(x, y)]]["sideways"] |= sideways
+                continue
+            shape = {"sideways": sideways, "runs on": False, "pixels": 0, "box": [x, y, x, y]}
+            seen[(x, y)] = len(shapes)
+            todo = [(x, y)]
+            while todo:
+                px, py = todo.pop()
+                shape["pixels"] += 1
+                box = shape["box"]
+                box[0], box[1], box[2], box[3] = min(box[0], px), min(box[1], py), max(box[2], px), max(box[3], py)
+                if px in (0, w - 1) or py in (0, h - 1):
+                    shape["runs on"] = True
+                for ddx, ddy in around:
+                    qx, qy = px + ddx, py + ddy
+                    if outside(qx, qy) and ink[qy * w + qx] and (qx, qy) not in seen:
+                        seen[(qx, qy)] = len(shapes)
+                        todo.append((qx, qy))
+            shapes.append(shape)
+    boxes = []
+    for shape in shapes:
+        bx0, by0, bx1, by1 = shape["box"]
+        if shape["runs on"] or not (shape["sideways"] or bx1 - bx0 >= 2 * size):
+            continue
+        alone = sum(1 for y in range(by0, by1 + 1) for x in range(bx0, bx1 + 1) if outside(x, y) and ink[y * w + x])
+        if alone == shape["pixels"]:  # nothing else stands within its box: covering the box takes the shape and only the shape
+            boxes.append((left + bx0, top + by0, left + bx1 + 1, top + by1 + 1))
+    return boxes
+
+
+_SENTENCE_END = re.compile(r"[.!?。！？…]+[\"'”’」』）)\]]*")
+
+
+def _carried(members, translation, framed, memo):
+    """A tag in a frame of its own (ocr_win._frames) that stands beside a block's text is carried along as a picture:
+    frame, small letters and all, to the place in the translation where it belongs, instead of being covered and
+    its word written out in the size of the text around it.
+
+    Returns the block's lines without such tags, the translation with a mark (one of _MARKS) where each goes, and
+    {mark: the tag's line}. Carried are: a framed line of the block whose word the translation has kept as it is
+    (it goes where that word stands), and a framed line beside one of the block's lines that the model gave a block
+    of its own (after the sentence it followed; at the end, when it followed the block's last line)."""
+    tags = {}
+    plain = [m for m in members if not getattr(m, "frame", None)]
+    if not plain or not framed:
+        return members, translation, tags
+    order = [m.id for m in members]
+    total = max(1, sum(len(m.text) for m in members))
+    for tag in [m for m in members if getattr(m, "frame", None)]:
+        found = list(re.finditer(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(tag.text), translation)) if len(tags) < len(_MARKS) else []
+        if not found:
+            plain.append(tag)  # its word was translated, or left out: it is text like the rest
+            continue
+        share = sum(len(m.text) for m in members[:order.index(tag.id)]) / total  # how far into the block it stands
+        hit = min(found, key=lambda m: abs(m.start() / max(1, len(translation)) - share))
+        a, b = hit.start(), hit.end()
+        a -= translation[a - 1:a] == " "
+        b += translation[b:b + 1] == " "
+        tags[_MARKS[len(tags)]] = tag
+        translation = translation[:a] + _MARKS[len(tags) - 1] + translation[b:]
+    plain.sort(key=lambda m: order.index(m.id))
+    texts = {m.id for m in plain if not getattr(m, "frame", None)}
+    for tag in framed:
+        beside = tag.after if tag.after is not None else tag.before
+        if tag.id in order or beside not in texts or len(tags) == len(_MARKS) or tag.id in memo["carried"] or tag.id in memo["drawn"]:
+            continue
+        if tag.after is None:
+            at = 0
+        elif beside == plain[-1].id:
+            at = len(translation)
+        else:  # in the middle of the block: after as many sentences as came before it
+            before = len(_SENTENCE_END.findall(" ".join(m.text for m in plain[:[m.id for m in plain].index(beside) + 1])))
+            ends = [m.end() for m in _SENTENCE_END.finditer(translation)]
+            at = ends[before - 1] if 0 < before <= len(ends) else len(translation)
+        tags[_MARKS[len(tags)]] = tag
+        translation = translation[:at] + _MARKS[len(tags) - 1] + translation[at:]
+    return plain, translation, tags
+
+
+def _as_one_line(members, sizes, baselines):
+    """Stretches of one row (ocr_win._stretches) that a block takes together are the one line they were: laid out as
+    a single line, which may be centred and may run on into the empty space to its right."""
+    if len(members) < 2:
+        return members
+    marks = [baselines[m.id] for m in members]
+    row = sorted(members, key=lambda m: m.box[0])
+    if max(marks) - min(marks) > 0.5 * statistics.median(sizes[m.id] for m in members) or any(b.box[0] < a.box[2] for a, b in zip(row, row[1:])):
+        return members
+    return [types.SimpleNamespace(id=row[0].id, text=" ".join(m.text for m in row),
+                                  box=(row[0].box[0], min(m.box[1] for m in row), row[-1].box[2], max(m.box[3] for m in row)))]
 
 
 _BULLETS = "•·●○◦▪■□◆◇►▶➢✓✔-–—*"
@@ -425,27 +575,104 @@ def _strip_dup_bullet(source, translation):
     return translation
 
 
-def render_translation(img, lines, blocks, memo=None, lang="zh"):
+def _strip_dup_bullets(members, translation):
+    """The same for a block: a list written line for line has a bullet to every line."""
+    rows = translation.split("\n")
+    if len(rows) == len(members) > 1:
+        return "\n".join(_strip_dup_bullet(m.text, row) for m, row in zip(members, rows))
+    return _strip_dup_bullet(" ".join(m.text for m in members), translation)
+
+
+def _text_start(img, line):
+    """Where a line's own text begins, when the OCR took the list mark standing before it (a bullet, a dash, a small
+    icon) for the line's first character; None when the line does not begin like that.
+
+    The picture shows it: a small blot, a gap, then the text. The OCR takes such a mark into the line in one line of a
+    list and leaves it out in the next, most of all when the picture is not shown at its natural size. So that the
+    lines of one list come out alike, a line is always laid out from where its text begins, and the mark is left
+    standing as the picture has it."""
+    text = line.text.lstrip()
+    if not (text[:1] in _BULLETS and text[1:2].isspace() and text[2:].strip()):
+        return None
+    x0, y0, x1, y1 = line.box
+    height = y1 - y0
+    region = img.crop((x0, y0, min(x1, x0 + 4 * height), y1))
+    if region.width < 3 or height < 4:
+        return None
+    background = tuple(int(v) for v in ImageStat.Stat(img.crop(line.box)).median)  # most of a text box is background
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, background)).split()
+    diff = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    strongest = diff.getextrema()[1]
+    if strongest < 40:
+        return None
+    w = region.width
+    data = diff.point(lambda v: 255 if v > strongest * 0.35 else 0).tobytes()
+    inked = [any(data[x::w]) for x in range(w)]  # per column: is there ink in it
+    x = 0
+    while x < w and not inked[x]:
+        x += 1
+    mark = x
+    while x < w and inked[x]:
+        x += 1
+    gap = x
+    while x < w and not inked[x]:
+        x += 1
+    # the mark is small and begins the box; the gap after it is wide enough for it to stay clear of what is covered
+    clear = max(2, round(height * 0.15)) + 2
+    if x >= w or mark > 0.5 * height or not 0 < gap - mark <= 0.8 * height or x - gap < clear:
+        return None
+    return x0 + x - 1  # (the OCR's own boxes begin a pixel before the ink: the same here, so the lines of a list agree)
+
+
+def _past_marks(img, members, memo):
+    """The lines of a block, each beginning where its own text begins (see _text_start). They are returned as they
+    came when a mark would end up under what the block covers: a line that begins under the mark of the line above
+    (a paragraph with no hanging indent), or lines indented differently."""
+    starts = memo.setdefault("text starts", {})
+    for m in members:
+        if m.id not in starts:
+            starts[m.id] = _text_start(img, m)
+    if not any(starts[m.id] is not None for m in members):
+        return members
+    left = min(m.box[0] if starts[m.id] is None else starts[m.id] for m in members)
+    if any(starts[m.id] is not None and starts[m.id] - left > 2 for m in members):
+        return members
+    return [m if starts[m.id] is None else
+            types.SimpleNamespace(id=m.id, text=m.text.lstrip()[1:].lstrip(), box=(starts[m.id],) + tuple(m.box[1:]))
+            for m in members]
+
+
+def render_translation(img, lines, blocks, memo=None, lang="zh", parts=None, onto=None):
     """Return a new image with every text block covered and replaced by its translation.
 
     memo: pass the same dict when rendering the same screenshot repeatedly (streaming) to reuse the analysis.
     lang: target language code (settings.lang_code); selects the font family.
+    parts: a list that is filled with where each block was drawn, one entry per block in the order given:
+        {"key": its line ids, "cover": the area of the original that was covered, "more": what else was covered
+         with it (see _cut_shapes), "stamps": the pictures carried along in its text (see _carried), each as
+         (the number of the piece in "lines" it comes after, where it is put), "bg", "fg": the two colours,
+         "lines": [(x, baseline, text, font), ...] (a line that holds a picture is in pieces)}.
+        The typing effect brings the characters out from these.
+    onto: an earlier result for the same screenshot. The blocks are drawn onto a copy of it instead of onto the
+        screenshot: for adding blocks as they arrive, without drawing the earlier ones again.
     """
     global _use_gdi
     if _use_gdi:
         try:
-            return _render(img, lines, blocks, memo, lang)
+            return _render(img, lines, blocks, memo, lang, parts, onto)
         except OSError:
             log.warning("GDI text drawing failed; using PIL from now on", exc_info=True)
             _use_gdi = False
-    return _render(img, lines, blocks, memo, lang)
+            if parts is not None:
+                del parts[:]
+    return _render(img, lines, blocks, memo, lang, parts, onto)
 
 
-def _render(img, lines, blocks, memo, lang):
+def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
     global _current_lang
     _current_lang = lang if lang in FONT_CANDIDATES else "latin"
     img = img.convert("RGB")
-    out = img.copy()
+    out = img.copy() if onto is None else onto.convert("RGB").copy()
     draw = ImageDraw.Draw(out)
     px = img.load()
     width, height = img.size
@@ -456,19 +683,27 @@ def _render(img, lines, blocks, memo, lang):
         memo["sizes"] = _row_sizes(lines, ink)
         memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
     plans = []
+    framed = [l for l in lines if getattr(l, "frame", None)]
+    if onto is None or "carried" not in memo:  # a picture begun afresh: nothing has been carried or written in it yet
+        memo["carried"] = {}  # framed tags carried along with a block as pictures: {line id: how far it was moved}
+        memo["drawn"] = set()  # ... and those written out as text where they stand
 
     for block in blocks:
         members = [by_id[i] for i in block.line_ids if i in by_id]
         if not members:
             continue
-        source = " ".join(m.text for m in members)
-        translation = _strip_dup_bullet(source, block.translation)
-        if normalize(source) == normalize(translation):
-            continue
         key = tuple(m.id for m in members)
+        alone = members[0] if len(members) == 1 and getattr(members[0], "frame", None) else None  # a framed tag in a block of its own
+        moved = memo["carried"].get(alone.id) if alone else None
+        members, translation, tags = _carried(members, block.translation, framed, memo)
+        members = _past_marks(img, _as_one_line(members, memo["sizes"], memo["baselines"]), memo)
+        source = " ".join(m.text for m in members)
+        translation = _strip_dup_bullets(members, translation)
+        if normalize(source) == normalize(translation) or _sign_gone(source, translation):
+            continue
         if key not in memo:
             memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"])
-        (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, rows = memo[key]
+        (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
         margin = max(2, pad)
         if len(members) == 1:
             # single line: may use the same-coloured empty space to the right (both sides when centred)
@@ -476,12 +711,21 @@ def _render(img, lines, blocks, memo, lang):
         else:
             area = (cover[0] + 1, cover[2] - 1)
         center_x = (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
+        extra = None
+        if tags:  # what is carried along takes room in the line, and the room it stood in is free
+            gap = max(2, round(source_size * 0.25))
+            extra = {mark: tag.frame[2] - tag.frame[0] + 2 * gap for mark, tag in tags.items()}
+            more = more + [tuple(tag.frame) for tag in tags.values()]
+            reach = max(tag.frame[2] for tag in tags.values())
+            if len(members) == 1:  # (a single line: the empty space beyond where the tag stood is its to use as well)
+                reach = max(reach, _free_span(px, img.size, (cover[0], cover[1], max(cover[2], reach), cover[3]), bg)[1] - margin)
+            area = (area[0], max(area[1], reach))
 
         max_size = max(10, round(source_size))
         min_size = min(max_size, max(10, round(source_size * 0.5)))
         inner_w = max(8, area[1] - area[0])
         font = _font(max_size, bold)
-        text_lines = wrap(translation, font, inner_w)
+        text_lines = wrap(translation, font, inner_w, extra)
         if len(text_lines) <= len(rows):
             # the usual case: same size as the source, one translated line on each source baseline
             size, bases = max_size, rows[:len(text_lines)]
@@ -489,7 +733,7 @@ def _render(img, lines, blocks, memo, lang):
             # needs more lines than the source has: shrink until it fits the height the source occupies.
             # The OCR box hugs the glyphs and can be shorter than a real line: reserve at least the height the original size needs
             inner_h = max(8, cover[3] - cover[1], len(rows) * _line_height(max_size))
-            fitted = _fit(translation, inner_w, inner_h, max_size, min_size, bold)
+            fitted = _fit(translation, inner_w, inner_h, max_size, min_size, bold, extra)
             if fitted is None:
                 # doesn't fit at all: minimum size, extend the background downwards, but never over another text block below
                 limit = height
@@ -497,10 +741,10 @@ def _render(img, lines, blocks, memo, lang):
                     if l.id not in block.line_ids and l.box[1] >= cover[3] - 1 and l.box[2] > cover[0] and l.box[0] < cover[2]:
                         limit = min(limit, max(cover[3], l.box[1] - pad))
                 size = min_size
-                text_lines = wrap(translation, _font(size, bold), inner_w)
+                text_lines = wrap(translation, _font(size, bold), inner_w, extra)
                 need = len(text_lines) * _line_height(size)
                 if cover[1] + need + 2 > limit:  # would touch the block below: shrink further, down to 8 px
-                    smaller = _fit(translation, inner_w, limit - cover[1] - 2, min_size, 8, bold)
+                    smaller = _fit(translation, inner_w, limit - cover[1] - 2, min_size, 8, bold, extra)
                     if smaller is not None:
                         size, text_lines = smaller
                         need = len(text_lines) * _line_height(size)
@@ -519,17 +763,56 @@ def _render(img, lines, blocks, memo, lang):
             else:
                 first = middle - pitch * (len(text_lines) - 1) / 2 + _mid(_font(size, bold))
                 bases = [first + pitch * i for i in range(len(text_lines))]
-        plans.append((cover, bg, fg, size, bold, text_lines, bases, area[0], center_x if centered else None))
+        left, middle_x = area[0], center_x if centered else None
+        if alone and moved:
+            # its picture was carried along with the text beside it (see _carried): its translation goes into the
+            # frame where that now is, if it fits there; if not, the picture stays as it is
+            if len(text_lines) > len(rows):
+                continue
+            dx, dy = moved
+            cover = (cover[0] + dx, cover[1] + dy, cover[2] + dx, cover[3] + dy)
+            bases, left, middle_x, more = [b + dy for b in bases], left + dx, None if middle_x is None else middle_x + dx, []
+        elif alone:
+            memo["drawn"].add(alone.id)
+        font = _font(size, bold)
+        drawn, stamps, pictures = [], [], []
+        gap = max(2, round(size * 0.25)) if tags else 0
+        for base, text in zip(bases, text_lines):
+            x = left if middle_x is None else middle_x - _length(font, text, extra) / 2
+            piece = ""
+            for c in text + "\0":  # (the end of the line closes the last piece of text)
+                if c != "\0" and c not in tags:
+                    piece += c
+                    continue
+                if piece:
+                    drawn.append((x, base, piece, font))
+                    x += font.getlength(piece)
+                    piece = ""
+                if c in tags:  # the tag's picture, as high above the line as it stood above its own
+                    tag = tags[c]
+                    fx0, fy0, fx1, fy1 = tag.frame
+                    row = min(rows, key=lambda r: abs(r - memo["baselines"][tag.id]))
+                    at = (round(x + gap), round(base + fy0 - row))
+                    pictures.append((tag.frame, at))
+                    stamps.append((len(drawn) - 1, (at[0], at[1], at[0] + fx1 - fx0, at[1] + fy1 - fy0)))
+                    memo["carried"][tag.id] = (at[0] - fx0, at[1] - fy0)
+                    x += fx1 - fx0 + 2 * gap
+        plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved)))
 
     # cover all originals first, then write, so neighbouring blocks don't overwrite each other's text
-    for cover, bg, *_ in plans:
-        draw.rectangle((cover[0], cover[1], cover[2] - 1, cover[3] - 1), fill=bg)
+    for cover, bg, fg, key, more, drawn, stamps, pictures, late in plans:
+        for box in ([] if late else [cover]) + more:
+            draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=bg)
+    for plan in plans:
+        for box, at in plan[7]:
+            out.paste(img.crop(box), at)
     items = []
-    for cover, bg, fg, size, bold, text_lines, bases, left, center_x in plans:
-        font = _font(size, bold)
-        for base, text in zip(bases, text_lines):
-            x = left if center_x is None else center_x - font.getlength(text) / 2
-            items.append((x, base, text, font, fg))
+    for cover, bg, fg, key, more, drawn, stamps, pictures, late in plans:
+        if late:  # (within the frame that has just been put in its new place)
+            draw.rectangle((cover[0], cover[1], cover[2] - 1, cover[3] - 1), fill=bg)
+        items += [(x, base, text, font, fg) for x, base, text, font in drawn]
+        if parts is not None:
+            parts.append({"key": key, "cover": cover, "more": list(more), "stamps": stamps, "bg": bg, "fg": fg, "lines": drawn})
     if _use_gdi:
         return gdi_text.draw(out, items)
     for x, base, text, font, fg in items:

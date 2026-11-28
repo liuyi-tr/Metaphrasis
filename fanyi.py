@@ -1,6 +1,6 @@
 """Screen translation: lives in the tray; press Alt+~ to select a screen region and have an LLM translate it.
 
-Launch with start.bat (through the watchdog); right-click the tray icon for the menu.
+Launch with 启动截图翻译.bat (through the watchdog); right-click the tray icon for the menu.
 """
 import re
 import ctypes
@@ -26,13 +26,12 @@ from PIL import Image, ImageEnhance, ImageGrab, ImageTk
 
 import appicon
 import autostart
-import border_fx
 import frame_style
 import i18n
 import layered
 import selection_fx
 import settings
-import spinner
+import waiting_fx
 import winapi
 from i18n import t
 
@@ -46,7 +45,7 @@ TOAST_BG = "#1F2937"
 TOAST_FG = "#F3F4F6"
 TOAST_BORDER = "#374151"
 TOAST_ALPHA = 0.86
-INSTALL_BAT = "install.bat"
+INSTALL_BAT = "安装依赖.bat"
 
 
 def setup_logging():
@@ -141,10 +140,12 @@ class Job:
     mode: str  # display mode when the job started: overlay / popup
     overlay: object = None  # window over the selection: shows the original, then the translation in overlay mode
     popup: object = None
-    spinner: object = None  # green spinner in the centre (turns into a check mark on success)
-    glow: object = None
-    dim: object = None
+    light: object = None  # the light that passes over the original text: all that shows while the translation is awaited
+    dim: object = None  # right after a selection: its effects layer (grey outside, frame), which fades away
     overlay_hwnd: int = 0
+
+
+CONVERT_WAIT = 300.0  # seconds a finished conversion waits for a user who has gone to another program to come back to the box
 
 
 class ConvertRun:
@@ -201,6 +202,7 @@ class Rendered:
     overlay: Image.Image  # screenshot with the translation drawn in; None = nothing new or no text positions
     text: str
     info: str = ""
+    parts: object = None  # where the blocks that are new in this picture were drawn (render.render_translation): they are typed in
 
 
 class Toast:
@@ -336,9 +338,9 @@ class SelectionWindow:
         self._finish_close(handoff, time.perf_counter() + 0.5)
 
     def _finish_close(self, handoff, deadline):
-        """Close the selection window only after the glow and highlight are ready underneath it, so the switch doesn't flicker.
+        """Close the selection window once what takes over from it is in place, so the switch doesn't flicker.
 
-        The effects layer stays: it becomes the dimming for the waiting phase (same window, so no flicker).
+        The effects layer stays a moment longer: its grey and its frame fade away from where they are.
         """
         ready, done = handoff or (None, None)
         if ready is None or ready() or time.perf_counter() > deadline:
@@ -354,42 +356,53 @@ class SelectionWindow:
 
 
 class ResultOverlay:
-    """Window floating over the selection: shows the original while translating (highlight outside, spinner in the middle), then the translation.
+    """Window floating over the selection: shows the original while translating (nothing round it; a light passes over its text), then the translation.
 
-    Rounded, thin translucent white border drawn inside the selection; moves with the window.
+    The translation is typed in block by block as it arrives (typing_fx): self.image is what is copied and saved, and
+    what the window shows may be a step behind it while the last characters come out.
+
+    Once the translation is complete the window has a rounded, thin translucent white border, drawn inside the
+    selection; it moves with the window.
     """
+
+    DIM = 0.6          # how bright the grey round a selection leaves the screen (as selection_fx draws it)
+    DIM_FADE = selection_fx.SelectionFx.FADE_OUT  # seconds in which that grey fades away once the selection is made
+    BORDER_IN = 0.25   # seconds in which the thin border comes in when the translation is complete
 
     def __init__(self, app, screen_box, original, on_close=None, dimmed=False):
         self.app, self.on_close = app, on_close
-        self.on_move = None  # drag notification: new top-left (x, y), so a check mark that hasn't faded yet follows
+        self.on_move = None  # drag notification: new top-left (x, y), so that what is still laid over the window follows
         self.screen_box, self.original = screen_box, original
         self.image, self.text = original, ""
         self.alive = True
         self.translating = True
         self._peek = False
+        self._typer = None     # types the translation in, once there is some
+        self.on_typing = None  # called when the first character comes out (the light over the original makes its last pass)
+        self.on_block = None   # called with the place of each block of the original as it begins to give way to its translation
+        self.on_gone = None    # called when the window closes, however it closes
         x, y, w, h = screen_box
         win = self.win = tk.Toplevel(app.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.geometry(f"{w}x{h}+{x}+{y}")
         self.photo_tr = self.photo_src = ImageTk.PhotoImage(original, master=win)
-        # no dragging while translating (dimming, glow, highlight and spinner are pinned in place); draggable once the translation shows
+        # no dragging while translating (what is laid over the window stays where it is); draggable once the translation shows
         c = self.canvas = tk.Canvas(win, width=w, height=h, highlightthickness=0, bd=0, cursor="arrow")
         c.pack()
         self.item = c.create_image(0, 0, anchor="nw", image=self.photo_tr)
-        # while dimmed, the outside of the four rounded corners must be dimmed too, or the corners don't look round (removed when the translation shows)
-        self._dim_items, self._dim_photos = [], []
+        # dimmed: right after a selection, whose grey outside is still there for a moment. The selection's frame has
+        # rounded corners and this window is square: what lies outside the four corners is dimmed here, and fades with the grey
+        self._corners, self._corner_photos = [], []  # (canvas item, that piece of the picture, the rounded-corner mask)
         if dimmed:
             for cx, cy, mask in frame_style.corner_masks(w, h, app.scale):
                 part = original.crop((cx, cy, cx + mask.width, cy + mask.height))
-                patch = Image.composite(part, ImageEnhance.Brightness(part).enhance(0.6), mask)
-                self._dim_photos.append(ImageTk.PhotoImage(patch, master=win))
-                self._dim_items.append(c.create_image(cx, cy, anchor="nw", image=self._dim_photos[-1]))
-        self._border = []
+                self._corners.append((c.create_image(cx, cy, anchor="nw"), part, mask))
+            self._paint_corners(self.DIM)
+        # the thin border: not there while the translation is awaited, it comes in when the translation is complete
+        self._border, self._border_photos = [], []  # (canvas item, the piece as it is drawn)
         for bx, by, img in frame_style.border_pieces(w, h, app.scale):
-            photo = ImageTk.PhotoImage(img, master=win)
-            self._border.append(photo)
-            c.create_image(bx, by, anchor="nw", image=photo)
+            self._border.append((c.create_image(bx, by, anchor="nw", state="hidden"), img))
         self._drag_from = None
         menu = self.menu = tk.Menu(win, tearoff=0, font=(UI_FONT, 9))
         menu.add_command(label=t("复制图片"), accelerator="Ctrl+C", command=self.copy_image)
@@ -415,6 +428,14 @@ class ResultOverlay:
     def _show_original(self, on):
         self._peek = on
         self.canvas.itemconfigure(self.item, image=self.photo_src if on else self.photo_tr)
+        if self._typer is not None:
+            self._typer.hide(on)
+
+    def _display(self, picture):
+        """Put a picture in the window, without making it the one that is copied or saved."""
+        self.photo_tr = ImageTk.PhotoImage(picture, master=self.win)
+        if not self._peek:
+            self.canvas.itemconfigure(self.item, image=self.photo_tr)
 
     def update(self, overlay, text):
         if not self.alive:
@@ -422,22 +443,81 @@ class ResultOverlay:
         self.text = text
         if overlay is not None:
             self.image = overlay
-            self.photo_tr = ImageTk.PhotoImage(overlay, master=self.win)
-            if not self._peek:
-                self.canvas.itemconfigure(self.item, image=self.photo_tr)
+            self._display(overlay)
+
+    def type_in(self, picture, parts, final=False):
+        """Type the blocks that are new in `picture` into the window (parts: where they are, as the renderer reports
+        them). final: `picture` is the complete translation; it is what the window shows once everything is out."""
+        if not self.alive:
+            return
+        if self._typer is None:
+            if not parts:  # nothing to type (and nothing was typed before): the picture as it is
+                if final:
+                    self.image = picture
+                    self._display(picture)
+                return
+            import typing_fx
+            self._typer = typing_fx.Typer(self, started=lambda: self.on_typing and self.on_typing(),
+                                          giving=lambda box: self.on_block and self.on_block(box))
+        self._typer.add(picture, parts, final)
+
+    @property
+    def typing(self):
+        """Has any of the translation been typed in (or is it being typed)?"""
+        return self._typer is not None
 
     def undim(self):
-        for item in self._dim_items:
+        for item, _, _ in self._corners:
             self.canvas.delete(item)
-        self._dim_items, self._dim_photos = [], []
+        self._corners, self._corner_photos = [], []
+
+    @property
+    def corner_items(self):
+        return [item for item, _, _ in self._corners]
+
+    @property
+    def border_items(self):
+        return [item for item, _ in self._border]
+
+    def _paint_corners(self, level):
+        self._corner_photos = []
+        for item, part, mask in self._corners:
+            patch = Image.composite(part, ImageEnhance.Brightness(part).enhance(level), mask)
+            self._corner_photos.append(ImageTk.PhotoImage(patch, master=self.win))
+            self.canvas.itemconfigure(item, image=self._corner_photos[-1])
+
+    def fade_dim(self, started=None):
+        """The grey round the selection is fading away: what this window shows outside the rounded corners fades with it."""
+        if not self.alive or not self._corners:
+            return
+        started = time.perf_counter() if started is None else started
+        p = (time.perf_counter() - started) / self.DIM_FADE
+        if p >= 1:
+            self.undim()
+            return
+        self._paint_corners(self.DIM + (1 - self.DIM) * selection_fx.gentle(p))  # at the pace of the grey itself
+        self.win.after(30, lambda: self.fade_dim(started))
+
+    def _border_in(self, started):
+        if not self.alive:
+            return
+        p = min(1.0, (time.perf_counter() - started) / self.BORDER_IN)
+        self._border_photos = []
+        for item, img in self._border:
+            piece = img if p >= 1 else Image.merge("RGBA", (*img.split()[:3], img.getchannel("A").point(lambda v: int(v * p))))
+            self._border_photos.append(ImageTk.PhotoImage(piece, master=self.win))
+            self.canvas.itemconfigure(item, image=self._border_photos[-1], state="normal")
+        if p < 1:
+            self.win.after(30, lambda: self._border_in(started))
 
     def finish(self, info=""):
-        """Translation complete: enable dragging and show the usage hint."""
+        """Translation complete: the thin border comes in, dragging is enabled, the usage hint shows."""
         self.on_close = None
         self.translating = False
         if self.alive:
             self.canvas.configure(cursor="fleur")
             self.undim()
+            self._border_in(time.perf_counter())
             hint = t("Esc 关闭 · 空格看原文 · Ctrl+C 复制图片 · 右键更多")
             self.app.toast((info + " · " if info else "") + hint, anchor=self.screen_box)
 
@@ -517,12 +597,16 @@ class ResultOverlay:
 
     def close(self):
         if self.alive:
+            if self._typer is not None:
+                self._typer.stop()
             self.alive = False
             self.win.destroy()
             self.app.forget(self)
             if self.on_close:  # closed while translating: cancel the job too
                 callback, self.on_close = self.on_close, None
                 callback()
+            if self.on_gone:
+                self.on_gone()
 
 
 _CJK = "\u2E80-\u9FFF\u3000-\u303F\uFF00-\uFFEF"
@@ -933,7 +1017,7 @@ class App:
         self._job_seq = 0
         self._toast = None
         self._deferred_toast = None  # toasts are held back during selection and shown afterwards
-        self.fx = []  # animations (spinner, highlight, ...); they fade out and close themselves
+        self.fx = []  # animations (the light over a text being translated, a selection's layer fading away); they end by themselves
         self.labels = {}
         self.hotkeys = None
         self.tray = None
@@ -942,6 +1026,7 @@ class App:
         self.model_dialog = None
         self.converting = False  # a text conversion (input box) is under way
         self._convert_run = None  # its ConvertRun: Esc cancels it
+        self._convert_waiting = None  # the ConvertRun whose result waits for the user to come back to the box, if any
         self._convert_toast = None
 
     # ---------- startup / shutdown ----------
@@ -1354,9 +1439,9 @@ class App:
             return
         self.fx = [a for a in self.fx if a.alive]
         hidden = [w for w in self.windows if isinstance(w, ResultOverlay) and w.hide()]
-        # a previous translation is still waiting: its dimming, glow and highlight go away (they belong to the latest selection only); the spinner is hidden and restored after selection
+        # a previous translation is still waiting: what is left of its selection's layer goes away; the light over its text is hidden and restored after selection
         for a in self.fx:
-            if isinstance(a, spinner.PaySpinner):
+            if isinstance(a, waiting_fx.Shimmer):
                 if a.hide():
                     hidden.append(a)
             else:
@@ -1407,42 +1492,41 @@ class App:
         if box is None:
             return None
         job = self._start_job(cfg, (origin[0] + box[0], origin[1] + box[1], box[2] - box[0], box[3] - box[1]),
-                              shot.crop(box), cover_hwnd=selection_hwnd, dim=selection_fx_layer)
+                              shot.crop(box), dim=selection_fx_layer)
 
-        def ready():  # glow and highlight are drawn underneath the selection window
-            return not job.glow.alive or job.glow.shown
+        def ready():  # nothing has to be in place under the selection window before it closes
+            return True
 
-        def done():  # selection window closed: the effects layer becomes the dimming right below the result window; glow and highlight return to the top
-            job.dim.to_waiting()
+        def done():  # selection window closed: the grey round the selection and its frame fade away, and nothing is drawn while the translation is awaited
             job.dim.below = job.overlay_hwnd
-            job.glow.below = None
+            job.dim.finish()
+            job.overlay.fade_dim()
         return ready, done
 
-    def _start_job(self, cfg, screen_box, crop, cover_hwnd=None, dim=None):
+    def _start_job(self, cfg, screen_box, crop, dim=None):
         """Start a translation.
 
-        cover_hwnd: right after a selection, the selection window; glow and highlight hide under it and appear seamlessly when it closes.
-        dim: right after a selection, its effects layer, reused as the dimming; otherwise a new dim layer is created.
+        dim: right after a selection, its effects layer (the grey outside and the frame), which is about to fade away.
         """
         self._job_seq += 1
         job = Job(self._job_seq, screen_box, crop, cfg, self.mode)
         self.jobs[job.id] = job
-        seamless = cover_hwnd is not None
-        # window over the selection (in overlay mode the translation replaces it in place; it also receives Esc), spinner in the centre
-        job.overlay = ResultOverlay(self, screen_box, crop, on_close=lambda: self.cancel_job(job.id), dimmed=True)
+        # window over the selection (in overlay mode the translation replaces it in place; it also receives Esc), and
+        # on it the light that passes over the original text once the text has been found (_run_job).
+        # Nothing else is drawn while the translation is awaited: the screen is left as it is
+        job.overlay = ResultOverlay(self, screen_box, crop, on_close=lambda: self.cancel_job(job.id), dimmed=dim is not None)
         self.windows.append(job.overlay)
         job.overlay.win.update_idletasks()
         job.overlay_hwnd = int(job.overlay.win.wm_frame(), 16)
-        # keep dimming outside by 40%; glow and running highlight on the border; all fade out together before the translation shows
-        job.dim = dim or border_fx.DimLayer(winapi.virtual_screen(), screen_box, job.overlay_hwnd)
-        job.glow = border_fx.BorderGlow(screen_box, self.scale, lambda fn: self.events.put(("call", fn)),
-                                        seamless, below=cover_hwnd)
+        job.dim = dim
         x, y, w, h = screen_box
-        size = min(76 * self.scale, max(40 * self.scale, 0.55 * min(w, h)))
-        job.spinner = spinner.PaySpinner((x + w / 2, y + h / 2), size)
-        # when the window is dragged after the translation shows, a check mark that hasn't faded yet follows
-        job.overlay.on_move = lambda nx, ny: job.spinner.alive and job.spinner.move_center(nx + w / 2, ny + h / 2)
-        self.fx += [job.spinner, job.glow, job.dim]
+        job.light = waiting_fx.Shimmer(screen_box, self.scale)
+        job.overlay.on_typing = job.light.last_pass  # the first characters are out: the pass under way is the light's last
+        job.overlay.on_block = job.light.release     # a block of the original gives way to its translation: the light leaves it
+        job.overlay.on_gone = job.light.close        # the window is closed: no light is left behind
+        # when the window is dragged just after the translation has shown, a last pass still under way follows
+        job.overlay.on_move = lambda nx, ny: job.light.alive and job.light.move_center(nx + w / 2, ny + h / 2)
+        self.fx += [fx for fx in (job.light, job.dim) if fx is not None]
         threading.Thread(target=self._run_job, args=(job, cfg), name=f"job-{job.id}", daemon=True).start()
         return job
 
@@ -1510,10 +1594,28 @@ class App:
                 self.events.put(("job_skipped", job.id, t("框选的内容本来就是{lang}，没有调用翻译", lang=cfg.target_language)))
                 return
 
+            try:  # the text has been found: the light starts to pass over it (for the eye only: it must never cost the translation)
+                job.light.place(crop, lines)
+            except Exception:
+                log.exception("Job %d: the light over the text could not be started", job.id)
             memo = {}  # reuse layout analysis when the same screenshot is rendered repeatedly
-            def progress(done, tail):  # popup mode shows text as it streams; overlay mode waits for the whole result
+            drawn = {"picture": None, "blocks": set(), "keys": set()}  # overlay mode: what has been handed over for typing
+
+            def progress(done, tail):  # popup mode shows the text as it streams; overlay mode types each finished block in
                 text = "\n".join(b.translation for b in done + tail)
-                self.events.put(("job_progress", job.id, Rendered(None, text)))
+                picture = fresh = None
+                new = [b for b in done if b.line_ids and tuple(b.line_ids) not in drawn["blocks"]] if job.mode == "overlay" and lines else []
+                if new:
+                    drawn["blocks"].update(tuple(b.line_ids) for b in new)
+                    try:  # only the new blocks are drawn, onto the picture so far
+                        parts = []
+                        picture = render.render_translation(crop, lines, new, memo, lang=target, parts=parts, onto=drawn["picture"])
+                        drawn["picture"], fresh = picture, parts
+                        drawn["keys"].update(p["key"] for p in parts)
+                    except Exception:  # then these blocks appear with the complete picture at the end
+                        log.exception("Drawing a part of the translation failed")
+                        picture = fresh = None
+                self.events.put(("job_progress", job.id, Rendered(picture, text, parts=fresh)))
 
             result = translator.translate(cfg, crop, lines, on_progress=progress,
                                           cancelled=lambda: job.id not in self.jobs, unreliable=unreliable)
@@ -1521,9 +1623,11 @@ class App:
             t2 = time.perf_counter()
             if job.id not in self.jobs:  # cancelled the moment it finished
                 return
-            overlay = None
+            overlay = last = None
             if lines and any(b.line_ids for b in result.blocks):
-                overlay = render.render_translation(crop, lines, result.blocks, memo, lang=target)
+                parts = []
+                overlay = render.render_translation(crop, lines, result.blocks, memo, lang=target, parts=parts)
+                last = [p for p in parts if p["key"] not in drawn["keys"]]  # the blocks that have not been typed in yet
             if cfg.save_history:
                 try:
                     settings.append_history(label, result.source_text, result.translation_text)
@@ -1538,7 +1642,7 @@ class App:
             log.info("Job %d: %dx%d, OCR %d lines %.1fs, translated %d blocks %.1fs (first text %.1fs, %s%s)", job.id, crop.width,
                      crop.height, len(lines), t1 - t0, len(result.blocks), t2 - t1, result.first_text_seconds, label,
                      f", tokens {usage.input_tokens}/{usage.output_tokens}" if usage else "")
-            self.events.put(("job_done", job.id, Rendered(overlay, result.translation_text, info)))
+            self.events.put(("job_done", job.id, Rendered(overlay, result.translation_text, info, parts=last)))
         except translator.Cancelled:
             log.info("Job %d cancelled; request aborted", job.id)
         except translator.TranslateError as e:
@@ -1549,12 +1653,14 @@ class App:
             self.events.put(("job_failed", job.id, t("翻译时出错：{e}\n（详细信息见 运行日志.txt）", e=e), False))
 
     def _job_progress(self, job_id, part):
-        """Partial translation: popup mode opens the popup on the first chunk and keeps updating it; overlay mode only stores the text until done."""
+        """Partial translation: popup mode opens the popup on the first chunk and keeps updating it; overlay mode types the finished blocks in."""
         job = self.jobs.get(job_id)
         if job is None:
             return
         if job.mode == "overlay":
             job.overlay.text = part.text
+            if part.overlay is not None and part.parts:
+                job.overlay.type_in(part.overlay, part.parts)
         elif job.popup is not None:
             job.popup.update(part.overlay, part.text)
         elif part.text.strip():
@@ -1570,7 +1676,7 @@ class App:
             win.close()
 
     def _close_job_windows(self, job):
-        for fx in (job.spinner, job.glow, job.dim):
+        for fx in (job.light, job.dim):
             if fx is not None:
                 fx.close()
         self._close_quietly(job.overlay)
@@ -1580,19 +1686,17 @@ class App:
         job = self.jobs.pop(job_id, None)
         if job is None:  # already cancelled
             return
-        job.spinner.success()  # spinner closes into a circle with a check mark, then fades out
-        job.dim.finish()  # dimming, glow and highlight fade out together over 0.3 s
         if job.mode == "overlay" and res.overlay is not None:
+            # the last blocks are typed in, and the thin border comes in. The light over the original was ended by
+            # the typing, when the first character came out; when nothing is typed it is ended here
             job.overlay.text = res.text
-
-            def reveal():  # reveal the translation after the highlight and glow have faded (0.3 s)
-                if job.overlay.alive:
-                    job.overlay.update(res.overlay, res.text)
-                    job.overlay.finish(res.info)
-            self._after_glow(job, reveal)
+            job.overlay.type_in(res.overlay, res.parts, final=True)
+            if not job.overlay.typing:
+                job.light.close()
+            job.overlay.finish(res.info)
             return
-        # popup mode (or no text positions): close the selection window after the highlight fades
-        self._after_glow(job, lambda: self._close_quietly(job.overlay))
+        job.light.close()
+        self._close_quietly(job.overlay)  # popup mode (or no text positions): the window over the selection has done its part
         popup = job.popup
         if popup is None or not popup.alive:
             note = t("没有识别到文字位置，改用弹窗显示") if job.mode == "overlay" else ""
@@ -1600,14 +1704,6 @@ class App:
             self.windows.append(popup)
         popup.update(res.overlay, res.text)
         popup.finish(res.info)
-
-    @staticmethod
-    def _after_glow(job, then):
-        """Run after the highlight fades; run immediately if it is already gone (e.g. a new selection started)."""
-        if job.glow.alive and job.glow.cancel_at is None:
-            job.glow.finish(then)
-        else:
-            then()
 
     def _job_skipped(self, job_id, message):
         job = self.jobs.pop(job_id, None)
@@ -1627,7 +1723,7 @@ class App:
         self.show_error(message, open_config=open_config, box=job.screen_box)
 
     def cancel_job(self, job_id):
-        """Esc: hide the spinner and any partial translation; the background thread aborts the request."""
+        """Esc: the light over the text and any partial translation go; the background thread aborts the request."""
         job = self.jobs.pop(job_id, None)
         if job is not None:
             self._close_job_windows(job)
@@ -1650,6 +1746,7 @@ class App:
         if cfg is None:
             return
         self.converting = True
+        self._convert_waiting = None  # (a result that was still waiting for the user to come back is let go)
         run = self._convert_run = ConvertRun()
         self._sync_esc()  # Esc cancels it for as long as it runs
         key = self.hotkeys.bindings["convert"][2]
@@ -1685,13 +1782,15 @@ class App:
                 ui(self.toast, text)
 
         name = cfg.convert_language
-        session = None
+        session = look = None
         try:
+            import convert_fx
             import inputbox
             import translator
             if not inputbox.wait_keys_up((key,)):
                 return  # the hotkey is still held down: keys sent now would combine with it
             session = inputbox.Session()
+            look = convert_fx.Look(session, self.scale)  # what is laid over the box meanwhile, for the eye only
             kind, selection, whole = session.look(keep=True)  # the box is kept: the result goes back into this one
             if kind == inputbox.PASSWORD:
                 return say(t("密码框里的内容不会读取，没有转换"))
@@ -1713,7 +1812,8 @@ class App:
 
             previous = inputbox.snapshot(owner)
             if previous is None:
-                log.info("Convert: the clipboard holds something that could not be put back afterwards; nothing done")
+                log.info("Convert: the clipboard holds something that could not be put back afterwards; nothing done (%s)",
+                         inputbox.clipboard_kinds(owner))
                 return say(t("剪贴板里现在的内容没法原样放回去，为了不弄丢它，这次没有转换"))
             before = inputbox.sequence()
             text = None
@@ -1728,6 +1828,7 @@ class App:
                 if text is None and (take_all or (selection is None and whole_fits)) and at_box():
                     # (second case: a box that cannot say what is selected, and Ctrl+C found nothing selected)
                     take_all = True
+                    look.taking()  # a picture of the box lies over it meanwhile: the selection made now is not seen
                     selection = inputbox.select_all(session)
                     if selection:
                         run.selected(session, place, selection)  # ours to take away again if nothing replaces it
@@ -1745,6 +1846,12 @@ class App:
             if len(text) > inputbox.MAX_CHARS:
                 run.unselect()
                 return say(t("选中的文字太长（超过 {n} 字），请分成几段转换", n=inputbox.MAX_CHARS))
+            # a selection the program made does not stay while the API works: a key typed meanwhile would wipe the
+            # whole message. Everything is selected once more, out of sight, when the result goes in
+            if take_all and selection and inputbox.unselect(session, place, selection):
+                run.forget()
+            look.taken()
+            look.waiting(place)  # the light passes over the text of the box while the answer is awaited
             ui(self._convert_working, run, t("正在转换成 {name}…（Esc 取消）", name=name))
             started = time.perf_counter()
             out, usage = translator.convert_text(cfg, text.strip().replace("\r\n", "\n"), settings.english_name(name),
@@ -1765,11 +1872,35 @@ class App:
             if "\r\n" in text:
                 out = out.replace("\n", "\r\n")
             out = text[:len(text) - len(text.lstrip())] + out + text[len(text.rstrip()):]
+            def landed():  # the new text is in: the note goes, and the old text turns into the new from left to right
+                ui(self._convert_note, None)
+                look.replaced()
+
+            def put(patient=False):
+                return inputbox.put_in_place(session, place, selection, out, owner, whole=whole, everything=take_all, same=out == text,
+                                             pasted=landed, cover=lambda: look.replacing(text, out), patient=patient)
+
             # the user may have clicked elsewhere meanwhile: the result still goes into the box as long as the box holds what it held
-            how = inputbox.put_in_place(session, place, selection, out, owner, whole=whole, everything=take_all, same=out == text,
-                                        pasted=lambda: ui(self._convert_note, None))
+            how = put()
+            if how == "elsewhere":
+                # they are in another program. Nothing is taken from them, and no window is fetched to the front: the
+                # result waits, and goes into the box when they are back at it of their own accord
+                log.info("Convert: the user is in another program; the result waits for them to come back to the box")
+                self._convert_waiting = run
+                ui(self._convert_over, run)  # for the user this conversion is over: Esc is theirs again, the hotkey works
+                ui(self.toast, t("转换好了，回到那个输入框时会自动放进去"))
+                end = time.monotonic() + CONVERT_WAIT
+                while how == "elsewhere" and self._convert_waiting is run and time.monotonic() < end:
+                    time.sleep(0.15)
+                    if inputbox.focus_place()[0] == place[0] and inputbox._hands_off(quiet=0.2, timeout=1.0):
+                        how = put(patient=True)
+                if how == "elsewhere":
+                    log.info("Convert: the user did not come back to the box%s; the result was let go",
+                             "" if self._convert_waiting is run else " before the next conversion")
+                    return
+                log.info("Convert: the user is back at the box")
             if how == "back":
-                log.info("Convert: the user had gone elsewhere; went back to the box, replaced, returned")
+                log.info("Convert: the keyboard was in another field of the window; the box got it back, the text went in, the field has it again")
             elif not how:
                 log.info("Convert: the box changed, could not be reached or did not take the text; copied instead of replacing")
                 try:
@@ -1792,8 +1923,12 @@ class App:
                 ui(self.show_error, t("转换时出错：{e}\n（详细信息见 运行日志.txt）", e=e))
         finally:
             run.unselect()  # (when it ended some other way without the text being replaced: no text could be taken)
+            if look:
+                look.over()  # nothing stays lying over the box
             if session:
                 session.close()
+            if self._convert_waiting is run:
+                self._convert_waiting = None
             ui(self._convert_over, run)
 
     def _nothing_to_convert(self, whole):

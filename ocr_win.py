@@ -4,7 +4,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 from winrt.windows.globalization import Language
 from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
 from winrt.windows.media.ocr import OcrEngine
@@ -16,6 +16,9 @@ class OcrLine:
     id: int
     text: str
     box: tuple  # (left, top, right, bottom) in screenshot pixels
+    frame: tuple = None  # the small frame it stands in by itself beside other text (a tag, a key): its box; else None
+    after: int = None    # the id of the stretch just before it on the same row of the picture, if there is one
+    before: int = None   # ... and of the one just after it
 
 
 def _engine_for(prefix):
@@ -94,13 +97,113 @@ def _lines_from(result, factor, img):
         text = line.text.strip()
         if not rects or not text:
             continue
-        x0 = max(0, math.floor(min(r[0] for r in rects) / factor))
-        y0 = max(0, math.floor(min(r[1] for r in rects) / factor))
-        x1 = min(img.width, math.ceil(max(r[2] for r in rects) / factor))
-        y1 = min(img.height, math.ceil(max(r[3] for r in rects) / factor))
-        if x1 > x0 and y1 > y0:
-            lines.append(OcrLine(len(lines), text, (x0, y0, x1, y1)))
+        boxes = [(max(0, math.floor(r[0] / factor)), max(0, math.floor(r[1] / factor)),
+                  min(img.width, math.ceil(r[2] / factor)), min(img.height, math.ceil(r[3] / factor))) for r in rects]
+        row = []
+        for text, part, frame in _stretches([w.text for w in line.words], boxes, text, _frames(img, boxes)):
+            x0, y0, x1, y1 = min(b[0] for b in part), min(b[1] for b in part), max(b[2] for b in part), max(b[3] for b in part)
+            if x1 > x0 and y1 > y0:
+                row.append(OcrLine(len(lines) + len(row), text, (x0, y0, x1, y1), frame))
+        for a, b in zip(row, row[1:]):
+            a.before, b.after = b.id, a.id
+        lines += row
     return lines
+
+
+APART = 0.5  # of the line's height: a gap this wide between two words of a line is no space between words
+
+
+def _frames(img, boxes):
+    """For each word of a line (its box in the picture): the box of the small frame drawn round it, or None.
+
+    A tag at the end of a sentence, a key in "press Ctrl + K": a word or two in a frame of their own, in a smaller
+    size. A frame is seen as a line of ink above the word and another below it, closed at the sides, and ending near
+    the words that stand in it (so not a rule that runs on, nor the lines of a table, nor the border of a note or a
+    panel that holds more than those words). When one frame holds every word of the line (a button, a field), the
+    line is simply text in a frame, and nothing is said."""
+    if len(boxes) < 2:
+        return [None] * len(boxes)
+    tall = max(b[3] - b[1] for b in boxes)
+    left, top = max(0, min(b[0] for b in boxes) - 2 * tall), max(0, min(b[1] for b in boxes) - tall)
+    region = img.crop((left, top, min(img.width, max(b[2] for b in boxes) + 2 * tall), min(img.height, max(b[3] for b in boxes) + tall)))
+    r, g, b = ImageChops.difference(region.convert("RGB"), Image.new("RGB", region.size, tuple(int(v) for v in ImageStat.Stat(region.convert("RGB")).median))).split()
+    ink = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 10 else 0).tobytes()
+    w, h = region.size
+
+    def run(y, x0, x1, least):
+        """The longest unbroken stretch of ink in row y between x0 and x1, if it is `least` long: (start, end)."""
+        best = None
+        for m in re.finditer(rb"\xff+", ink[y * w + x0:y * w + x1]):
+            if m.end() - m.start() >= least and (best is None or m.end() - m.start() > best[1] - best[0]):
+                best = (x0 + m.start(), x0 + m.end())
+        if best is None:
+            return None
+        a, b = best
+        while a > 0 and ink[y * w + a - 1]:
+            a -= 1
+        while b < w and ink[y * w + b]:
+            b += 1
+        return a, b
+
+    def side(x, step, y0, y1, limit):
+        """From column x outwards while there is ink between the two lines: where the frame ends, or None if it does not."""
+        for _ in range(limit):
+            if not 0 <= x < w or not any(ink[y * w + x] for y in range(y0, y1 + 1)):
+                return x
+            x += step
+        return None
+
+    frames = []
+    for bx0, by0, bx1, by1 in boxes:
+        x0, y0, x1, y1 = bx0 - left, by0 - top, bx1 - left, by1 - top
+        reach, least = max(6, round(1.1 * (y1 - y0))), max(8, round(0.6 * (x1 - x0)))
+        sx0, sx1 = max(0, x0 - 3), min(w, x1 + 3)
+        above = next(((y, found) for y in range(y0 - 1, max(-1, y0 - reach - 1), -1) for found in [run(y, sx0, sx1, least)] if found), None)
+        below = next(((y, found) for y in range(y1, min(h, y1 + reach)) for found in [run(y, sx0, sx1, least)] if found), None)
+        frame = None
+        if above and below and abs(above[1][0] - below[1][0]) <= 4 and abs(above[1][1] - below[1][1]) <= 4:
+            ya, yb = above[0], below[0]
+            a, b = min(above[1][0], below[1][0]), max(above[1][1], below[1][1])
+            fx0, fx1 = side(a - 1, -1, ya, yb, yb - ya + 2), side(b, 1, ya, yb, yb - ya + 2)
+            if fx0 is not None and fx1 is not None and yb - ya <= 3 * (y1 - y0) + 6:
+                frame = (left + fx0 + 1, top + ya, left + fx1, top + yb + 1)
+        frames.append(frame)
+    if frames[0] is not None and all(f == frames[0] for f in frames):
+        return [None] * len(boxes)  # every word in the one frame: a line of text in a frame, nothing beside it
+    # A frame is the frame of the words found to stand in it only if it ends near them. One that runs on far beyond
+    # them is the border of something bigger, in which they stand with other things (a note with a sign at its
+    # beginning: the sign is taller than the letters, and the border is found for it alone). That is no tag: taken
+    # for one, all that is within the border would be carried along as the tag's picture
+    room, first = 2 * tall, 0
+    for i in range(1, len(frames) + 1):
+        if i == len(frames) or frames[i] != frames[first]:
+            frame = frames[first]
+            if frame is not None and (boxes[first][0] - frame[0] > room or frame[2] - boxes[i - 1][2] > room):
+                frames[first:i] = [None] * (i - first)
+            first = i
+    return frames
+
+
+def _stretches(words, rects, text, frames=None):
+    """One line of the OCR as the stretches of it that stand apart: [(text, the boxes of its words, its frame)].
+    A stretch that stands in a small frame of its own (see _frames) is one too.
+
+    The engine puts whatever stands on one row into one line: a row of icons (which it reads as stray characters) and
+    the text beside them, a label and its value at the far side, the cells of a table. Taken as one line, all of it
+    would be covered and the translation written from its left end: the icons gone, the columns lost. Each stretch
+    is a line of its own instead, so that what is no text is left as the picture has it and the rest stays in place."""
+    if " ".join(words) != text:
+        # not words with spaces between: the engines for Chinese and Japanese give a word to every character, and
+        # the gaps between those (after a full-width comma, at kana they cannot read) say nothing. Taken whole
+        return [(text, rects, None)]
+    frames = frames or [None] * len(words)
+    height = max(r[3] for r in rects) - min(r[1] for r in rects)
+    stretches, first = [], 0
+    for i in range(1, len(words) + 1):
+        if i == len(words) or frames[i] != frames[i - 1] or rects[i][0] - rects[i - 1][2] >= APART * height:
+            stretches.append((" ".join(words[first:i]), rects[first:i], frames[first]))
+            first = i
+    return stretches
 
 
 # the Chinese engine misreads kana as these radicals (which almost never stand alone in real Chinese)

@@ -191,11 +191,15 @@ Converting what you typed costs less than a screen translation because no image 
 | Claude Sonnet 5.5 (default for new installs) | about $0.003 |
 | Claude Haiku 5.5 | under $0.0002 |
 
-## Refusals
+## When a harmless screenshot is refused
 
-The safety filters of AI services sometimes misfire, most often when the screenshot mentions keys, passwords or permissions, and the request comes back refused instead of translated. It happened to me a lot and it was annoying, so there are a few layers now:
+AI services sometimes decline a request by mistake, most often when the screenshot is a settings page that mentions keys, passwords or permissions. It happened to me a lot, so the tool tries to get the translation of harmless text back:
 
-Before sending, anything that looks like a key, a path or an environment variable name is swapped for a placeholder and put back afterwards. If the request is still refused, it is retried on a model with a looser filter (Claude only: Fable's filter is the strictest, Sonnet's is looser; other APIs skip this step). Still refused, it is sent as text only, without the image. As a last resort the text is translated four lines at a time; the blocked lines are marked and the rest come through. In practice a selection almost never comes back empty.
+- Things that look like a key, a path or an environment variable name do not need translating, so in the text that goes along with the image they are replaced by placeholders and put back afterwards. (The image itself is sent as it is.)
+- If the request is still declined, it is tried once more on another Claude model (Sonnet 5.5; other APIs skip this step), and after that as text only, without the image.
+- As a last resort the text is translated four lines at a time. The lines the service still declines are marked as not translated, and the rest come through.
+
+What a service declines in the end stays untranslated and is marked as such. In practice a selection almost never comes back empty.
 
 ## Privacy, and whether files pile up
 
@@ -235,7 +239,7 @@ start.bat       start (installs the environment on first run)
 install.bat     reinstall the environment
 guard.pyw       watchdog: starts the main program, restarts it if it dies
 fanyi.py        main program: tray, hotkey, selection, display
-translator.py   calls the API (Claude / OpenAI-compatible), the anti-refusal layers live here
+translator.py   calls the API (Claude / OpenAI-compatible); recovering from a mistaken refusal lives here
 render.py       lays the translation back over the original
 gdi_text.py     draws the text with Windows' own renderer, as sharp as the text around it
 ocr_win.py      Windows OCR

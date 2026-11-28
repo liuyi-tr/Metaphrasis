@@ -44,7 +44,7 @@ def enable():
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     env = dict(os.environ,
                FANYI_LNK=str(LINK_PATH), FANYI_TARGET=str(pythonw),
-               FANYI_SCRIPT=str(APP_DIR / "guard.pyw"), FANYI_DIR=str(APP_DIR),  # launched through the watchdog so it comes back if killed
+               FANYI_SCRIPT=str(APP_DIR / "守护.pyw"), FANYI_DIR=str(APP_DIR),  # launched through the watchdog so it comes back if killed
                FANYI_ICON=str(ICON_PATH), FANYI_DESC="Metaphrasis")
     STARTUP_DIR.mkdir(parents=True, exist_ok=True)
     subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",

@@ -79,6 +79,8 @@ STRINGS = {
     "已取消，没有转换": {"zh-tw": "已取消，沒有轉換", "en": "Cancelled; nothing was converted", "ja": "キャンセルしました。変換していません", "ko": "취소했습니다. 변환하지 않았습니다"},
     "剪贴板里现在的内容没法原样放回去，为了不弄丢它，这次没有转换": {"zh-tw": "剪貼簿裡現在的內容沒辦法原樣放回去，為了不弄丟它，這次沒有轉換", "en": "What is on the clipboard now could not be put back afterwards; to keep it safe, nothing was converted", "ja": "クリップボードの今の内容は後で元に戻せません。失わないよう、今回は変換していません", "ko": "지금 클립보드에 있는 내용은 나중에 그대로 되돌릴 수 없습니다. 잃지 않도록 이번에는 변환하지 않았습니다"},
     "转换结果": {"zh-tw": "轉換結果", "en": "Converted text", "ja": "変換結果", "ko": "변환 결과"},
+    "转换好了，回到那个输入框时会自动放进去": {"zh-tw": "轉換好了，回到那個輸入框時會自動放進去", "en": "Converted. It goes in when you are back at that input box",
+                                    "ja": "変換しました。その入力欄に戻ると自動で入ります", "ko": "변환했습니다. 그 입력란으로 돌아오면 자동으로 들어갑니다"},
     "没能放回原来的位置，转换结果已复制，按 Ctrl+V 粘贴": {"zh-tw": "沒能放回原來的位置，轉換結果已複製，按 Ctrl+V 貼上", "en": "Could not put it back in place; the result is on the clipboard, press Ctrl+V to paste", "ja": "元の場所に戻せませんでした。結果をコピーしました。Ctrl+V で貼り付けてください", "ko": "원래 자리에 넣지 못했습니다. 결과를 복사해 두었습니다. Ctrl+V 로 붙여넣으세요"},
     "转换时出错：{e}\n（详细信息见 运行日志.txt）": {"zh-tw": "轉換時出錯：{e}\n（詳細資訊見 运行日志.txt）", "en": "Conversion failed: {e}\n(details in 运行日志.txt)", "ja": "変換中にエラーが発生しました：{e}\n（詳細は 运行日志.txt を参照）", "ko": "변환 중 오류가 발생했습니다: {e}\n(자세한 내용은 运行日志.txt 참조)"},
     "安全过滤拒绝了这段文字（多半是误判），没有转换。": {"zh-tw": "安全過濾拒絕了這段文字（多半是誤判），沒有轉換。", "en": "The safety filter refused this text (most likely a false positive); nothing was converted.", "ja": "安全フィルターがこの文章を拒否しました（おそらく誤判定）。変換していません。", "ko": "안전 필터가 이 글을 거부했습니다(오판일 가능성이 큽니다). 변환하지 않았습니다."},

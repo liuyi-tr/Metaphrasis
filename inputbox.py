@@ -38,10 +38,10 @@ _TEXT_PATTERN, _EDIT, _TEXT, _DOCUMENT, _IS_READ_ONLY_ATTRIBUTE = 10014, 50004, 
 # positions in the COM method tables (UIAutomationClient.h)
 _RELEASE = 2                                               # IUnknown
 _COMPARE_ELEMENTS, _GET_FOCUSED_ELEMENT = 3, 8             # IUIAutomation
-_SET_FOCUS, _GET_CURRENT_PROPERTY_VALUE, _GET_CURRENT_PATTERN_AS = 3, 10, 14  # IUIAutomationElement
+_SET_FOCUS, _GET_CURRENT_PROPERTY_VALUE, _GET_CURRENT_PATTERN_AS, _BOUNDING_RECTANGLE = 3, 10, 14, 43  # IUIAutomationElement
 _GET_SELECTION, _DOCUMENT_RANGE = 5, 7                     # IUIAutomationTextPattern
 _ARRAY_LENGTH, _ARRAY_ELEMENT = 3, 4                       # IUIAutomationTextRangeArray
-_RANGE_ATTRIBUTE, _RANGE_TEXT = 9, 12                      # IUIAutomationTextRange
+_RANGE_ATTRIBUTE, _RANGE_RECTANGLES, _RANGE_TEXT = 9, 10, 12  # IUIAutomationTextRange
 
 
 class GUID(ctypes.Structure):
@@ -69,6 +69,10 @@ oleaut32.VariantClear.argtypes = [ctypes.POINTER(VARIANT)]
 oleaut32.SysFreeString.argtypes = [ctypes.c_void_p]
 oleaut32.SysStringLen.argtypes = [ctypes.c_void_p]
 oleaut32.SysStringLen.restype = ctypes.c_uint
+oleaut32.SafeArrayGetUBound.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_long)]
+oleaut32.SafeArrayAccessData.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+oleaut32.SafeArrayUnaccessData.argtypes = [ctypes.c_void_p]
+oleaut32.SafeArrayDestroy.argtypes = [ctypes.c_void_p]
 _OUT = ctypes.POINTER(ctypes.c_void_p)
 
 
@@ -106,6 +110,36 @@ def _range_text(text_range, limit):
         return ctypes.wstring_at(text, oleaut32.SysStringLen(text))
     finally:
         oleaut32.SysFreeString(text)
+
+
+def _doubles(array):
+    """The numbers in an array of doubles that Windows handed over. The array is given back (destroyed)."""
+    try:
+        upper, data = ctypes.c_long(-1), ctypes.c_void_p()
+        if oleaut32.SafeArrayGetUBound(array, 1, ctypes.byref(upper)) < 0 or upper.value < 0:
+            return []
+        if oleaut32.SafeArrayAccessData(array, ctypes.byref(data)) < 0:
+            return []
+        try:
+            return list((ctypes.c_double * (upper.value + 1)).from_address(data.value))
+        finally:
+            oleaut32.SafeArrayUnaccessData(array)
+    finally:
+        oleaut32.SafeArrayDestroy(array)
+
+
+def _boxes(numbers):
+    """Rectangles given as left, top, width, height, one after the other -> [(left, top, right, bottom)]."""
+    return [(numbers[i], numbers[i + 1], numbers[i] + numbers[i + 2], numbers[i + 1] + numbers[i + 3])
+            for i in range(0, len(numbers) - 3, 4)]
+
+
+def _range_rectangles(text_range):
+    """Where a text range is on the screen, a rectangle for each line of it: [(left, top, right, bottom)]."""
+    array = ctypes.c_void_p()
+    if _method(text_range, _RANGE_RECTANGLES, _OUT)(ctypes.byref(array)) < 0 or not array:
+        return []
+    return _boxes(_doubles(array))
 
 
 def _range_read_only(text_range):
@@ -304,6 +338,28 @@ class Session:
         _release(self._away)
         self._away = self._focused()
 
+    def _rect(self):
+        r = wintypes.RECT()
+        if (self._box and _method(self._box, _BOUNDING_RECTANGLE, ctypes.POINTER(wintypes.RECT))(ctypes.byref(r)) >= 0
+                and r.right > r.left and r.bottom > r.top):
+            return r.left, r.top, r.right, r.bottom
+        return None
+
+    def _lines(self):
+        if not self._box:
+            return []
+        pattern, whole = ctypes.c_void_p(), ctypes.c_void_p()
+        try:
+            if _method(self._box, _GET_CURRENT_PATTERN_AS, ctypes.c_int, ctypes.POINTER(GUID), _OUT)(
+                    _TEXT_PATTERN, ctypes.byref(GUID("{32eba289-3583-42c9-9c59-3b6d9a1e9b6a}")), ctypes.byref(pattern)) < 0 or not pattern:
+                return []
+            if _method(pattern, _DOCUMENT_RANGE, _OUT)(ctypes.byref(whole)) < 0 or not whole:
+                return []
+            return _range_rectangles(whole)
+        finally:
+            _release(whole)
+            _release(pattern)
+
     # --- for the caller ---
     def look(self, tries=3, pause=0.35, keep=False):
         """Focus(kind, selected text, all the text of the box) for the place that has the keyboard now.
@@ -327,6 +383,15 @@ class Session:
     def box_focused(self):
         """Does the kept box have the keyboard?"""
         return bool(self._ask(self._box_focused))
+
+    def box_rect(self):
+        """Where the kept box is on the screen: (left, top, right, bottom). None when the program does not say."""
+        return self._ask(self._rect)
+
+    def box_lines(self):
+        """Where the text of the kept box is on the screen, a rectangle for each line of it:
+        [(left, top, right, bottom)]. [] when the program does not say."""
+        return self._ask(self._lines) or []
 
     def mark_away(self):
         """Remember the place that has the keyboard now (where the user went), to hand the keyboard back to it."""
@@ -507,6 +572,11 @@ _KEPT = (CF_UNICODETEXT, 8, 17, 15)  # text, CF_DIB, CF_DIBV5, CF_HDROP
 _KEPT_NAMES = ("PNG", "HTML Format", "Rich Text Format", "Preferred DropEffect")
 MAX_KEPT = 256 * 1024 * 1024
 _NOT_FOR_HISTORY = "ExcludeClipboardContentFromMonitorProcessing"  # asks clipboard-history tools to leave an entry out
+# Kinds that say something about the content without being content. A clipboard that holds nothing else holds nothing:
+# CF_LOCALE (which language a text is in) is added by Windows to any text and stays behind when the text itself is
+# withdrawn, and the others are notes for clipboard-history tools
+_NOTES = (16,)
+_NOTE_NAMES = (_NOT_FOR_HISTORY, "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard", "Clipboard Viewer Ignore")
 
 
 def sequence():
@@ -516,18 +586,21 @@ def sequence():
 
 
 def snapshot(owner):
-    """What is on the clipboard, to put back later: {format: bytes}; {} when the clipboard is empty.
-    None when it cannot be kept: another program has the clipboard open, it holds more than MAX_KEPT, or nothing it
-    holds is of a kind that is kept."""
+    """What is on the clipboard, to put back later: {format: bytes}; {} when the clipboard is empty, or holds only
+    notes about a content that is not there. None when it cannot be kept: another program has the clipboard open, it
+    holds more than MAX_KEPT, or nothing it holds is of a kind that is kept."""
     if not _open(owner):
         return None
     try:
         wanted = set(_KEPT) | {user32.RegisterClipboardFormatW(name) for name in _KEPT_NAMES}
+        notes = set(_NOTES) | {user32.RegisterClipboardFormatW(name) for name in _NOTE_NAMES}
         saved, total, fmt, kinds = {}, 0, 0, 0
         while True:
             fmt = user32.EnumClipboardFormats(fmt)
             if not fmt:
                 return saved if saved or not kinds else None
+            if fmt in notes:
+                continue
             kinds += 1
             if fmt not in wanted:
                 continue
@@ -543,6 +616,37 @@ def snapshot(owner):
                 saved[fmt] = ctypes.string_at(pointer, size)
             finally:
                 kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
+
+
+user32.GetClipboardFormatNameW.argtypes = [wintypes.UINT, wintypes.LPWSTR, ctypes.c_int]
+_KIND_NAMES = {1: "CF_TEXT", 2: "CF_BITMAP", 3: "CF_METAFILEPICT", 7: "CF_OEMTEXT", 8: "CF_DIB", 13: "CF_UNICODETEXT", 14: "CF_ENHMETAFILE",
+               15: "CF_HDROP", 16: "CF_LOCALE", 17: "CF_DIBV5"}
+
+
+def clipboard_kinds(owner):
+    """The kinds of content the clipboard holds, for the log: their names as the programs registered them, and for
+    the kinds that are kept the size that could be read (0: the program that put it there did not hand it over).
+    Never the content. "in use by another program" when the clipboard cannot be opened."""
+    if not _open(owner):
+        return "in use by another program"
+    try:
+        wanted = set(_KEPT) | {user32.RegisterClipboardFormatW(name) for name in _KEPT_NAMES}
+        kinds, fmt = [], 0
+        while len(kinds) < 24:
+            fmt = user32.EnumClipboardFormats(fmt)
+            if not fmt:
+                break
+            name = _KIND_NAMES.get(fmt)
+            if name is None:
+                buffer = ctypes.create_unicode_buffer(64)
+                name = buffer.value if user32.GetClipboardFormatNameW(fmt, buffer, 64) else str(fmt)
+            if fmt in wanted:
+                handle = user32.GetClipboardData(fmt)
+                name += " (kept, %d bytes)" % (kernel32.GlobalSize(handle) if handle else 0)
+            kinds.append(name)
+        return ", ".join(kinds) or "empty"
     finally:
         user32.CloseClipboard()
 
@@ -663,6 +767,11 @@ def unselect(session, place, selected):
 _NOT_PRESSED = frozenset((0x14, 0x90, 0x91)) | frozenset(range(0xF0, 0xF6))
 
 
+def keys_down():
+    """Is any key of the keyboard held down at this moment? (The mouse buttons are not asked about.)"""
+    return any(user32.GetAsyncKeyState(k) & 0x8000 for k in range(8, 255) if k not in _NOT_PRESSED)
+
+
 def _hands_off(quiet=0.6, timeout=4.0):
     """Wait until the user's hands are off the keyboard and the mouse buttons: no key and no button down for `quiet`
     seconds on end. Keys pressed while the keyboard is briefly taken elsewhere would land in the wrong place, and the
@@ -681,11 +790,6 @@ def _hands_off(quiet=0.6, timeout=4.0):
 
 def _front():
     return user32.GetForegroundWindow()
-
-
-def _foreground(window):
-    import winapi
-    winapi.force_foreground(window)
 
 
 def _landed(session, before, same, timeout=1.0):
@@ -708,49 +812,88 @@ def _landed(session, before, same, timeout=1.0):
             return False
 
 
-def put_in_place(session, place, selection, text, owner, whole=None, everything=False, same=False, pasted=None):
-    """Replace the box's selection with text. Returns "direct", or "back" (the box had to be gone back to), when the
-    text went in; "" when nothing was typed, or the box did not take it. After "" the caller still has the text to
-    hand over some other way, and the clipboard may or may not hold it.
+def _length(text):
+    return "?" if text is None else len(text)
+
+
+def _as_it_was(now, selection, whole):
+    """Does the box say what it said when its text was taken: the same selection, or (the selection may have been
+    taken away since) the same text?"""
+    return (selection is not None and now.selection == selection) or (whole is not None and now.whole == whole)
+
+
+def put_in_place(session, place, selection, text, owner, whole=None, everything=False, same=False, pasted=None, cover=None,
+                 patient=False):
+    """Replace the box's selection with text. Returns "direct", or "back" (the box had to be given the keyboard back
+    from another field of its window), when the text went in; "elsewhere" when the user is in another program
+    (nothing was done: see below); "" when nothing was typed, or the box did not take it. After "" the caller still
+    has the text to hand over some other way, and the clipboard may or may not hold it.
 
     place / selection / whole: where the keyboard was, what the box said was selected, and all the text it held, when
     the text was taken (None: it is a box that cannot say). everything: the conversion is of all the text in the box
     (the program selected it itself). same: what goes in is letter for letter what is selected (the box will look no
-    different afterwards). pasted(): called as soon as the text is in.
+    different afterwards). pasted(): called as soon as the text is in. cover(): called before the keys go that put it
+    in, when the keyboard never left the box: the caller may lay something over the box, so that the replacing (the
+    box selecting its text once more, the old text going) is not seen.
 
-    The user may have clicked somewhere else since. That alone does not cancel the replacement: once their hands are
-    off the keyboard, the box is given the keyboard back for a moment, and if it still has the same text selected,
-    the text goes in and the keyboard returns to where the user was. With everything-in-the-box conversions an
-    unchanged box is simply selected again. Only when the box cannot be reached, or its content has changed, is
-    nothing typed.
+    The user may have clicked somewhere else since. Into another field of the same window: once their hands are off
+    the keyboard, the box is given the keyboard back for a moment, and if it still has the same text selected, the
+    text goes in and the keyboard returns to where the user was. With everything-in-the-box conversions an unchanged
+    box is simply selected again. Into another program: nothing is taken from them. No window is fetched to the
+    front (it would flash up in the middle of what they are doing, and their next click would send our keys astray):
+    "elsewhere" is returned, and the caller asks again when they are back at the box's window of their own accord
+    (patient: such a program, just come to the front, is given a moment to say what its box holds).
 
     The clipboard carries the text into the box. What it holds at that moment (the user may have copied something
     while the API worked) is taken first, and put back once the box has taken the paste, unless something else has
     been copied in the meantime."""
     away = kept = mine = landed = None
     done = False
+    why = ""  # at which step it did not go in, for the log (never any of the text)
     try:
         if focus_place() != place or not session.box_focused():
+            if _front() != place[0]:
+                return "elsewhere"
             if selection is None or not _hands_off():
+                log.info("Convert: not put in place: the keyboard is in another field of the window, and %s",
+                         "the box cannot say what is selected" if selection is None else "the user is using the keyboard or the mouse")
                 return ""
             away = _front()
             session.mark_away()
-            _foreground(place[0])
             session.focus_box()
-            end = time.monotonic() + 0.6
+            end = time.monotonic() + 1.2
             while not (_front() == place[0] and session.box_focused()) and time.monotonic() < end:
                 time.sleep(0.03)
         ok = _front() == place[0] and session.box_focused()
         before = session.look(tries=1) if ok else None
+        if not ok:
+            why = "the box could not be given the keyboard back"
+        elif away is not None or patient:
+            # a program that has just been given the keyboard back (above all one built on a browser) may at first say
+            # nothing of its box, or not all of it: it is asked again for a moment before the box is taken to have changed
+            end = time.monotonic() + 1.5
+            while not _as_it_was(before, selection, whole) and _front() == place[0] and time.monotonic() < end:
+                time.sleep(0.06)
+                before = session.look(tries=1)
+        if ok and cover and away is None:
+            cover()
         if ok and selection is not None and before.selection != selection:
             # the selection is gone (a click into the text): with everything-in-the-box conversions, an unchanged box is selected again
-            ok = everything and before.whole == whole and select_all(session) == selection
+            if not everything:
+                why = "the selection is no longer there"
+            elif before.whole != whole:
+                why = "the box no longer holds the text it held (%s -> %s characters)" % (_length(whole), _length(before.whole))
+            elif select_all(session) != selection:
+                why = "the box did not select its text again"
+            ok = not why
             before = before._replace(selection=selection)
         elif ok and selection is None and whole is not None:
             # a box that cannot say what is selected: its text at least must be what it was. With everything-in-the-box
             # conversions all of it is selected once more (a click into it would have left only a caret)
             ok = before.whole == whole
-            if ok and everything:
+            if not ok:
+                why = "the box no longer holds the text it held (%s -> %s characters)" % (_length(whole), _length(before.whole))
+            elif everything:
                 select_all(session)
         if ok:
             kept = snapshot(owner)
@@ -760,17 +903,19 @@ def put_in_place(session, place, selection, text, owner, whole=None, everything=
             if wait_keys_up(timeout=1.0) and _front() == place[0] and session.box_focused():
                 _chord(0x56)  # V
                 # (waited for less long when the keyboard was taken from somewhere else: it is due back there)
-                landed = _landed(session, before, same, timeout=2.0 if away is None else 1.0)
+                landed = _landed(session, before, same, timeout=2.0 if away is None else 1.5)
                 done = landed is not False
+                why = "" if done else "the box did not take the paste"
+            else:
+                why = "a key was held down, or the keyboard left the box, just before the paste"
     except OSError:
+        why = "the clipboard was in use"
         log.warning("The clipboard was in use by another program; the text could not be put on it")
     finally:
-        if away is not None:  # back to where the user was
-            if away != place[0]:
-                _foreground(away)
-            else:
-                session.focus_away()
+        if away is not None:  # back to the field the user was in
+            session.focus_away()
     if not done:
+        log.info("Convert: not put in place%s: %s", " (from another field of the window)" if away is not None else "", why or "no reason noted")
         return ""
     if pasted:
         pasted()

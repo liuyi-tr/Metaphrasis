@@ -10,7 +10,7 @@
 import os, sys
 from types import SimpleNamespace as NS
 from _app import APP
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 import gdi_text, ocr_win, render
 from ocr_win import OcrLine
 
@@ -137,4 +137,257 @@ for lang, text in (("zh", "股票自选清单"), ("zh-tw", "股票自選清單")
     out = render.render_translation(img, lines, [NS(line_ids=[title.id], translation=text)], {}, lang=lang)
     assert ink_rows_of(out, box, (255, 255, 255)), lang
 print("7 OK languages")
+
+# 8 ---- list marks. A bullet stands apart from its line, and the OCR takes it for the line's first character in some
+#        lines of a list and leaves it out in others (whenever the picture is not shown at its natural size). Wherever
+#        the line's text begins, the translation begins; the picture's own mark is left as it is and none is written.
+def unchanged(a, b, box):
+    return ImageChops.difference(a.crop(box), b.crop(box)).getbbox() is None
+
+
+def drawn(img, lines, blocks):
+    parts = []
+    out = render.render_translation(img, lines, blocks, {}, lang="zh", parts=parts)
+    return out, [x for p in parts for x, _, _, _ in p["lines"]], [text for p in parts for _, _, text, _ in p["lines"]]
+
+
+# 8a: the sample at two thirds of its size, as the OCR read it there: the second of three bullets taken into its line
+src = Image.open(os.path.join(HERE, "data", "en_sample.png")).convert("RGB")
+img = src.resize((round(src.width * 0.655), round(src.height * 0.655)), Image.LANCZOS)
+lines = [OcrLine(5, "Offline mode: open and edit recent projects without a connection.", (35, 136, 331, 148)),
+         OcrLine(6, "• Export: pick a page range and paper size before saving as PDF.", (21, 153, 317, 165)),
+         OcrLine(7, "Fixed a crash when pasting images larger than 50 MB.", (35, 170, 280, 182))]
+blocks = [NS(line_ids=[5], translation="离线模式：无需联网即可打开和编辑最近的项目。"),
+          NS(line_ids=[6], translation="• 导出：保存为 PDF 前可选择页面范围和纸张大小。"),
+          NS(line_ids=[7], translation="修复了粘贴超过 50 MB 的图片时崩溃的问题。")]
+marks = (17, 132, 30, 186)  # the column the picture's three bullets stand in
+assert not unchanged(img, Image.new("RGB", img.size, (255, 255, 255)), marks)
+out, starts, texts = drawn(img, lines, blocks)
+assert len(starts) == 3 and max(starts) - min(starts) <= 1.5, starts   # the three lines begin at the same place
+assert not any(t.startswith("•") for t in texts), texts               # no bullet of our own
+assert unchanged(img, out, marks), "a bullet of the picture was painted over"
+
+f14 = gdi_text.font(14, False, "latin")
+
+
+def listing(rows):
+    """A white picture with rows of text, each (where its bullet stands or None, where its text begins, the text)."""
+    items = []
+    for i, (mark, at, text) in enumerate(rows):
+        items += ([(mark, 34 + 26 * i, "•", f14, (40, 40, 40))] if mark is not None else []) + [(at, 34 + 26 * i, text, f14, (40, 40, 40))]
+    return gdi_text.draw(Image.new("RGB", (520, 30 + 26 * len(rows)), (255, 255, 255)), items)
+
+
+def box(i, left, at, text):
+    """The OCR's box of row i when it begins at `left`."""
+    return (left, 21 + 26 * i, round(at + f14.getlength(text)) + 1, 38 + 26 * i)
+
+
+# 8b: an item that runs on to a second line, indented under its text
+first, second = "First item of the list, long enough to", "run on to a second line of its own"
+img = listing([(20, 38, first), (None, 38, second)])
+lines = [OcrLine(0, "• " + first, box(0, 19, 38, first)), OcrLine(1, second, box(1, 38, 38, second))]
+out, starts, texts = drawn(img, lines, [NS(line_ids=[0, 1], translation="• 列表里的第一项，内容比较长，一行写不完，所以要换到第二行接着往下写才能写完整")])
+assert len(starts) >= 2 and max(starts) - min(starts) <= 1.5 and 33 <= starts[0] <= 38, (starts, texts)
+assert not texts[0].startswith("•") and unchanged(img, out, (17, 18, 31, 70)), texts
+# 8c: the same item with its second line under the bullet: the bullet lies within what is covered, so it is written
+img = listing([(20, 38, first), (None, 20, second)])
+lines = [OcrLine(0, "• " + first, box(0, 19, 38, first)), OcrLine(1, second, box(1, 20, 20, second))]
+out, starts, texts = drawn(img, lines, [NS(line_ids=[0, 1], translation="• 列表里的第一项，内容比较长，一行写不完，所以要换到第二行接着往下写才能写完整")])
+assert texts[0].startswith("•") and starts[0] < 24, (starts, texts)
+# 8d: a whole list as one block, the OCR having taken the first and the third bullet into their lines
+rows = ["Alpha is the first of them", "Beta comes second in the list", "Gamma is the third and last"]
+img = listing([(20, 38, r) for r in rows])
+lines = [OcrLine(0, "• " + rows[0], box(0, 19, 38, rows[0])), OcrLine(1, rows[1], box(1, 38, 38, rows[1])), OcrLine(2, "• " + rows[2], box(2, 19, 38, rows[2]))]
+out, starts, texts = drawn(img, lines, [NS(line_ids=[0, 1, 2], translation="• 第一项是阿尔法\n• 第二项是贝塔\n• 第三项是伽马")])
+assert len(starts) == 3 and max(starts) - min(starts) <= 1.5 and 33 <= starts[0] <= 38, (starts, texts)
+assert not any(t.startswith("•") for t in texts) and unchanged(img, out, (17, 18, 31, 100)), texts
+# 8e: one line with its bullet, alone: the same
+img = listing([(20, 38, rows[0])])
+out, starts, texts = drawn(img, [OcrLine(0, "• " + rows[0], box(0, 19, 38, rows[0]))], [NS(line_ids=[0], translation="• 第一项是阿尔法")])
+assert texts == ["第一项是阿尔法"] and 33 <= starts[0] <= 38 and unchanged(img, out, (17, 18, 31, 44)), (starts, texts)
+print("8 OK list marks: the picture's bullets stay, no second one is written, and the lines of a list begin together", [round(s, 1) for s in starts])
+
+
+# 9 ---- what stands apart on one row is not one line of text. The OCR engine puts a row of icons (which it reads as
+#        stray characters) and the text beside them into one line; covered as one line, the icons would go with it
+def word(text, x0, x1, y0=207.0, y1=219.5):
+    return NS(text=text, bounding_rect=NS(x=x0, y=y0, width=x1 - x0, height=y1 - y0))
+
+
+def read(*rows):
+    """The lines the program makes of what the OCR engine reports; rows: (the line's text, its words)."""
+    result = NS(text_angle=0, lines=[NS(text=text, words=list(words)) for text, words in rows])
+    return [(l.id, l.text, l.box) for l in ocr_win._lines_from(result, 1, Image.new("RGB", (700, 300)))]
+
+
+prose = [word("You", 380, 407, 176.5, 188.5), word("can", 410.5, 435.5, 179.5, 188.5), word("check", 438.5, 480, 176.5, 188.5), word("back", 483, 517, 176.5, 188.5)]
+icons = [word("Q)", 24, 36), word("Q)", 44, 58), word("O", 66, 80)]
+ago = [word("15", 145, 156.5, 208.5, 217), word("minutes", 161, 202, 208, 217), word("ago", 206, 224, 211, 220)]
+got = read(("You can check back", prose), ("Q) Q) O 15 minutes ago", icons + ago))
+assert got == [(0, "You can check back", (380, 176, 517, 189)), (1, "Q)", (24, 207, 36, 220)), (2, "Q)", (44, 207, 58, 220)),
+               (3, "O", (66, 207, 80, 220)), (4, "15 minutes ago", (145, 208, 224, 220))], got
+# ... a line of Chinese or Japanese is a word to every character with nothing between: its gaps divide nothing
+kanji = [word("你", 10, 24), word("好", 25, 39), word("世", 80, 94), word("界", 95, 109)]
+assert read(("你好世界", kanji)) == [(0, "你好世界", (10, 207, 109, 220))]
+# ... nor is a line divided that is not simply its words with a space between
+assert read(("Q)  O 15", [word("Q)", 24, 36), word("O", 66, 80), word("15", 145, 156.5)])) == [(0, "Q)  O 15", (24, 207, 157, 220))]
+print("9 OK what stands apart on a row (icons, and the text beside them) is a line each; prose and Chinese stay whole")
+
+# 10 ---- stretches of one row that the translation takes together are laid out as the one line they are: the
+#         translation may run on into the empty space to the right, as that of any single line may
+img = gdi_text.draw(Image.new("RGB", (420, 60), (255, 255, 255)), [(30, 36, "Next", f14, (40, 40, 40)), (110, 36, "2", f14, (40, 40, 40))])
+end = lambda at, text: round(at + f14.getlength(text)) + 1
+whole = [OcrLine(0, "Next 2", (30, 23, end(110, "2"), 40))]
+apart = [OcrLine(0, "Next", (30, 23, end(30, "Next"), 40)), OcrLine(1, "2", (110, 23, end(110, "2"), 40))]
+long = "继续前往下一个步骤并保存 2"
+one, _, texts_one = drawn(img, whole, [NS(line_ids=[0], translation=long)])
+two, _, texts_two = drawn(img, apart, [NS(line_ids=[0, 1], translation=long)])
+assert texts_one == [long] and texts_two == [long], (texts_one, texts_two)
+assert ImageChops.difference(one, two).getbbox() is None, "two stretches of one row were not laid out as one line"
+print("10 OK stretches of one row taken together are laid out as one line")
+
+# 11 ---- a small frame that a cover would cut in two goes whole: the rounded border round a tag at the end of a line,
+#         of which the cover takes the left part and would leave the right end standing
+sentence = "Projects made with Claude or other AI tools are welcome."
+f11 = gdi_text.font(11, False, "latin")
+tag = round(20 + f14.getlength(sentence)) + 14      # where the tag's text begins: a space, then the frame's own margin
+tag_end = round(tag + f11.getlength("claude"))
+white = Image.new("RGB", (640, 110), (255, 255, 255))
+for top, bottom, what in ((26, 45, "as tall as the line"), (20, 51, "taller than what the line covers")):
+    img = gdi_text.draw(white, [(20, 40, sentence, f14, (40, 40, 40)), (tag, 39, "claude", f11, (90, 90, 90)),
+                                (20, 84, "Another line that is not translated", f14, (40, 40, 40))])
+    ImageDraw.Draw(img).rounded_rectangle((tag - 7, top, tag_end + 7, bottom), radius=9, outline=(214, 214, 214))
+    line = OcrLine(0, sentence + " claude", (20, 27, tag_end + 1, 44))
+    parts = []
+    out = render.render_translation(img, [line], [NS(line_ids=[0], translation="欢迎提交用 Claude 或其他 AI 工具制作的作品。 claude")], {}, lang="zh", parts=parts)
+    frame = (tag - 10, 14, tag_end + 12, 58)                                  # everything of the frame
+    beyond = (line.box[2] + 4, 14, 640, 58)                                   # to the right of what the line itself covers
+    assert not unchanged(img, white, beyond), what
+    assert unchanged(out, white, beyond), "the end of the frame was left standing (%s)" % what
+    assert unchanged(out, white, (frame[0], 14, frame[2], 23)) and unchanged(out, white, (frame[0], 49, frame[2], 58)), "a piece of the frame is left above or below (%s)" % what
+    assert unchanged(img, out, (0, 60, 640, 110)), "the line below was touched (%s)" % what
+    assert parts[0]["more"] and all(len(box) == 4 for box in parts[0]["more"]), parts[0].get("more")   # the typing is told what else goes with the block
+# a frame the cover does not cut stays: a button's border round its own label
+img = gdi_text.draw(white, [(60, 40, "Restart now", f14, (40, 40, 40))])
+ImageDraw.Draw(img).rounded_rectangle((44, 22, round(60 + f14.getlength("Restart now")) + 16, 50), radius=6, outline=(150, 150, 150))
+parts = []
+out = render.render_translation(img, [OcrLine(0, "Restart now", (60, 27, end(60, "Restart now"), 44))], [NS(line_ids=[0], translation="立即重启")], {}, lang="zh", parts=parts)
+assert unchanged(img, out, (40, 18, 60, 54)) and unchanged(img, out, (40, 18, 200, 24)) and not parts[0]["more"], parts[0].get("more")
+# ... and so does a long line the cover lies on (the rule under a heading): it is nothing small
+img = gdi_text.draw(white, [(20, 40, "Heading", f14, (40, 40, 40))])
+ImageDraw.Draw(img).line((0, 46, 640, 46), fill=(200, 200, 200))
+parts = []
+out = render.render_translation(img, [OcrLine(0, "Heading", (20, 27, end(20, "Heading"), 44))], [NS(line_ids=[0], translation="标题")], {}, lang="zh", parts=parts)
+assert unchanged(img, out, (end(20, "Heading") + 6, 44, 640, 49)) and not parts[0]["more"], parts[0].get("more")
+print("11 OK a small frame that a cover would cut in two goes whole; a frame round the text, and a long rule, stay")
+
+
+# 12 ---- a tag in a small frame of its own beside the text is seen as that: a stretch of its own, with its frame
+def spaced(text, x, font, y0, y1):
+    """The words of a text drawn at x, as the OCR engine reports them."""
+    found = []
+    for w in text.split(" "):
+        found.append(NS(text=w, bounding_rect=NS(x=x, y=y0, width=font.getlength(w), height=y1 - y0)))
+        x += font.getlength(w + " ")
+    return found
+
+
+def lines_of(img, *rows):
+    return ocr_win._lines_from(NS(text_angle=0, lines=[NS(text=" ".join(w.text for w in words), words=words) for words in rows]), 1, img)
+
+
+img = gdi_text.draw(white, [(20, 40, sentence, f14, (40, 40, 40)), (tag, 39, "claude", f11, (90, 90, 90)), (20, 66, "Thanks.", f14, (40, 40, 40))])
+ImageDraw.Draw(img).rounded_rectangle((tag - 7, 26, tag_end + 7, 45), radius=9, outline=(214, 214, 214))
+the_tag = [NS(text="claude", bounding_rect=NS(x=tag, y=31, width=tag_end - tag, height=9))]
+got = lines_of(img, spaced(sentence, 20, f14, 28, 44) + the_tag, spaced("Thanks.", 20, f14, 54, 70))
+assert [(l.id, l.text, l.frame, l.after, l.before) for l in got] == [(0, sentence, None, None, 1), (1, "claude", (tag - 7, 26, tag_end + 8, 46), 0, None),
+                                                                    (2, "Thanks.", None, None, None)], got
+# ... a frame round all the words of a line (a button) makes it no tag, and neither does a line under a word
+button = gdi_text.draw(white, [(60, 40, "Restart now", f14, (40, 40, 40))])
+ImageDraw.Draw(button).rounded_rectangle((44, 22, round(60 + f14.getlength("Restart now")) + 16, 50), radius=6, outline=(150, 150, 150))
+assert [(l.text, l.frame) for l in lines_of(button, spaced("Restart now", 60, f14, 28, 44))] == [("Restart now", None)]
+under = gdi_text.draw(white, [(20, 40, sentence, f14, (40, 40, 40)), (tag, 39, "claude", f11, (90, 90, 90))])
+ImageDraw.Draw(under).line((tag, 43, tag_end, 43), fill=(90, 90, 90))
+assert all(l.frame is None for l in lines_of(under, spaced(sentence, 20, f14, 28, 44) + the_tag))
+# ... nor does the border of something bigger that the word stands in with other things (a note with a sign at its
+# beginning and its text after that: the sign is taller than the letters, so the border is found for it alone). That
+# border ends nowhere near the word: the word is no tag, and nothing of the note is carried anywhere
+note = gdi_text.draw(white, [(24, 48, "(i)", f14, (40, 40, 40)), (56, 48, sentence, f14, (40, 40, 40))])
+ImageDraw.Draw(note).rounded_rectangle((10, 18, 600, 66), radius=12, outline=(214, 214, 214))
+sign = [NS(text="(i)", bounding_rect=NS(x=24, y=33, width=18, height=19))]
+in_note = lines_of(note, sign + spaced(sentence, 56, f14, 40, 52))   # (the words' own boxes are lower than the sign's: the border is out of their reach)
+assert all(l.frame is None for l in in_note), [(l.text, l.frame) for l in in_note]
+parts = []
+drawn_note = render.render_translation(note, in_note, [NS(line_ids=[l.id], translation="欢迎提交用 Claude 或其他 AI 工具制作的作品。") for l in in_note if l.text != "(i)"], {}, lang="zh", parts=parts)
+assert unchanged(note, drawn_note, (10, 18, 50, 66)) and not parts[0]["more"] and not parts[0]["stamps"], (parts[0]["more"], parts[0]["stamps"])
+assert len(parts[0]["lines"]) == 1 and abs(parts[0]["lines"][0][0] - 56) <= 4, parts[0]["lines"]   # the translation, in one line, where the text began
+print("12 OK a tag in a frame of its own beside the text is a stretch of its own, and says where its frame is")
+
+# 13 ---- such a tag is carried along with the text beside it, as a picture: frame, small letters and all
+lines, picture = got, img.crop(got[1].frame)
+chinese = "欢迎提交用 Claude 或其他 AI 工具制作的作品。"
+
+
+def carried(blocks):
+    parts = []
+    return render.render_translation(img, lines, blocks, {}, lang="zh", parts=parts), parts
+
+
+out, parts = carried([NS(line_ids=[0], translation=chinese), NS(line_ids=[1], translation="claude")])
+assert len(parts) == 1 and [text for _, _, text, _ in parts[0]["lines"]] == [chinese] and len(parts[0]["stamps"]) == 1, parts
+after, place = parts[0]["stamps"][0]
+text_end = parts[0]["lines"][0][0] + parts[0]["lines"][0][3].getlength(chinese)
+assert after == 0 and 0 < place[0] - text_end <= 8 and place[1] == 26, (place, text_end)   # right after the text, as high as it stood
+assert ImageChops.difference(out.crop(place), picture).getbbox() is None, "the tag is not there as it was"
+assert unchanged(out, white, (place[2] + 1, 14, 640, 50)), "something of the tag is left where it stood"
+# the same when the model took the tag into the sentence's block and kept its word
+merged, parts2 = carried([NS(line_ids=[0, 1], translation=chinese + " claude")])
+assert ImageChops.difference(out, merged).getbbox() is None and parts2[0]["stamps"] == parts[0]["stamps"], parts2
+# a tag whose word was translated: the translation goes into the frame, where that now stands
+out3, parts3 = carried([NS(line_ids=[0], translation=chinese), NS(line_ids=[1], translation="来源")])
+assert [p["key"] for p in parts3] == [(0,), (1,)] and parts3[1]["lines"][0][2] == "来源", parts3
+cx0, cy0, cx1, cy1 = parts3[1]["cover"]
+assert place[0] < cx0 and cx1 < place[2] and place[1] < cy0 and cy1 < place[3], (parts3[1]["cover"], place)
+assert ImageChops.difference(out3.crop((place[0], place[1], place[2], place[1] + 2)), picture.crop((0, 0, picture.width, 2))).getbbox() is None
+# a tag in the middle of a paragraph the model gave a block of its own: it goes after the sentence it followed
+out4, parts4 = carried([NS(line_ids=[0, 2], translation="欢迎提交作品。谢谢。"), NS(line_ids=[1], translation="claude")])
+assert [text for _, _, text, _ in parts4[0]["lines"]] == ["欢迎提交作品。", "谢谢。"] and parts4[0]["stamps"][0][0] == 0, parts4
+# the picture built up block by block, and the complete one drawn afresh at the end with the same notes, are the same
+blocks = [NS(line_ids=[0], translation=chinese), NS(line_ids=[1], translation="claude"), NS(line_ids=[2], translation="谢谢。")]
+notes = {}
+step = render.render_translation(img, lines, blocks[:1], notes, lang="zh")
+step = render.render_translation(img, lines, blocks[1:], notes, lang="zh", onto=step)
+again = render.render_translation(img, lines, blocks, notes, lang="zh")
+fresh = render.render_translation(img, lines, blocks, {}, lang="zh")
+assert ImageChops.difference(step, fresh).getbbox() is None and ImageChops.difference(again, fresh).getbbox() is None, "drawn again, the tag is somewhere else"
+print("13 OK a framed tag is carried along as a picture to its place in the translation; one that was translated is written into its frame")
+
+# 14 ---- an icon the OCR took for a letter or two says nothing of the size of the text beside it
+row = [OcrLine(0, "Q)", (24, 204, 40, 222)), OcrLine(1, "O", (48, 204, 64, 222)), OcrLine(2, "15 minutes ago", (145, 208, 224, 220)),
+       OcrLine(3, "OK", (300, 248, 318, 258)), OcrLine(4, "Cancel", (340, 248, 380, 258))]
+ink = {0: (204, 222), 1: (204, 222), 2: (208, 220), 3: (248, 258), 4: (248, 258)}
+sizes = render._row_sizes(row, ink)
+assert sizes[2] == render._size(row[2], ink[2]), sizes                     # the text keeps the size its own letters say
+assert sizes[3] == sizes[4] == render._size(row[4], ink[4]), sizes         # two letters take the size of the label beside them
+print("14 OK a character or two beside a text does not set its size")
+
+# 15 ---- a small sign before a count (a heart, a speech bubble, little bars), read by the OCR as a character or two of
+# the line: the model, which sees the picture, gives the count alone. Nothing in it was translated, and what the model
+# left out is no text. The block stays as the picture has it: drawn anew, its cover would take the sign away
+counts = gdi_text.draw(white, [(52, 40, "77", f14, (90, 90, 90)), (152, 40, "12", f14, (90, 90, 90)), (262, 40, "9,803", f14, (90, 90, 90))])
+d = ImageDraw.Draw(counts)
+d.ellipse((30, 28, 44, 42), outline=(90, 90, 90))            # the sign before the first count,
+d.ellipse((136, 28, 150, 42), outline=(90, 90, 90))          # ... one that stands close before the second,
+for x in (236, 241, 246):
+    d.line((x, 30, x, 42), fill=(90, 90, 90))                # ... and little bars before the third
+signs = [OcrLine(0, "0 77", (29, 27, end(52, "77"), 44)), OcrLine(1, "012", (135, 27, end(152, "12"), 44)), OcrLine(2, "11,1 9,803", (235, 27, end(262, "9,803"), 44))]
+parts = []
+kept = render.render_translation(counts, signs, [NS(line_ids=[0], translation="77"), NS(line_ids=[1], translation="12"), NS(line_ids=[2], translation="9,803")], {}, lang="zh", parts=parts)
+assert ImageChops.difference(kept, counts).getbbox() is None and parts == [], ("a sign beside a count was painted over", ImageChops.difference(kept, counts).getbbox(), [p["key"] for p in parts])
+# ... a text that was translated is drawn as ever, whatever it begins with; and so is one of which more than a sign is gone
+parts = []
+render.render_translation(counts, signs, [NS(line_ids=[0], translation="77 个赞"), NS(line_ids=[2], translation="803")], {}, lang="zh", parts=parts)
+assert [p["key"] for p in parts] == [(0,), (2,)], [p["key"] for p in parts]
+print("15 OK a count with a small sign before it, which the OCR read as a character or two, is left as the picture has it")
 print("ALL OK")

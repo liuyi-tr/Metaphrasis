@@ -27,11 +27,17 @@ def _nonempty(box):
     return box[2] > box[0] and box[3] > box[1]
 
 
+def gentle(p):
+    """0..1 -> 0..1, slow at both ends: for a fade that neither jumps away at the start nor stops short at the end."""
+    p = min(1.0, max(0.0, p))
+    return p * p * (3 - 2 * p)
+
+
 class SelectionFx(layered.LayeredAnimation):
     """After the mouse is released this layer stays on as the dimming for the waiting phase (border, glow, capsule and hint removed; the waiting effects take over). It is the same window throughout, so switching from selection to waiting doesn't flicker. finish() fades out on completion, close() fades out quickly on cancel."""
 
     HINT = "拖动鼠标框选要翻译的区域　　Esc / 右键 取消"
-    FADE_OUT = 0.30
+    FADE_OUT = 0.50  # the selection is made: its grey and its frame fade away
     CANCEL_FADE = 0.15
 
     def __init__(self, origin, size, scale):
@@ -159,7 +165,7 @@ class SelectionFx(layered.LayeredAnimation):
                 p = (now - at) / length
                 if p >= 1:
                     return None
-                return 1 - (1 - (1 - p) ** 3 if eased else p)
+                return 1 - (gentle(p) if eased else p)
         return 1.0
 
     def draw(self, now):
@@ -192,7 +198,7 @@ class SelectionFx(layered.LayeredAnimation):
                 updates.append((*box, self._compose(box, None, [], [], None)))
             return 1.0, updates
         if rect == self.rect:
-            return 1.0, []
+            return alpha, []
         w, h = (rect[2] - rect[0], rect[3] - rect[1]) if rect else (0, 0)
         frame = frame_style.frame_alpha_pieces(w, h, self.scale) if rect else []
         corners = frame_style.corner_masks(w, h, self.scale) if rect else []
@@ -207,4 +213,4 @@ class SelectionFx(layered.LayeredAnimation):
             if _nonempty(region):
                 updates.append((*region, self._compose(region, rect, frame, corners, cap)))
         self.rect, self._cap = rect, cap
-        return 1.0, updates
+        return alpha, updates

@@ -83,8 +83,9 @@ def _bowed(a, b, bow, n=140):
 def _draw():
     s = _S
     icon = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(icon)
-    d.rounded_rectangle((0, 0, s - 1, s - 1), radius=s // 5, fill=PAPER, outline=EDGE, width=int(s * 0.016))
+    ImageDraw.Draw(icon).rounded_rectangle((0, 0, s - 1, s - 1), radius=s // 5, fill=PAPER, outline=EDGE, width=int(s * 0.016))
+    ink = Image.new("RGBA", (s, s), (0, 0, 0, 0))  # what is drawn on the square; put in its middle at the end
+    d = ImageDraw.Draw(ink)
     width = s * 0.062
     _stroke(d, _turn((s * 0.170, s * 0.572), (s * 0.330, s * 0.700), (s * 0.176, s * 0.840)), width)   # >
     end = (s * 0.560, s * 0.842)
@@ -95,7 +96,10 @@ def _draw():
     a = math.radians(lean)
     cx, cy = tip[0] + height / 2 * math.sin(a), tip[1] - height / 2 * math.cos(a)
     mask = _nib(height).rotate(-lean, resample=Image.BICUBIC)
-    icon.paste(Image.new("RGBA", mask.size, INK), (round(cx - mask.width / 2), round(cy - mask.height / 2)), mask)
+    ink.paste(Image.new("RGBA", mask.size, INK), (round(cx - mask.width / 2), round(cy - mask.height / 2)), mask)
+    # the drawing sits in the middle of the square: as much room above it as below, left as right
+    x0, y0, x1, y1 = ink.getbbox()
+    icon.alpha_composite(ink.crop((x0, y0, x1, y1)), ((s - (x1 - x0)) // 2, (s - (y1 - y0)) // 2))
     return icon
 
 

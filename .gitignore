@@ -1,5 +1,6 @@
 # 运行环境
 .venv/
+python/
 __pycache__/
 *.pyc
 

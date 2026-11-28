@@ -1,4 +1,4 @@
-"""Per-pixel transparent topmost window plus an animation thread synced to the screen refresh (shared by the spinner and the border highlight).
+"""Per-pixel transparent topmost window plus an animation thread synced to the screen refresh (shared by the program's effects).
 
 - Fully transparent background (Windows layered window); clicks pass through, never takes focus.
 - The animation runs on its own thread, one frame per screen refresh (60 on a 60 Hz screen, 75 on 75 Hz); no dropped frames while the main thread is busy.

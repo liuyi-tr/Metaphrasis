@@ -28,6 +28,10 @@ assert all(abs(p[0] - p[2]) < 30 for p in dark[::50])                           
 left = sum(1 for x in range(30, 100) for y in range(130, 230) if sum(px[x, y][:3]) < 150)       # the > it has written, bottom left
 top_right = sum(1 for x in range(150, 240) for y in range(60, 150) if sum(px[x, y][:3]) < 150)  # the pen, top right
 assert left > 300 and top_right > 1500, (left, top_right)
+inked = [(x, y) for x in range(256) for y in range(256) if px[x, y][3] == 255 and sum(px[x, y][:3]) < 150]
+across = (min(x for x, _ in inked) + max(x for x, _ in inked) + 1) / 2
+down = (min(y for _, y in inked) + max(y for _, y in inked) + 1) / 2
+assert abs(across - 128) <= 2 and abs(down - 128) <= 2, (across, down)                          # the drawing sits in the middle of the square: as much room above it as below, left as right
 for size in (16, 24, 32, 48, 64):
     small = appicon.draw(size)
     assert small.size == (size, size) and small.mode == "RGBA"
