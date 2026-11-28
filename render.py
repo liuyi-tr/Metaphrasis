@@ -806,6 +806,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         inner_w = max(8, area[1] - area[0])
         font = _font(max_size, bold)
         text_lines = wrap(translation, font, inner_w, extra)
+        fits = True
         if len(text_lines) <= len(rows):
             # the usual case: same size as the source, one translated line on each source baseline
             size, bases = max_size, rows[:len(text_lines)]
@@ -816,6 +817,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             fitted = _fit(translation, inner_w, inner_h, max_size, min_size, bold, extra)
             if fitted is None:
                 # doesn't fit at all: minimum size, extend the background downwards, but never over another text block below
+                fits = False
                 limit = height
                 for l in lines:
                     if l.id not in block.line_ids and l.box[1] >= cover[3] - 1 and l.box[2] > cover[0] and l.box[0] < cover[2]:
@@ -854,8 +856,11 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             bases, left, middle_x, more = [b + dy for b in bases], left + dx, None if middle_x is None else middle_x + dx, []
         elif alone:
             memo["drawn"].add(alone.id)
-        if not label and 0.75 * full <= size < memo["caps"].get((full, bold), full):
-            memo["caps"][full, bold] = size  # (one that has to be much smaller than the rest is smaller by itself)
+        # (A translation into French or German is easily half as long again: three lines where there were two, 12 for
+        # 17. That is the size of the text after it, then. Only one that cannot be made to fit its place at all, or
+        # comes out under two thirds, is smaller by itself: the others are not made tiny for its sake)
+        if not label and fits and 2 * full <= 3 * size and size < memo["caps"].get((full, bold), full):
+            memo["caps"][full, bold] = size
         font = _font(size, bold)
         drawn, stamps, pictures = [], [], []
         gap = max(2, round(size * 0.25)) if tags else 0

@@ -629,4 +629,21 @@ render.render_translation(page23b, lines23b, [NS(line_ids=i, translation=t) for 
 sizes23b = [part["lines"][0][3].size for part in parts]
 assert len(sizes23b) == 6 and len(set(sizes23b[:5])) == 1 and sizes23b[5] >= 15 > sizes23b[0], sizes23b
 print("23 OK text of one size in the picture is of one size in the translation, also where some of it had to be made smaller to fit")
+# 24 ---- a real answer (French, for the sample page). The first paragraph needs three lines where the page has two, and
+# comes out a good deal smaller than it was (12 for 17). The second paragraph and the items of the list are of that
+# size too: they are not left at 15 beside it, with one item of the three at 12 again
+sample24 = Image.open(os.path.join(HERE, "data", "en_sample.png")).convert("RGB")
+lines24 = ocr_win.recognize(sample24)
+at24 = lambda *begin: [l.id for l in lines24 if l.text.startswith(begin)]
+french = [(at24("Version 2.4", "dialog, and"), "La version 2.4 est prête à être installée. Elle ajoute un mode hors ligne, une boîte de dialogue d'exportation repensée et un démarrage plus rapide sur les ordinateurs portables à graphiques hybrides."),
+          (at24("Your projects", "background and"), "Vos projets et paramètres seront conservés. La mise à jour se télécharge en arrière-plan et s'installera au prochain redémarrage de l'application."),
+          (at24("Offline mode"), "Mode hors ligne : ouvrez et modifiez des projets récents sans connexion."),
+          (at24("Export:"), "Exportation : choisissez une plage de pages et un format de papier avant d'enregistrer au format PDF."),
+          (at24("Fixed a crash"), "Correction d'un plantage lors du collage d'images de plus de 50 Mo.")]
+assert [len(i) for i, _ in french] == [2, 2, 1, 1, 1], [l.text for l in lines24]
+parts = []
+render.render_translation(sample24, lines24, [NS(line_ids=i, translation=t) for i, t in french], {}, lang="fr", parts=parts)
+sizes24 = [part["lines"][0][3].size for part in parts]
+assert len(sizes24) == 5 and len(set(sizes24)) == 1 and sizes24[0] >= 11, sizes24
+print("24 OK a real answer in French: the paragraphs and the items of the list are of one size")
 print("ALL OK")
