@@ -4,18 +4,90 @@
 
 [中文说明](README.zh-CN.md)
 
-A small translation tool for Windows that runs on your own AI API key. It does two things:
+**Text on your screen that you cannot read: drag a box round it, and it turns into your language where it stands. Something you typed: press a key, and it turns into the other person's language where it stands.**
 
-- **Screen translation.** Press Alt + ~, drag a box around any text on the screen, and a few seconds later the translation is drawn over the original, in the same size, weight and alignment.
-- **Convert what you typed.** Anywhere you can type, write in your own language, press Alt + 1, and what is in the input box is replaced in place by natural English (or another language you pick). English you typed yourself gets tidied up too.
+A small tool for Windows. From any language into any language, on your own AI API key.
 
-<p align="center"><img src="docs/demo.gif" width="672"></p>
+<p align="center"><img src="docs/translate.webp" width="838"></p>
+
+<p align="center"><img src="docs/languages.webp" width="902"></p>
+
+<p align="center"><sub>Above: Alt + ~, a box round a part of the screen, and the translation is written where the original was. Below: one sentence turned into eight languages with Alt + 1. Each row is one real conversion, eight of them put together in one picture; one press of the key gives one language.</sub></p>
+
+**Languages.** The source can be any language, and so can the target. Nine can be picked from the menu with a click: 简体中文, 繁體中文, English, 日本語, 한국어, Français, Español, Deutsch, Português; any other is written by name in the config file. The interface comes in English, Simplified Chinese, Traditional Chinese, Japanese and Korean. Windows 10 / 11 only.
+
+> This page describes the **1.2.0 beta**. Compared with the last stable release, 1.1.2, it types a conversion in line by line, and much has changed in how a translation is laid back over the original; few people have used it so far. If something goes wrong, please open an issue. If you would rather be safe, use 1.1.2.
+
+There are plenty of translation extensions for browsers. Outside the browser, in desktop apps, chat windows, PDF readers, a paused video, I never found one I liked, and machine translation is hard to read. This fills that gap.
+
+## Start in three steps
+
+1. **Download.** Get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases) (the beta is the one marked Pre-release), unzip it anywhere, and double-click `start.bat`. No Python to install, nothing on the system is touched, and deleting the folder uninstalls it. A small icon appears at the bottom right of the screen.
+2. **Enter your key.** Right-click that icon, open **API provider**, click the AI company you use, and paste its key. If you have no key, or do not know what one is, read the next section.
+3. **Use it.** Text you cannot read: press Alt + ~ (~ is the key below Esc) and drag a box round it. Something to send to somebody: type it in your own language in the input box, then press Alt + 1.
+
+## What a key is, and where to get one
+
+This program cannot translate by itself. The translating is done by an AI company's model; the program takes the screenshot, sends the text over, and lays the translation back where the original was. So it needs an **API key**: a string of letters and digits that is your pass with that company. The program shows it when it asks the AI on your behalf, and the company takes what each request costs from your account.
+
+- **It is not a chat subscription.** A monthly plan for chatting on the web or in an app cannot be used by other programs. A key is opened separately, on the company's developer platform (also called the console or the API platform), and is paid for by use, usually from a balance you top up first.
+- **Getting one is much the same everywhere.** Sign up on the developer platform of the company you chose, add some credit, find the page called "API Keys", create a key, copy the string, and paste it here.
+- **Which company.** The one you already use; if none, one that is easy for you to sign up with and pay. All of those under [Supported providers and models](#supported-providers-and-models) work, and both features work with every one of them. With a good enough computer you can also run a model on your own machine with Ollama: no key, no cost, and the text never leaves your computer.
+- **What it costs.** One screen translation costs from a fraction of a cent to a few cents, depending on the model; converting what you typed costs less. See [What it costs](#what-it-costs).
+- **A key is money.** Do not give it to anyone or post it anywhere. It is kept only in `config.ini` in this program's folder, and is sent nowhere but to the AI company you chose.
+
+## Use
+
+| Key | What it does |
+|---|---|
+| Alt + ~ | Select a region and translate (~ is the key below Esc) |
+| Ctrl + Alt + Y | Switch between overlay and popup mode |
+| Alt + 1 | Convert what you typed: the text in the input box is replaced in place by another language |
+| Esc | Cancel the selection, close the result, or cancel a conversion that is under way |
+
+Drag the box, wait for the green spinner, the translation appears in place. It stays until you press Esc or close it from the right-click menu; you can drag it around and hold Space to peek at the original. Right-click on it to copy the image, copy the text, save the image, or translate again.
 
 <p align="center"><img src="docs/english.png" width="780"></p>
 
-There are plenty of translation extensions for browsers. Outside the browser, in desktop apps, chat windows, PDF readers, a paused video, I never found one I liked, and machine translation is hard to read. This fills that gap. If you have an AI API key and want it to do something useful day to day, try it.
+In popup mode the translation is plain text in a window, already on the clipboard, and you can select part of it to copy.
 
-It translates from any language into any language. The interface comes in English, Simplified Chinese, Traditional Chinese, Japanese and Korean. Windows 10 / 11 only.
+<p align="center"><img src="docs/popup.png" width="480"></p>
+
+If the selection is already in the target language, no API call is made.
+
+Everything else is in the tray icon's right-click menu: display mode, target language, convert typed text to, interface language, API provider, model, thinking effort, open the config file, open the history, start with Windows, quit. The Chinese and the English interface:
+
+<p align="center"><img src="docs/tray.png" width="620"></p>
+
+## Convert what you typed
+
+It works anywhere you can type: a chat window, a search box, an input box on a web page, a document. Write in your own language, press Alt + 1, and the text in the input box is replaced in place by another language, English by default. The wording is conversational, the way a native speaker would put it in a chat, not a word-for-word translation.
+
+<p align="center"><img src="docs/convert.webp" width="882"></p>
+
+<p align="center"><sub>A message typed in French in a chat window, turned into English with Alt + 1. In the animation the typing of the message is sped up and the few seconds of waiting for the AI are cut short; the rest is at its real speed.</sub></p>
+
+| You typed | After Alt + 1 |
+|---|---|
+| 好的，我明天再回你，今天有点忙 | Okay, I'll get back to you tomorrow, I'm a bit busy today. |
+| I'll send you the file 等我回家 | I'll send you the file when I get home |
+| can you tell me where is the station | Can you tell me where the station is? |
+| pls check the readme.md on github, john said its wrong | Please check the readme.md on GitHub, John said it's wrong. |
+
+- With nothing selected the whole input box is converted; with a selection, only that part.
+- Text that is already in the target language is not handed back as typed: spelling, grammar, word order, capital letters and punctuation are put right. File names, paths, commands and code are left alone, letter for letter.
+- Pick the language under **Convert typed text to** in the tray menu, or write `convert_language` in `config.ini`; any language works. To change the hotkey, add a line `convert = <keys>` under `[hotkey]`; to do without the feature altogether, write `convert = off` there, and Alt + 1 stays with your other programs.
+- Changed your mind while it is working? Press Esc: the conversion is cancelled at once and the text in the box stays as it was. If the program had selected the text itself, the selection is taken away again, so that typing on does not wipe your message. Once the text has started going in, it is too late.
+- **Typed in line by line.** When the whole input box is converted, the result really is typed into the box, a word at a time. When the box has to grow, it grows by one line at the moment the typing reaches the end of a line, and what is above it moves up a line at a time instead of jumping all at once. When only a selection is converted, when the result is very long (well over a thousand characters), when it would have to type the beginning of a list or a block of code, or when the other program does not tell Windows where its text stands, the earlier way is used by itself: the text is replaced in one go and the typing is shown afterwards. To do without it, untick the last line under **Convert typed text to** in the tray menu, or write `convert_typing = false` in `config.ini`.
+- What goes in is real text: Ctrl + Z in that program takes it back. For text that was typed in line by line I have not yet tried, program by program, how many presses it takes to undo all of it.
+- If you click somewhere else while it is working, that is fine: once your hands have been off the keyboard for a moment, the program goes back to the input box, replaces the text, and returns you to where you were. If it cannot get back (you are busy typing somewhere else, say), or the box no longer holds what it held, it leaves the box alone, puts the result on the clipboard and tells you to paste it.
+- Up to 5,000 characters at a time.
+
+Keys are only ever sent to a place Windows confirms is a text box. The text of a web page, pictures, read-only text, checkboxes, drop-down lists and sliders are never touched, and what is in a password field is never read. Terminal windows are left alone too (the Windows console, Windows Terminal, the terminal inside VS Code): Ctrl + C and Ctrl + V mean something else there.
+
+The text travels through the clipboard (Ctrl + C / Ctrl + V), because that is the one way every program supports. Whatever was on your clipboard before (text, a picture, copied files) is put back afterwards, and something you copy yourself while a conversion is running is left as it is. If the clipboard holds something that could not be put back (something very large, or of a kind only its own program understands), nothing is converted and you are told why. One thing is outside the program's reach: with Windows clipboard history (Win + V) switched on, the text you converted shows up in that list, because it is the other program that copies it.
+
+Some programs do not tell Windows where their input boxes are. There it says "This is not a place you can type in" and does nothing. I have tested it in browsers (Edge and other Chromium-based windows) and in plain Windows text boxes; other programs may or may not work, and if one does not, please open an issue.
 
 ## Supported providers and models
 
@@ -39,7 +111,7 @@ The translating is done by a large language model. All of these providers are in
 - **Both features work with every provider.** Screen translation and converting what you typed do not depend on which one you use.
 - **Reading the screenshot.** Claude's models all read the screenshot directly. With the other providers it depends on the model: one that takes images gets the image; one that does not is noticed, and gets only the recognised text. With text only, Japanese and Korean won't translate, because that text comes from the Windows OCR engines for English and Chinese.
 - **Thinking effort can be set for every provider**, each with its own choices. Switching to another model automatically after a safety filter refuses by mistake is something only Claude has.
-- **What has been tested.** I only have a Claude key, so Claude is the only provider tested against the real service. The others follow each company's API documentation as of November 2026 and were checked against a local stand-in. If one of them misbehaves for you, please open an issue.
+- **What has been tested.** Claude and DeepSeek have been used against the real service. The others follow each company's API documentation as of November 2026 and were checked against a local stand-in. If one of them misbehaves for you, please open an issue.
 
 How to pick a provider, enter its key, choose a model and set the effort is under [Provider, model and thinking effort](#provider-model-and-thinking-effort).
 
@@ -57,54 +129,6 @@ Two ways, pick one.
 Either way, the next step is the key. Right-click the tray icon, open **API provider**, click your provider and paste the key into the box that comes up. It is written to `config.ini` in the program folder and takes effect right away, no restart. Editing `config.ini` in Notepad works too: paste the key after `api_key =`.
 
 The default provider is Claude; the others are in the same menu.
-
-## Use
-
-| Key | What it does |
-|---|---|
-| Alt + ~ | Select a region and translate (~ is the key below Esc) |
-| Ctrl + Alt + Y | Switch between overlay and popup mode |
-| Alt + 1 | Convert what you typed: the text in the input box is replaced in place by another language |
-| Esc | Cancel the selection, close the result, or cancel a conversion that is under way |
-
-Drag the box, wait for the green spinner, the translation appears in place. It stays until you press Esc or close it from the right-click menu; you can drag it around and hold Space to peek at the original. Right-click on it to copy the image, copy the text, save the image, or translate again.
-
-In popup mode the translation is plain text in a window, already on the clipboard, and you can select part of it to copy.
-
-<p align="center"><img src="docs/popup.png" width="480"></p>
-
-If the selection is already in the target language, no API call is made.
-
-Everything else is in the tray icon's right-click menu: display mode, target language, convert typed text to, interface language, API provider, model, thinking effort, open the config file, open the history, start with Windows, quit. The Chinese and the English interface:
-
-<p align="center"><img src="docs/tray.png" width="620"></p>
-
-## Convert what you typed
-
-It works anywhere you can type: a chat window, a search box, an input box on a web page, a document. Write in your own language, press Alt + 1, and the text in the input box is replaced in place by another language, English by default. The wording is conversational, the way a native speaker would put it in a chat, not a word-for-word translation.
-
-<p align="center"><img src="docs/convert.gif" width="672"></p>
-
-| You typed | After Alt + 1 |
-|---|---|
-| 好的，我明天再回你，今天有点忙 | Okay, I'll get back to you tomorrow, I'm a bit busy today. |
-| I'll send you the file 等我回家 | I'll send you the file when I get home |
-| can you tell me where is the station | Can you tell me where the station is? |
-| pls check the readme.md on github, john said its wrong | Please check the readme.md on GitHub, John said it's wrong. |
-
-- With nothing selected the whole input box is converted; with a selection, only that part.
-- Text that is already in the target language is not handed back as typed: spelling, grammar, word order, capital letters and punctuation are put right. File names, paths, commands and code are left alone, letter for letter.
-- Pick the language under **Convert typed text to** in the tray menu, or write `convert_language` in `config.ini`; any language works. To change the hotkey, add a line `convert = <keys>` under `[hotkey]`; to do without the feature altogether, write `convert = off` there, and Alt + 1 stays with your other programs.
-- Changed your mind while it is working? Press Esc: the conversion is cancelled at once and the text in the box stays as it was. If the program had selected the text itself, the selection is taken away again, so that typing on does not wipe your message. Once the text has started going in, it is too late.
-- What goes in is real text: Ctrl + Z in that program takes it back.
-- If you click somewhere else while it is working, that is fine: once your hands have been off the keyboard for a moment, the program goes back to the input box, replaces the text, and returns you to where you were. If it cannot get back (you are busy typing somewhere else, say), or the box no longer holds what it held, it leaves the box alone, puts the result on the clipboard and tells you to paste it.
-- Up to 5,000 characters at a time.
-
-Keys are only ever sent to a place Windows confirms is a text box. The text of a web page, pictures, read-only text, checkboxes, drop-down lists and sliders are never touched, and what is in a password field is never read. Terminal windows are left alone too (the Windows console, Windows Terminal, the terminal inside VS Code): Ctrl + C and Ctrl + V mean something else there.
-
-The text travels through the clipboard (Ctrl + C / Ctrl + V), because that is the one way every program supports. Whatever was on your clipboard before (text, a picture, copied files) is put back afterwards, and something you copy yourself while a conversion is running is left as it is. If the clipboard holds something that could not be put back (something very large, or of a kind only its own program understands), nothing is converted and you are told why. One thing is outside the program's reach: with Windows clipboard history (Win + V) switched on, the text you converted shows up in that list, because it is the other program that copies it.
-
-Some programs do not tell Windows where their input boxes are. There it says "This is not a place you can type in" and does nothing. I have tested it in browsers (Edge and other Chromium-based windows) and in plain Windows text boxes; other programs may or may not work, and if one does not, please open an issue.
 
 ## Provider, model and thinking effort
 
@@ -179,7 +203,7 @@ The same tokens at list prices:
 | Claude Sonnet 5.5 (default for new installs) | about $0.008 | about $3.6 |
 | Claude Haiku 5.5 | about $0.0004 | about $0.18 |
 
-Sonnet is good enough. Full-screen captures, long articles and higher effort cost noticeably more. DeepSeek-style endpoints are another order of magnitude cheaper.
+Sonnet is good enough. Full-screen captures, long articles and higher effort cost noticeably more.
 
 Converting what you typed costs less than a screen translation because no image is sent: a little over 800 tokens go out (mostly the fixed instructions) and from a few dozen to a hundred-odd come back. At list prices:
 
@@ -224,6 +248,8 @@ Key expired: keys created in the Claude Console expire after 30 days by default,
 
 Alt + 1 says "This is not a place you can type in": click inside the input box first so the caret is in it, then press the key. If it still says so, that program does not tell Windows it is an input box; see [Convert what you typed](#convert-what-you-typed).
 
+I do not want a conversion typed into the box a word at a time: right-click the tray icon and click the last line under **Convert typed text to**, so that it is no longer ticked.
+
 Which version am I running: right-click the tray icon; it is the grey line near the bottom of the menu.
 
 The program is gone: if there is no tray icon, double-click `start.bat` again. If something else killed it, `guard.pyw` brings it back within a few seconds.
@@ -244,11 +270,12 @@ render.py       lays the translation back over the original
 gdi_text.py     draws the text with Windows' own renderer, as sharp as the text around it
 ocr_win.py      Windows OCR
 inputbox.py     converting what you typed: finds the input box, takes the text, puts the result back
+rise.py         typing a conversion in line by line: the result put into the box a word at a time
 settings.py     config, history
 i18n.py         interface strings in five languages
 appicon.py      the icon, drawn in code (there is no picture file)
 tools/          script that builds the portable zip
-tests/          the checks the program was developed against: python tests\run_all.py (no key needed, nothing is sent)
+tests/          the checks the program was developed against: python tests\run_all.py (no key needed, nothing is sent); while the computer is in use, run tests\run_quiet.py, which takes the keyboard from nobody
 other .py       small helpers
 ```
 
