@@ -911,19 +911,19 @@ _KEY_UP, _KEY_EXTENDED, _KEY_CHARACTER = 0x0002, 0x0001, 0x0004
 
 def typing(eat, text):
     """The keys that, at the caret, take the next `eat` characters away and put `text` in their place:
-    [(key, character, flags)]. The characters are selected (Shift held, the Right arrow once for each) and the text
-    typed over them, each character as itself (no key of the keyboard is named: no input method takes them up).
+    [(key, character, flags)]. The characters go by the Delete key, once for each, and the text is typed where
+    they were, each character as itself (no key of the keyboard is named: no input method takes them up).
     None when the text holds anything that is no character to be typed: the end of a line (which sends the message
     in a chat program), a tab (which leaves the box), any other control character, or a character that is two to
-    the keyboard."""
+    the keyboard.
+
+    The characters are not selected and typed over. A box shows what is selected in a colour of its own, for the
+    moment it takes to get to the first letter typed, and that colour reaches a little higher than the line as the
+    box reports it: above whatever is laid over the line meanwhile it showed as a thin blue line, for a frame, at
+    every word (seen on film in a browser's box)."""
     if eat < 0 or any(ord(c) < 0x20 or ord(c) == 0x7F or ord(c) > 0xFFFF for c in text):
         return None
-    keys = []
-    if eat:
-        keys.append((0x10, 0, 0))
-        for _ in range(eat):
-            keys += [(0x27, 0, _KEY_EXTENDED), (0x27, 0, _KEY_EXTENDED | _KEY_UP)]
-        keys.append((0x10, 0, _KEY_UP))
+    keys = [key for _ in range(eat) for key in ((0x2E, 0, _KEY_EXTENDED), (0x2E, 0, _KEY_EXTENDED | _KEY_UP))]
     for c in text:
         keys += [(0, ord(c), _KEY_CHARACTER), (0, ord(c), _KEY_CHARACTER | _KEY_UP)]
     return keys
@@ -962,7 +962,7 @@ def pasting(eat):
     """The keys that, at the caret, take the next `eat` characters away and put in their place what is on the
     clipboard: the Delete key once for each character, then Ctrl+V. None for a count that is none.
 
-    The characters are not selected and pasted over, the way they are typed over (see typing). A box built on a
+    The characters are not selected and pasted over. A box built on a
     web page takes note of a selection a moment after it is made: a paste that comes in the same breath finds the
     box still thinking nothing is selected, and goes in beside the old characters instead of in their place (seen
     in the first real box this was tried in). The Delete key and a paste at the caret need no selection."""

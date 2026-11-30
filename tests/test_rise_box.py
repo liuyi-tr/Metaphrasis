@@ -29,10 +29,14 @@ ZH = "今天把这个小工具从头到尾检查了一遍，截图翻译和输�
 EN = ("Today I went through this little tool from start to finish and tried lots of cases for screenshot translation and input box "
       "conversion. Where there were problems, I wrote tests first and then fixed them. It only counts once all tests pass after the fix.")
 
-# 1 ---- the keys for one change, as a list: the old characters stepped over with Shift held, the new ones typed as
-# themselves. Nothing that is no character to be typed is ever in it: a line end would send the message in a chat program
+# 1 ---- the keys for one change, as a list: the old characters taken away with the Delete key, one press for each, the
+# new ones typed as themselves. Nothing that is no character to be typed is ever in it: a line end would send the message in a chat program
 keys = inputbox.typing(2, "ab")
-assert keys == [(0x10, 0, 0), (0x27, 0, 1), (0x27, 0, 3), (0x27, 0, 1), (0x27, 0, 3), (0x10, 0, 2), (0, 97, 4), (0, 97, 6), (0, 98, 4), (0, 98, 6)], keys
+assert keys == [(0x2E, 0, 1), (0x2E, 0, 3), (0x2E, 0, 1), (0x2E, 0, 3), (0, 97, 4), (0, 97, 6), (0, 98, 4), (0, 98, 6)], keys
+# (The old characters are not selected and typed over. A box shows what is selected in a colour of its own, and that
+# colour reaches a little higher than the line as the box reports it: seen on film, in a browser's box, as a thin blue
+# line that stood above the words being typed for a frame, again and again. With nothing selected there is nothing to show)
+assert not any(key in (0x10, 0x25, 0x27) for key, _, _ in inputbox.typing(9, "word")), "something is selected, or the caret is moved, for a piece that is typed"
 assert inputbox.typing(0, "好") == [(0, ord("好"), 4), (0, ord("好"), 6)] and inputbox.typing(0, "") == []
 for bad in ("a\nb", "a\rb", "a\tb", "\x1b", "\x7f", "\U0001F600"):
     assert inputbox.typing(0, bad) is None and inputbox.type_over(0, bad) is False, repr(bad)
