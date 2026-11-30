@@ -148,20 +148,6 @@ class Job:
 CONVERT_WAIT = 300.0  # seconds a finished conversion waits for a user who has gone to another program to come back to the box
 
 
-def rise_left_on(folder, now=None):
-    """(Only while the trial of rise.py is being worked on; to go when the trial is settled.) Whoever restarts the
-    program to bring in a change to the trial may leave a note in its folder, a file named rise.on, saying the trial
-    was switched on: it is read here at the start, and taken away. A note older than two minutes was not left for
-    this start and says nothing. With no note the trial is off at every start."""
-    note = os.path.join(str(folder), "rise.on")
-    try:
-        fresh = (time.time() if now is None else now) - os.path.getmtime(note) < 120
-        os.remove(note)
-        return fresh
-    except OSError:
-        return False
-
-
 class ConvertRun:
     """Where one input-box conversion stands. The worker thread and the Esc key both move it, and only one of them
     wins: working -> pasting (the result goes in), or working -> cancelled (Esc came first; nothing goes in)."""
@@ -1053,11 +1039,8 @@ class App:
         self.key_dialog = None
         self.model_dialog = None
         self.converting = False  # a text conversion (input box) is under way
-        # a trial (rise.py): the answer is put into the box bit by bit. Off until switched on in the tray menu, and off again at the next start
-        self.rise = rise_left_on(settings.APP_DIR)
-        if self.rise:
-            log.info("Convert (rising): the trial is on from the start (it was on when the program was restarted to bring in a change)")
-        self._rise_plain = set()  # ... the windows whose box was seen to make something else of a piece pasted into it
+        # (where the answer is put into the box line by line, rise.py:) the windows whose box was seen to make something else of a piece pasted into it
+        self._rise_plain = set()
         self._convert_run = None  # its ConvertRun: Esc cancels it
         self._convert_waiting = None  # the ConvertRun whose result waits for the user to come back to the box, if any
         self._convert_toast = None
@@ -1185,7 +1168,7 @@ class App:
                 pystray.Menu.SEPARATOR,
                 item(lambda it: t("快捷键：{hotkey}", hotkey=self.labels['convert'] or t("已关闭")), lambda icon, it: None, enabled=False),
                 pystray.Menu.SEPARATOR,
-                item(lambda it: t("试验：上面的内容跟着打字逐行上移"), act("rise"), checked=lambda it: self.rise),
+                item(lambda it: t("逐行打字：上面的内容跟着一行一行上移"), act("convert_typing"), checked=lambda it: self.cfg.convert_typing),
             )),
             item(lambda it: t("界面语言"), pystray.Menu(*lang_items("ui", lambda c: i18n.current() == c))),
             pystray.Menu.SEPARATOR,
@@ -1276,8 +1259,8 @@ class App:
             self.set_target_language(name[7:])
         elif name.startswith("convert:"):
             self.set_convert_language(name[8:])
-        elif name == "rise":
-            self.set_rise(not self.rise)
+        elif name == "convert_typing":
+            self.set_convert_typing(not self.cfg.convert_typing)
         elif name.startswith("ui:"):
             self.set_ui_language(name[3:])
         elif name.startswith("company:"):
@@ -1934,15 +1917,15 @@ class App:
                 return inputbox.put_in_place(session, place, selection, out, owner, whole=whole, everything=take_all, same=out == text,
                                              pasted=landed, cover=lambda: look.replacing(text, out, everything=all_of_it), patient=patient)
 
-            # A trial, off unless switched on in the tray menu (see rise.py): the answer is put into the box bit by
+            # Unless switched off (convert_typing in config.ini, or the tray menu; see rise.py): the answer is put into the box bit by
             # bit, a little ahead of the typing that is shown, so that what is above the box rises with the typing, a
             # line at a time, instead of all at once. Only a conversion of all the box holds, of plain running text
             # (several lines of it go in line for line, when the answer has the lines the text had); where it cannot
             # be done that way, or does not get to the end, the usual way puts the answer in
             how = None
-            if self.rise and not all_of_it:
+            if cfg.convert_typing and not all_of_it:
                 log.info("Convert (rising): not put in bit by bit: only a part of what the box holds is converted")
-            elif self.rise and at_box():
+            elif cfg.convert_typing and at_box():
                 import rise
                 job = veil = feed = None
                 why = rise.unsuited(text, out)
@@ -2075,12 +2058,15 @@ class App:
         self._convert_note(None)
 
     # ---------- UI helpers ----------
-    def set_rise(self, on):
-        """The trial of putting a conversion into the box bit by bit (rise.py), switched on or off. Kept only while
-        the program runs: it is off again at the next start."""
-        self.rise = bool(on)
-        log.info("Convert (rising): the trial was switched %s", "on" if self.rise else "off")
-        self.toast(t("试验已打开：转换时，输入框上面的内容会跟着打字一行一行上移") if self.rise else t("试验已关闭：转换效果和原来一样"))
+    def set_convert_typing(self, on):
+        """Switched in the tray: whether a conversion is put into the box line by line, with the typing (rise.py).
+        Written to config.ini; applies from the next conversion."""
+        on = bool(on)
+        settings.set_option("convert_typing", "true" if on else "false")
+        self.cfg = dataclasses.replace(self.cfg, convert_typing=on)
+        log.info("Convert (rising): switched %s in the tray menu", "on" if on else "off")
+        self.toast(t("逐行打字已打开：转换时，输入框上面的内容会跟着打字一行一行上移") if on
+                   else t("逐行打字已关闭：转换时，输入框上面的内容会先一次移到位，再显示打字"))
         if self.tray:
             self.tray.update_menu()
 

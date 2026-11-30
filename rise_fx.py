@@ -1,5 +1,5 @@
-"""What is laid over the box while an answer is put into it bit by bit (rise.py; a trial): a veil over the part of the
-box's text that the typing which is shown has not got to yet.
+"""What is laid over the box while an answer is put into it bit by bit (rise.py): a veil over the part of the box's
+text that the typing which is shown has not got to yet.
 
 The box itself is real all the time: its frame, its height, what is above it and beside it are the screen's own, and
 so is the text that is typed so far. Only where the typing has not got to yet does the veil lie over the box's text:

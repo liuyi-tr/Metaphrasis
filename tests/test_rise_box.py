@@ -1,4 +1,4 @@
-"""A conversion put into the box bit by bit (a trial): the questions asked of a real box, and the keys that change it.
+"""A conversion put into the box bit by bit: the questions asked of a real box, and the keys that change it.
 
 The box here is a real one: a rich edit control of this check's own, far off the screen, asked through Windows' own
 automation, the way any program's box is asked (all its text and its lines in one go; where its first n characters

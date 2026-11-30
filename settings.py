@@ -182,6 +182,11 @@ ui_language = auto
 ; 托盘菜单里也能选。快捷键想换一个，就在上面 [hotkey] 里写一行 convert = 组合键（不想用这个功能就写 convert = off），然后重启
 convert_language = English
 """),
+    ("convert_typing", """\
+; 输入框转换时译文怎么进输入框：true = 一行一行打进去，输入框上面的内容跟着一行一行上移（默认）
+; false = 输入框上面的内容先一次移到位，再显示打字。托盘菜单“输入框转换成”里也能切换
+convert_typing = true
+"""),
     ("skip_chinese", """\
 ; 框选的内容本来就是译文语言时（例如目标是中文，框到的也是中文），不调用 API（省钱）。如果判断错了，改成 false
 skip_chinese = true
@@ -280,6 +285,11 @@ ui_language = auto
 ; Convert in place: press the hotkey (Alt+1 by default) after typing in an input box and what you typed is replaced by this language, worded the way people talk; with a selection, only that part
 ; You can also pick it from the tray menu. To change the hotkey, add a line convert = <keys> under [hotkey] above (to do without this feature, convert = off) and restart
 convert_language = English
+"""),
+    ("convert_typing", """\
+; How a conversion goes into the input box: true = it is typed in line by line, and what is above the box rises a line at a time with the typing (the default)
+; false = what is above the box moves into place at once, then the typing is shown. You can also switch it from the tray menu, under "Convert typed text to"
+convert_typing = true
 """),
     ("skip_chinese", """\
 ; When the selection is already in the target language (e.g. target Chinese and the selection is Chinese), skip the API call (saves money). Set false if it misjudges
@@ -550,6 +560,7 @@ class Config:
     company: str = "claude"        # which entry of COMPANIES this is (worked out from provider and base_url)
     convert_hotkey: str = "Alt+1"
     convert_language: str = "English"  # what the text selected in an input box is turned into
+    convert_typing: bool = True        # ... and put into the box line by line, with the typing (rise.py); False: all of it at once
 
 
 def scrub_anthropic_env():
@@ -707,6 +718,7 @@ def load_config():
         toggle_hotkey=get("hotkey", "toggle_mode", "Ctrl+Alt+Y") or "Ctrl+Alt+Y",
         convert_hotkey="" if get("hotkey", "convert").lower() in HOTKEY_OFF else get("hotkey", "convert", "Alt+1") or "Alt+1",  # "" = switched off
         convert_language=(get("options", "convert_language", "English") or "English"),
+        convert_typing=flag("convert_typing"),
         mode=mode,
         skip_chinese=flag("skip_chinese"),
         source_language=(get("options", "source_language", "auto").lower() if get("options", "source_language", "auto").lower() in ("auto", "en", "ja") else "auto"),

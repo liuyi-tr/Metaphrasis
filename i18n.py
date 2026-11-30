@@ -69,15 +69,18 @@ STRINGS = {
     # ---------- convert the text selected in an input box ----------
     "输入框转换成": {"zh-tw": "輸入框轉換成", "en": "Convert typed text to", "ja": "入力した文章の変換先", "ko": "입력한 글 변환 언어"},
     "快捷键：{hotkey}": {"zh-tw": "快捷鍵：{hotkey}", "en": "Hotkey: {hotkey}", "ja": "ショートカット：{hotkey}", "ko": "단축키: {hotkey}"},
-    "试验：上面的内容跟着打字逐行上移": {"zh-tw": "試驗：上面的內容跟著打字逐行上移", "en": "Trial: what is above rises line by line with the typing",
-                         "ja": "試験：上の内容が入力に合わせて一行ずつ上がる", "ko": "시험: 위의 내용이 입력에 맞춰 한 줄씩 올라감"},
-    "试验已打开：转换时，输入框上面的内容会跟着打字一行一行上移": {
-        "zh-tw": "試驗已開啟：轉換時，輸入框上面的內容會跟著打字一行一行上移",
-        "en": "Trial on: during a conversion, what is above the input box rises line by line with the typing",
-        "ja": "試験をオンにしました：変換中、入力欄の上の内容が入力に合わせて一行ずつ上がります",
-        "ko": "시험을 켰습니다: 변환하는 동안 입력란 위의 내용이 입력에 맞춰 한 줄씩 올라갑니다"},
-    "试验已关闭：转换效果和原来一样": {"zh-tw": "試驗已關閉：轉換效果和原來一樣", "en": "Trial off: conversions look as they did before",
-                        "ja": "試験をオフにしました：変換の見え方は元のままです", "ko": "시험을 껐습니다: 변환 효과는 이전과 같습니다"},
+    "逐行打字：上面的内容跟着一行一行上移": {"zh-tw": "逐行打字：上面的內容跟著一行一行上移", "en": "Type line by line: what is above rises a line at a time",
+                           "ja": "一行ずつ入力：上の内容が一行ずつ上がる", "ko": "한 줄씩 입력: 위의 내용이 한 줄씩 올라감"},
+    "逐行打字已打开：转换时，输入框上面的内容会跟着打字一行一行上移": {
+        "zh-tw": "逐行打字已開啟：轉換時，輸入框上面的內容會跟著打字一行一行上移",
+        "en": "Line-by-line typing on: during a conversion, what is above the input box rises a line at a time with the typing",
+        "ja": "一行ずつ入力をオンにしました：変換中、入力欄の上の内容が入力に合わせて一行ずつ上がります",
+        "ko": "한 줄씩 입력을 켰습니다: 변환하는 동안 입력란 위의 내용이 입력에 맞춰 한 줄씩 올라갑니다"},
+    "逐行打字已关闭：转换时，输入框上面的内容会先一次移到位，再显示打字": {
+        "zh-tw": "逐行打字已關閉：轉換時，輸入框上面的內容會先一次移到位，再顯示打字",
+        "en": "Line-by-line typing off: during a conversion, what is above the input box moves into place at once, then the typing is shown",
+        "ja": "一行ずつ入力をオフにしました：変換中、入力欄の上の内容が先に一度で移動し、そのあと入力が表示されます",
+        "ko": "한 줄씩 입력을 껐습니다: 변환하는 동안 입력란 위의 내용이 먼저 한 번에 이동한 뒤 입력이 표시됩니다"},
     "输入框转换成：{name}": {"zh-tw": "輸入框轉換成：{name}", "en": "Convert typed text to: {name}", "ja": "入力した文章の変換先：{name}", "ko": "입력한 글 변환 언어: {name}"},
     "密码框里的内容不会读取，没有转换": {"zh-tw": "密碼框裡的內容不會讀取，沒有轉換", "en": "Password fields are never read; nothing was converted", "ja": "パスワード欄の内容は読み取りません。変換していません", "ko": "비밀번호 입력란의 내용은 읽지 않습니다. 변환하지 않았습니다"},
     "这里不是能输入文字的地方，没有转换": {"zh-tw": "這裡不是能輸入文字的地方，沒有轉換", "en": "This is not a place you can type in; nothing was converted", "ja": "ここは文字を入力できる場所ではありません。変換していません", "ko": "여기는 글자를 입력할 수 있는 곳이 아닙니다. 변환하지 않았습니다"},

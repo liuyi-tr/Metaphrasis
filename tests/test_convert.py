@@ -182,16 +182,25 @@ settings.CONFIG_PATH.write_bytes(old.replace("api_key =", "api_key = sk-ant-TEST
 cfg = settings.load_config()
 assert cfg.convert_hotkey == "Alt+1" and cfg.convert_language == "English"
 text = settings.CONFIG_PATH.read_text(encoding="utf-8")
-assert text.count("convert_language = English") == 1 and "输入框转换成哪种语言" in text and text.rstrip().endswith("convert_language = English")
+assert text.count("convert_language = English") == 1 and "输入框转换成哪种语言" in text
+# (and how the answer goes into the box: line by line with the typing, unless the user writes false. A fresh file says
+# so in either language; an older one gets the line, once)
+assert cfg.convert_typing is True and text.count("convert_typing = true") == 1 and text.rstrip().endswith("convert_typing = true"), text[-200:]
+assert all(settings.default_config(lang).count("\nconvert_typing = true\n") == 1 for lang in ("zh", "en"))
 settings.load_config()
 assert settings.CONFIG_PATH.read_text(encoding="utf-8") == text  # added once, not again
 settings.set_option("convert_language", "日本語")
 assert settings.load_config().convert_language == "日本語" and settings.english_name("日本語") == "Japanese"
+for written, means in (("false", False), ("off", False), ("true", True)):
+    settings.set_option("convert_typing", written)
+    assert settings.load_config().convert_typing is means and settings.CONFIG_PATH.read_text(encoding="utf-8").count("convert_typing = " + written) == 1
 assert settings.english_name("简体中文") == "Simplified Chinese" and settings.english_name("Français") == "Français" and settings.english_name("") == "English"
 settings.CONFIG_PATH.write_bytes(settings.default_config("en").replace("convert = Alt+1", "convert = Ctrl+Shift+F9").encode("utf-8"))
 assert settings.load_config().convert_hotkey == "Ctrl+Shift+F9"
+assert settings.load_config().convert_typing is True and "line by line" in settings.CONFIG_PATH.read_text(encoding="utf-8")
 assert settings.localize_config_comments("zh") and "输入框转换成哪种语言" in settings.CONFIG_PATH.read_text(encoding="utf-8")
-print("3 OK settings: an older config gets the new option once; hotkey and language can be changed; comments switch language")
+assert "一行一行" in settings.CONFIG_PATH.read_text(encoding="utf-8") and "line by line" not in settings.CONFIG_PATH.read_text(encoding="utf-8")
+print("3 OK settings: an older config gets the new options once; hotkey, language and the way the answer goes in can be changed; comments switch language")
 
 # ---------- 4) what Windows says about the focused control -> may we type there? ----------
 import inputbox as ib
@@ -239,9 +248,14 @@ print("4 OK input boxes are told apart from pages, pictures, buttons, checkboxes
 # ---------- 5) the flow in the main program, with the outside world faked ----------
 import fanyi
 
-settings.CONFIG_PATH.write_bytes(settings.default_config("zh").replace("api_key =", "api_key = sk-ant-TEST0000", 1)
-                                 .replace("ui_language = auto", "ui_language = 简体中文").encode("utf-8"))
+# (the groups up to 5b look at the usual way of putting the answer in, so the line-by-line way, which a fresh settings
+# file gives, is written off here; 5b switches it on)
+fresh = settings.default_config("zh").replace("api_key =", "api_key = sk-ant-TEST0000", 1).replace("ui_language = auto", "ui_language = 简体中文")
+settings.CONFIG_PATH.write_bytes(fresh.encode("utf-8"))
+assert settings.load_config().convert_typing is True
+settings.CONFIG_PATH.write_bytes(fresh.replace("convert_typing = true", "convert_typing = false").encode("utf-8"))
 app = fanyi.App()
+assert app.cfg.convert_typing is False
 app.labels = {"capture": "Alt+~", "toggle": "Ctrl+Alt+Y", "convert": "Alt+1"}
 esc_key = []  # every time the program takes hold of the Esc key (True) or lets go of it (False)
 app.hotkeys = types.SimpleNamespace(bindings={"convert": ("Alt+1", 1, 0x31)}, set_esc=esc_key.append)
@@ -857,7 +871,7 @@ assert not notes and app._convert_toast is None and app._deferred_toast is None
 app.selection = None
 print("5 OK flow: selection or, with none, the whole box replaced in place; still replaced after the user clicked elsewhere, as long as the box holds the same text; never types into pages, locked fields, password boxes, empty boxes, long documents or a changed box; clipboard put back, and what the user copied meanwhile left alone; safe when the API fails; Esc ends it at once; the program's own selection is neither seen nor left there while the API works")
 
-# ---------- 5b) a trial: the answer put into the box bit by bit (rise.py), when switched on in the tray menu ----------
+# ---------- 5b) the answer put into the box bit by bit (rise.py): the way of a fresh settings file; a switch in the tray menu ----------
 # The pretend box now also says where its lines are and where its first n characters end, and takes what is typed
 # at its caret; what would be laid over its text meanwhile is only noted.
 import rise
@@ -980,32 +994,18 @@ ib.type_over, ib.caret_home, ib.caret_on, ib.paste_over, rise_fx.Veil = fake_typ
 real_frame, convert_fx.window_frame = convert_fx.window_frame, lambda window: None
 PLAIN = "今天先到这里，明天上午我再把剩下的部分发给你。"
 ANSWER = "Let's stop here for today. I'll send you the rest tomorrow morning."
-# off unless switched on: the usual way (everything selected again, and pasted)
-assert app.rise is False
-# (while the trial is being worked on: whoever restarts the program to bring in a change to it may leave a note in the
-# program's folder that the trial was switched on. It is read once at the start and taken away; one that is older
-# than two minutes was not left for this start and says nothing. With no note the trial is off at every start)
-import os as _os
-import tempfile as _tempfile
-import time as _time
-
-import fanyi as _fanyi
-
-with _tempfile.TemporaryDirectory() as folder:
-    note = _os.path.join(folder, "rise.on")
-    assert _fanyi.rise_left_on(folder) is False
-    open(note, "w").close()
-    assert _fanyi.rise_left_on(folder) is True and not _os.path.exists(note) and _fanyi.rise_left_on(folder) is False
-    open(note, "w").close()
-    assert _fanyi.rise_left_on(folder, now=_time.time() + 600) is False and not _os.path.exists(note)
+# written off in the settings file: the usual way (everything selected again, and pasted). (The aid of the time this
+# was a trial, a note left in the program's folder over a restart, is gone)
+assert app.cfg.convert_typing is False and not hasattr(fanyi, "rise_left_on") and not hasattr(app, "rise")
 reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
 go(real_whole=PLAIN)
 assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and world["whole"] == ANSWER, keys
-# switched on (the user is told what it does): all the box holds, plain running text, goes in bit by bit. The veil is up
-# before anything is typed; the caret is put before the first character; then the pieces, each typed at the caret; no
-# paste, and the clipboard is not used for it at all
-app._tray_action("rise")
-assert app.rise is True and "试验已打开" in toasts[-1], toasts
+# switched on in the tray menu (the user is told what it does, and it is written to the settings file): all the box
+# holds, plain running text, goes in bit by bit. The veil is up before anything is typed; the caret is put before the
+# first character; then the pieces, each typed at the caret; no paste, and the clipboard is not used for it at all
+app._tray_action("convert_typing")
+assert app.cfg.convert_typing is True and settings.load_config().convert_typing is True and toasts[-1].startswith("逐行打字已打开"), toasts
+assert settings.CONFIG_PATH.read_text(encoding="utf-8").count("convert_typing = true") == 1
 reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
 go(real_whole=PLAIN)
 assert story == TAKING + ["veil up", "Ctrl+Home", "typed", "veil goes"], story
@@ -1072,14 +1072,23 @@ go(real_whole=PLAIN)
 assert keys.count("typed") == 5 and "Ctrl+V" not in keys and world["window"] == ELSEWHERE, keys
 left = world["whole"]
 assert left != ANSWER and left != PLAIN and left.startswith(ANSWER[:10]) and left.endswith(PLAIN[-6:]), left
-# switched off again: the usual way
-app._tray_action("rise")
-assert app.rise is False and "试验已关闭" in toasts[-1]
+# switched off again in the tray menu: written to the settings file, and the usual way
+app._tray_action("convert_typing")
+assert app.cfg.convert_typing is False and settings.load_config().convert_typing is False and toasts[-1].startswith("逐行打字已关闭"), toasts
 reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
 go(real_whole=PLAIN)
 assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and "veil up" not in story, keys
+# written by hand in the settings file while the program runs: followed from the next conversion on, with no restart
+settings.set_option("convert_typing", "true")
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
+go(real_whole=PLAIN)
+assert story == TAKING + ["veil up", "Ctrl+Home", "typed", "veil goes"] and world["whole"] == ANSWER and app.cfg.convert_typing is True, story
+settings.set_option("convert_typing", "false")
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
+go(real_whole=PLAIN)
+assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and "veil up" not in story and app.cfg.convert_typing is False, keys
 convert_fx.window_frame = real_frame
-print("5b OK the trial: off unless switched on; then all of a box of plain running text goes in bit by bit behind a veil (several lines line for line, their line ends left in the box; a piece with a mark in it by way of the clipboard, which is put back); anything else, and any box that cannot be asked, goes the usual way; it stops at once when the user leaves, and the usual way finishes it when they are back")
+print("5b OK line by line: on in a fresh settings file, switched in the tray menu or in the file; then all of a box of plain running text goes in bit by bit behind a veil (several lines line for line, their line ends left in the box; a piece with a mark in it by way of the clipboard, which is put back); anything else, and any box that cannot be asked, goes the usual way; it stops at once when the user leaves, and the usual way finishes it when they are back")
 
 # ---------- 6) history only when turned on; tray entry ----------
 settings.set_option("save_history", "true")
@@ -1100,8 +1109,9 @@ for code in i18n.CODES:
     into = [n for _, n in i18n.LANGUAGES + i18n.MORE_LANGUAGES]   # the interface's five languages, and four more a text can be converted into
     assert len(into) == 9 and names[:9] == into and names[9] == i18n.t("快捷键：{hotkey}", hotkey="Alt+1"), names
     assert not {it.text: it for it in sub}[names[9]].enabled
-    # (and, last, the switch of the trial: not ticked unless switched on)
-    assert names[10:] == [i18n.t("试验：上面的内容跟着打字逐行上移")] and sub[-1].enabled and not sub[-1].checked, names
+    # (and, last, the switch of the line-by-line way: ticked as the settings file says, where it is written off just now)
+    assert names[10:] == [i18n.t("逐行打字：上面的内容跟着一行一行上移")] and sub[-1].enabled and not sub[-1].checked, names
+    assert not any(word in names[10] for word in ("试验", "試驗", "rial", "試験", "시험")), names
     assert [it.checked for it in sub[:9]] == [False, False, False, True, False, False, False, False, False]
 # one of the further languages, chosen from the tray: written to the config file by its own name, ticked, and asked for
 for code, name in (("fr", "Français"), ("es", "Español"), ("de", "Deutsch"), ("pt", "Português")):

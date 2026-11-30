@@ -1,4 +1,4 @@
-"""The veil laid over the box while an answer is put into it bit by bit (rise_fx.py; a trial).
+"""The veil laid over the box while an answer is put into it bit by bit (rise_fx.py).
 
 What is checked is what the veil shows: worked out as pictures, with no window made and nothing put on the screen.
 Only the part of the box's text that the typing has not got to yet is covered: with the old text on the lines there

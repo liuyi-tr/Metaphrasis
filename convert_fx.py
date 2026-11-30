@@ -1549,7 +1549,7 @@ class Look:
     def __init__(self, session, scale):
         self.session, self.scale = session, scale
         self.cover = self.change = self.light = None
-        self.veil = None    # (a trial: what lies over the box's text while the answer is put into it bit by bit)
+        self.veil = None    # (what lies over the box's text while the answer is put into it bit by bit)
         self._told = False
         self.everything = False  # does the result take the place of all the box holds? (see replacing)
         self.window = None  # the window the box is in (known when the result goes in),
@@ -1686,7 +1686,7 @@ class Look:
             log.exception("Convert: the picture of the input box could not be laid over it")
 
     def rising(self, job):
-        """A trial (see rise.py): the answer is about to be put into the box bit by bit. The light goes out and a
+        """(See rise.py.) The answer is about to be put into the box bit by bit. The light goes out and a
         veil is laid over the box's text as it is now, and over the room the box may grow into (rise_fx.Veil): what
         is done to the box from here on is seen only as far as the typing has got. job: the rise.Rise that will put
         the answer in. Returns the veil; None when none can be laid (the box does not say where its lines are, or is

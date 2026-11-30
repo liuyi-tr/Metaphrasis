@@ -1,4 +1,4 @@
-"""A conversion put into the box bit by bit (rise.py; a trial, off unless switched on).
+"""A conversion put into the box bit by bit (rise.py).
 
 What is checked here is the part that decides what goes into the box when: against a box that is no real one. It lays
 its text out the way an input box does (words are kept whole, Chinese breaks anywhere, a line is as wide as the box

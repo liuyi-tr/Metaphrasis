@@ -1,5 +1,5 @@
-"""A conversion put into the box bit by bit, so that what is above the box rises with the typing. (A trial: off unless
-the user switches it on.)
+"""A conversion put into the box bit by bit, so that what is above the box rises with the typing. (On unless the user
+switches it off: convert_typing in config.ini, or the tray menu.)
 
 The usual way puts the whole answer into the box in one go and plays the typing over the box afterwards: the box is at
 its final height from that moment, and the program it belongs to moves whatever is above it up by all of that at once.

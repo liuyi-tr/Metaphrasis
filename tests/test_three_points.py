@@ -153,7 +153,8 @@ for code, want in (("zh", "快捷键：已关闭"), ("en", "Hotkey: off")):
     i18n.set_language(code)
     top = {it.text: it for it in app._build_menu().items if str(it) != "- - - -"}
     names = [it.text for it in top[i18n.t("输入框转换成")].submenu.items if str(it) != "- - - -"]
-    assert names[-2:] == [want, i18n.t("试验：上面的内容跟着打字逐行上移")], names   # (the hotkey's line; after it only the switch of the trial)
+    assert names[-2:] == [want, i18n.t("逐行打字：上面的内容跟着一行一行上移")], names   # (the hotkey's line; after it only the switch of the line-by-line way)
+    assert top[i18n.t("输入框转换成")].submenu.items[-1].checked                    # (... ticked: a fresh settings file has it on)
 i18n.set_language("zh")
 app._handle(("hotkey", "convert"))                                        # (cannot come, but if it did: nothing)
 assert not app.converting and not errors
@@ -161,7 +162,7 @@ app.root.destroy()
 app = app_with("convert = Alt+1\n")
 assert set(app.hotkeys.bindings) == {"capture", "toggle", "convert"} and app.labels["convert"] == "Alt+1"
 top = {it.text: it for it in app._build_menu().items if str(it) != "- - - -"}
-assert [it.text for it in top["输入框转换成"].submenu.items if str(it) != "- - - -"][-2] == "快捷键：Alt+1"   # (after it only the switch of the trial)
+assert [it.text for it in top["输入框转换成"].submenu.items if str(it) != "- - - -"][-2] == "快捷键：Alt+1"   # (after it only the switch of the line-by-line way)
 # another program has the key: the message says what to write, and that it can be switched off
 app._handle(("hotkey_failed", "Alt+1", "convert"))
 assert "convert = " in errors[-1] and "off" in errors[-1] and "Alt+1" in errors[-1] and "[hotkey]" in errors[-1], errors[-1]
@@ -242,13 +243,14 @@ for old, label in ((before, "1.1.0 as first pushed"), (v103, "1.0.3")):
         write(old.default_config(src))                                    # and a file in the earlier wording is loaded as it is
         cfg = settings.load_config()
         assert cfg.convert_hotkey == "Alt+1" and settings.comment_language(file()) == src
-        if old is before:
-            assert file() == old.default_config(src), (label, src)        # nothing to add, nothing changed
+        if old is before:   # nothing changed; added at the end, in the file's own language, only the option that came after 1.1.0
+            assert file() == old.default_config(src) + dict(settings._option_blocks(src))["convert_typing"], (label, src)
+            assert cfg.convert_typing is True and settings.load_config() == cfg and file().count("convert_typing") == 1
 for lang, word in (("zh", "convert = off"), ("en", "convert = off")):
     text = settings.default_config(lang)
     assert text.count(word) == 2, (lang, text.count(word))                # said at the hotkey, and where upgraders get to read it
     assert word in dict(settings._option_blocks(lang))["convert_language"]
-print("4 OK comments: files in the wording of 1.0.3 and of the first 1.1.0 push switch language completely, and load unchanged")
+print("4 OK comments: files in the wording of 1.0.3 and of the first 1.1.0 push switch language completely, and load with nothing changed (the option they lack is added at the end)")
 print("ALL OK")
 sys.stdout.flush()
 os._exit(0)
