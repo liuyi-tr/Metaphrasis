@@ -828,6 +828,16 @@ out28 = render.render_translation(page28, [OcrLine(0, row28, (40, 47, end28, 65)
 assert abs(round(parts[0]["lines"][0][0]) - 40) <= 3, parts[0]["lines"]
 assert unchanged(out28, white, (pale28 - 1, 46, pale_end + 2, 67)), "the pale end of the line was left standing after the translation"
 assert unchanged(page28, out28, (arrow28[0] - 3, 47, arrow28[2] + 4, 66)), "the arrow at the end of the row was painted over"
+# ... and when the OCR read that arrow as the row's last character (it does, at some sizes): the arrow is the picture's
+# and is not written out, as in 26. But it does not go where the translation ends. It never stood right after the
+# words, it stands at the far end of its row, a good way after them: there it stays (a real case: of four long rows
+# three had their arrows fetched to the end of their translations, the fourth kept its own at the end of the row)
+for answer in ("光晕是一个着色图层，透明度来自拖尾", "光晕是一个着色图层，透明度来自拖尾 >"):
+    parts = []
+    out28 = render.render_translation(page28, [OcrLine(0, row28 + " >", (40, 47, arrow28[2] + 2, 65))], [NS(line_ids=[0], translation=answer)], {}, lang="zh", parts=parts)
+    assert abs(round(parts[0]["lines"][0][0]) - 40) <= 3 and parts[0]["lines"][0][2].rstrip()[-1:] not in ">›", parts[0]["lines"]
+    assert unchanged(page28, out28, (arrow28[0] - 3, 47, arrow28[2] + 4, 66)), ("the arrow at the far end of the row was moved, or painted over", answer)
+    assert unchanged(out28, white, (pale28 - 1, 46, pale_end + 2, 67)), "the pale end of the line was left standing after the translation"
 # ... not so something that stands close after a line which ends as dark as it began: a sign the OCR did not read, as
 # dark as the text or paler than it. It stays
 sign28 = gdi_text.draw(white, [(40, 60, "Open the settings", f14, (64, 64, 64))])

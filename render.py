@@ -485,8 +485,8 @@ def _fades_out(img, box, bg, fg):
     for i in range(w):
         column = data[i::w]
         strongest = max(column)
-        if strongest > 6:
-            if strongest > 0.6 * full or sum(v > 6 for v in column) >= height - 1:
+        if strongest > 3:
+            if strongest > 0.6 * full or sum(v > 3 for v in column) >= height - 1:
                 return end  # (the pale columns just before something dark are its own soft edge: they stay with it)
             gap, stretch = 0, True
         else:
@@ -779,9 +779,9 @@ _TAIL_GONE = re.compile(r"\s*[%s\uff1e\u3009\u300b\u02c5\u02c4\u25be\u25bc\u25b8
 
 
 def _text_end(img, line):
-    """Where a line's own text ends, and the box of the small sign standing after it, when the OCR took that sign (the
-    little arrow at the end of a row that opens something, a cross) for the line's last character: (x, box); None
-    when the line does not end like that.
+    """Where a line's own text ends, the box of the small sign standing after it, and how much room there is between
+    the two, when the OCR took the sign (the little arrow at the end of a row that opens something, a cross) for
+    the line's last character: (x, box, room in pixels); None when the line does not end like that.
 
     As _text_start, at the other end. The picture shows it: the text, a gap, then a small blot that ends the box. The
     model, which sees the picture, leaves such a sign out of its translation, for it is no text; covered with the
@@ -824,27 +824,35 @@ def _text_end(img, line):
         letters = sum(1 for row in rows if any(row[:x + 1]))
         if tall > 0.45 * letters:
             return None
-    # (the OCR's own boxes end a pixel after the ink: the same here. The sign: its columns, and one more on either side)
-    return left + x + 2, (left + gap, y0, min(img.width, left + mark + 2), y1)
+    # (the OCR's own boxes end a pixel after the ink: the same here. The sign: its columns, and one more on either side.
+    # The room between the two: what is too pale to count as ink here, the last letters of a row that fades out, is
+    # part of it)
+    return left + x + 2, (left + gap, y0, min(img.width, left + mark + 2), y1), gap - x
 
 
 def _before_sign(img, members, memo):
     """A block of one line, ending where its own text ends (see _text_end): (the line, without the sign after it; the
-    box of that sign, None when there is none). Lines of a paragraph are returned as they came: what a paragraph
-    covers is all of its lines, and a sign after one of them would be under it either way.
+    box of that sign, None when there is none; does the sign go with the text). Lines of a paragraph are returned
+    as they came: what a paragraph covers is all of its lines, and a sign after one of them would be under it
+    either way.
 
-    The sign is then carried along with the line as a picture, the way a tag in a frame is (see _carried): it goes
-    where the translation ends, as far after it as a word would. Left where it stood, it was by itself in the middle
-    of the row after a translation shorter than the line, and a longer one had to be made small to end before it."""
+    A sign that stands right after the text is carried along with the line as a picture, the way a tag in a frame
+    is (see _carried): it goes where the translation ends, as far after it as a word would. Left where it stood, it
+    was by itself in the middle of the row after a translation shorter than the line, and a longer one had to be
+    made small to end before it. A sign that stands a good way after the text is not the text's but the row's, at
+    the row's far end (the text of a long row runs up to it and fades out before it): it stays where it is."""
     if len(members) != 1:
-        return members, None
+        return members, None, False
     ends, m = memo.setdefault("text ends", {}), members[0]
     if m.id not in ends:
         ends[m.id] = _text_end(img, m)
     if ends[m.id] is None or ends[m.id][0] <= m.box[0] + 2:
-        return members, None
-    end, sign = ends[m.id]
-    return [types.SimpleNamespace(id=m.id, text=m.text.rstrip()[:-1].rstrip(), box=(m.box[0], m.box[1], end, m.box[3]))], sign
+        return members, None, False
+    end, sign, room = ends[m.id]
+    # (right after the text: no further from it than a wide space between words. Measured by the size of the text,
+    # which is the same for every line of that kind, not by how tall this line's own letters happen to be)
+    near = room <= 0.66 * memo["sizes"][m.id]
+    return [types.SimpleNamespace(id=m.id, text=m.text.rstrip()[:-1].rstrip(), box=(m.box[0], m.box[1], end, m.box[3]))], sign, near
 
 
 def _kinds_apart(block, by_id, sizes):
@@ -954,12 +962,12 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         moved = memo["carried"].get(alone.id) if alone else None
         members, translation, tags = _carried(members, block.translation, framed, memo)
         members = _past_marks(img, _as_one_line(members, memo["sizes"], memo["baselines"]), memo)
-        members, sign = _before_sign(img, members, memo)
+        members, sign, goes_along = _before_sign(img, members, memo)
         source = " ".join(m.text for m in members)
         translation = _strip_dup_bullets(members, translation)
         if sign and _TAIL_GONE.sub("", translation).strip():
             translation = _TAIL_GONE.sub("", translation)  # (the sign is the picture's: it is not written out as well)
-        if sign and len(tags) < len(_MARKS) and translation.strip():
+        if sign and goes_along and len(tags) < len(_MARKS) and translation.strip():
             # ... it is carried along as a picture, to where the translation ends (on the line's own baseline)
             mark = _MARKS[len(tags)]
             tags[mark] = types.SimpleNamespace(id=("sign", members[0].id), frame=sign)
