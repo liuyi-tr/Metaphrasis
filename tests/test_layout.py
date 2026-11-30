@@ -829,4 +829,32 @@ ImageDraw.Draw(sign28).ellipse((edge28 + 5, 52, edge28 + 11, 58), fill=(215, 215
 out28c = render.render_translation(sign28, [OcrLine(0, "Open the settings", (40, 47, edge28, 65))], [NS(line_ids=[0], translation="打开设置")], {}, lang="zh")
 assert unchanged(sign28, out28c, (edge28 + 4, 50, edge28 + 13, 60)), "a pale sign standing after a line that does not fade out was taken for the end of it"
 print("28 OK the pale last letters of a row that fades out go with the line; a sign after a line stays")
+# 29 ---- the small arrow that points down after a heading (it opens what is under the heading). The OCR reads it as a
+# letter, "v", and the model leaves it out or writes some arrow of its own: the heading's cover took the arrow away,
+# or a letter was written in its place (a real case). A letter it is not: it is much lower than the letters of the
+# line. Such a mark stays as the picture has it, like the arrow that points right (26)
+head29 = "Read 2 files, ran 2 commands"
+end29 = round(40 + f14.getlength(head29))
+page29 = gdi_text.draw(white, [(40, 60, head29, f14, (64, 64, 64))])
+for dx in (0, 1):                                              # (4 px tall, as in the real case, where a letter is 8 or 11)
+    ImageDraw.Draw(page29).line([(end29 + 6 + dx, 55), (end29 + 10, 58 - dx), (end29 + 14 - dx, 55)], fill=(64, 64, 64), width=1)
+down29 = (end29 + 4, 51, end29 + 17, 61)
+for answer in ("读取了 2 个文件，运行了 2 条命令", "读取了 2 个文件，运行了 2 条命令 ˅", "读取了 2 个文件，运行了 2 条命令 v", "读取了 2 个文件，运行了 2 条命令 ∨"):
+    parts = []
+    out29 = render.render_translation(page29, [OcrLine(0, head29 + " v", (40, 47, end29 + 16, 65))], [NS(line_ids=[0], translation=answer)], {}, lang="zh", parts=parts)
+    assert len(parts) == 1 and unchanged(page29, out29, down29), ("the small arrow after the heading was painted over, or written over", answer)
+    assert parts[0]["lines"][0][2].rstrip().endswith("命令"), ("the arrow that still stands there was written once more", parts[0]["lines"][0][2])
+# ... a letter that ends a line is a letter: as tall as letters are. It goes with the line, whatever becomes of it
+roman29 = gdi_text.draw(white, [(40, 60, "Read on in chapter V", f14, (64, 64, 64))])
+edge29 = round(40 + f14.getlength("Read on in chapter V"))
+start29 = round(40 + f14.getlength("Read on in chapter "))
+parts = []
+out29b = render.render_translation(roman29, [OcrLine(0, "Read on in chapter V", (40, 47, edge29, 65))], [NS(line_ids=[0], translation="请接着读第五章")], {}, lang="zh", parts=parts)
+assert parts[0]["cover"][2] >= edge29 - 1, ("a letter at the end of a line was left standing as if it were a sign", parts[0]["cover"])
+kept29 = gdi_text.draw(white, [(40, 60, "See the curve of v", f14, (64, 64, 64))])
+edge29 = round(40 + f14.getlength("See the curve of v"))
+parts = []
+render.render_translation(kept29, [OcrLine(0, "See the curve of v", (40, 47, edge29, 65))], [NS(line_ids=[0], translation="看 v 的曲线")], {}, lang="zh", parts=parts)
+assert parts[0]["cover"][2] >= edge29 - 1 and "v" in parts[0]["lines"][0][2], parts[0]
+print("29 OK the small arrow pointing down after a heading stays as the picture has it; a letter at the end of a line is a letter")
 print("ALL OK")

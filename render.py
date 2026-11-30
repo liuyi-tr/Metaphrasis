@@ -772,7 +772,10 @@ def _past_marks(img, members, memo):
 
 
 _TAILS = ">\u203a\u00bb<\u2039\u00ab\u2228\u2304^\u00d7\u2192\u2197\u2193\u2191"  # what the OCR makes of a small arrow or a cross standing after a line
-_TAIL_GONE = re.compile(r"\s*[%s\uff1e\u3009\u300b]\s*$" % re.escape(_TAILS))
+_LOW_TAILS = "vV"  # ... and of an arrow that points down: a letter. A sign only when the picture shows it much lower than letters are
+# (what a model writes for such a sign, when it writes one: taken out of a translation whose sign still stands in the
+# picture. A letter only where it stands by itself, not as the last letter of a word)
+_TAIL_GONE = re.compile(r"\s*[%s\uff1e\u3009\u300b\u02c5\u02c4\u25be\u25bc\u25b8\u25b6]\s*$|(?<![A-Za-z0-9])\s*[vV]\s*$" % re.escape(_TAILS))
 
 
 def _text_end(img, line):
@@ -783,7 +786,7 @@ def _text_end(img, line):
     model, which sees the picture, leaves such a sign out of its translation, for it is no text; covered with the
     line, it was gone. The line ends where its text ends, and the sign is left standing as the picture has it."""
     text = line.text.rstrip()
-    if not (text[-1:] in _TAILS and text[-2:-1].isspace() and text[:-2].strip()):
+    if not (text[-1:] in _TAILS + _LOW_TAILS and text[-2:-1].isspace() and text[:-2].strip()):
         return None
     x0, y0, x1, y1 = line.box
     height = y1 - y0
@@ -812,6 +815,14 @@ def _text_end(img, line):
     # the sign is small and ends the box; there is a gap before it, so that it stays clear of what is covered
     if x < 0 or w - 1 - mark > 0.5 * height or not 0 < mark - gap <= 0.8 * height or gap - x < max(2, round(height * 0.12)):
         return None
+    if text[-1:] in _LOW_TAILS:
+        # what the OCR read as a letter: a sign only when it is much lower than the letters before it (the small arrow
+        # that points down after a heading, a third as tall as they are; a letter is two thirds of that at the least)
+        rows = [bytes(data[row * w:(row + 1) * w]) for row in range(len(data) // w)]
+        tall = sum(1 for row in rows if any(row[gap + 1:mark + 1]))
+        letters = sum(1 for row in rows if any(row[:x + 1]))
+        if tall > 0.45 * letters:
+            return None
     return left + x + 2  # (the OCR's own boxes end a pixel after the ink: the same here)
 
 
