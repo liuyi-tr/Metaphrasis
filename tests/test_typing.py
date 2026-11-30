@@ -328,6 +328,37 @@ run(4.0)
 assert not t8.running and same(o8.shown, c_drawn), "the tag did not come out with the typing"
 print("2h OK a tag carried along in the text as a picture comes out with the typing")
 
+# a word in a colour of its own (a count in green after a sentence in grey: the renderer writes it in that colour and
+# says so) comes out in that colour: at no moment in the grey of the text round it, to be set right when the typing ends
+grey, green, red = (61, 61, 58), (26, 127, 55), (207, 34, 46)
+said = "Created and edited tests_delete.py, ran a command"
+end_i = round(30 + f14.getlength(said))
+plus_i, minus_i = end_i + 12, round(end_i + 12 + f14.getlength("+42 "))
+coloured = gdi_text.draw(Image.new("RGB", (640, 70), (255, 255, 255)), [(30, 40, said, f14, grey), (plus_i, 40, "+42", f14, green), (minus_i, 40, "−1", f14, red)])
+i_lines = [ocr_win.OcrLine(0, said, (30, 27, end_i, 45), before=1), ocr_win.OcrLine(1, "+42-1", (plus_i, 29, round(minus_i + f14.getlength("−1")), 43), after=0)]
+i_parts = []
+i_drawn = render.render_translation(coloured, i_lines, [translator.Block([0, 1], "创建并编辑了 tests_delete.py，运行了一条命令 +42 -1")], {}, lang="zh", parts=i_parts)
+(number,) = [n for n, (_, _, text, _) in enumerate(i_parts[0]["lines"]) if text.strip() == "+42"]
+assert number in i_parts[0]["tints"], i_parts[0]["tints"]
+x, _, text, font = i_parts[0]["lines"][number]
+there = (round(x) + 1, 30, round(x + font.getlength(text)) - 1, 44)
+o9 = Overlay(root, coloured)
+t9 = typer_for(o9)
+t9.add(i_drawn, i_parts)   # (not the end of the translation: what stays in the window is what was typed)
+typed = len("".join(i_parts[0]["lines"][n][2] for n in range(number + 1)).replace(" ", ""))   # characters up to the number's last
+out, greys = 0, 0
+for _ in range(400):
+    run(0.02)
+    if t9.out() >= typed + 1:                                             # (the number is out, all of it; before that the original shows there)
+        r, g, b = min(in_the_window(o9, t9).crop(there).getdata(), key=sum)   # its strongest pixel
+        out += 1
+        greys += abs(r - g) < 14 and abs(g - b) < 14
+    if not t9.running:
+        break
+assert out > 3 and not greys, ("the number came out in the grey of the text round it", out, greys)
+assert not t9.running and same(o9.shown, i_drawn), "the block is not as it was drawn when the typing is over"
+print("2i OK a word in a colour of its own comes out in that colour")
+
 
 # ---------- 3) the program hands the blocks over as they arrive ----------
 def job_events(mode):

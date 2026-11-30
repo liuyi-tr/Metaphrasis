@@ -882,4 +882,47 @@ parts = []
 render.render_translation(kept29, [OcrLine(0, "See the curve of v", (40, 47, edge29, 65))], [NS(line_ids=[0], translation="看 v 的曲线")], {}, lang="zh", parts=parts)
 assert parts[0]["cover"][2] >= edge29 - 1 and "v" in parts[0]["lines"][0][2], parts[0]
 print("29 OK the small arrow pointing down after a heading stays as the picture has it; a letter at the end of a line is a letter")
+# 30 ---- a word or a number in a colour of its own in a line (the count of lines added, in green, and of lines taken
+# away, in red, after a sentence in grey). A block was written in one colour, that of most of its text, and the two
+# numbers came out grey like the rest (a real case). What a translation keeps of its source as it stands, and what
+# stood in the picture in another colour than the text round it, keeps that colour
+GREY30, GREEN30, RED30 = (61, 61, 58), (26, 127, 55), (207, 34, 46)
+said30 = "Created and edited tests_delete.py, ran a command"
+end30 = round(30 + f14.getlength(said30))
+plus30, minus30 = end30 + 12, round(end30 + 12 + f14.getlength("+42 "))
+last30 = round(minus30 + f14.getlength("−1"))
+page30 = gdi_text.draw(white, [(30, 60, said30, f14, GREY30), (plus30, 60, "+42", f14, GREEN30), (minus30, 60, "−1", f14, RED30)])
+lines30 = [OcrLine(0, said30, (30, 47, end30, 65), before=1), OcrLine(1, "+42-1", (plus30, 49, last30, 63), after=0)]   # (as the OCR gave the two numbers: one word)
+
+
+def colour_of(picture, box):
+    """The colour of the ink in a part of a picture on white: that of its strongest pixels."""
+    pixels = sorted(picture.crop(tuple(round(v) for v in box)).getdata(), key=sum)
+    darkest = pixels[:max(1, len(pixels) // 40)]
+    return tuple(sorted(p[c] for p in darkest)[len(darkest) // 2] for c in range(3))
+
+
+def near30(a, b):
+    return max(abs(x - y) for x, y in zip(a, b)) <= 40
+
+
+for answer in ("创建并编辑了 tests_delete.py，运行了一条命令 +42 -1", "创建并编辑了 tests_delete.py，运行了一条命令 +42 −1"):
+    parts = []
+    out30 = render.render_translation(page30, lines30, [NS(line_ids=[0, 1], translation=answer)], {}, lang="zh", parts=parts)
+    assert len(parts) == 1, [p["key"] for p in parts]
+    pieces = {text.strip(): (n, x, font) for n, (x, _, text, font) in enumerate(parts[0]["lines"])}
+    assert "+42" in pieces and any(key in pieces for key in ("-1", "−1")), ("the two numbers are not pieces of their own", list(pieces))
+    minus = pieces.get("-1") or pieces["−1"]
+    tints = parts[0]["tints"]
+    assert near30(tints[pieces["+42"][0]], GREEN30) and near30(tints[minus[0]], RED30), tints
+    assert len(tints) == 2, ("something that is of the text's own colour was given a colour of its own", tints)     # (not the file's name: grey like the rest)
+    where = lambda piece, text: (piece[1], 48, piece[1] + piece[2].getlength(text), 66)
+    assert near30(colour_of(out30, where(pieces["+42"], "+42")), GREEN30), colour_of(out30, where(pieces["+42"], "+42"))
+    assert near30(colour_of(out30, where(minus, "-1")), RED30), colour_of(out30, where(minus, "-1"))
+    assert near30(colour_of(out30, (40, 48, 200, 66)), GREY30), colour_of(out30, (40, 48, 200, 66))
+# ... a block all in one colour has no such pieces: it is written as before
+parts = []
+render.render_translation(page30, [lines30[0]], [NS(line_ids=[0], translation="创建并编辑了 tests_delete.py，运行了一条命令")], {}, lang="zh", parts=parts)
+assert len(parts[0]["lines"]) == 1 and not parts[0]["tints"], parts[0]
+print("30 OK what a translation keeps as it stands, and stood in the picture in a colour of its own, keeps that colour")
 print("ALL OK")
