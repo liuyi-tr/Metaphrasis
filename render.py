@@ -454,6 +454,24 @@ def _free_span(px, size, cover, bg):
     return left, right
 
 
+def _shut_in(px, size, cover, bg, span, reach):
+    """Is the free room round a line (see _free_span) shut in on both sides by something that runs the height of the
+    line: the edge of a button, of a field, of the picture? Not so when it ends, on either side, at a small thing that
+    stands on the line's row (a sign, an arrow, a word): there the picture is free again above or below that thing,
+    and a look along the top or the bottom of the line runs on past it, by more than `reach`."""
+    x0, y0, x1, y1 = cover
+    width = size[0]
+    for step, start, end in ((-1, x0 - 1, span[0]), (1, x1, span[1])):
+        for k in range(5):
+            y = min(y1 - 1, y0 + (y1 - y0) * k // 4)
+            x = start
+            while 0 <= x < width and _is_background(px[x, y], bg):
+                x += step
+            if (end - (x + 1) if step < 0 else x - end) > reach:
+                return False
+    return True
+
+
 def _centered(members, text_box, span, size):
     """Is the source centred? Single line: left and right margins about equal; multiple lines: the line centres line up."""
     x0, _, x1, _ = text_box
@@ -487,6 +505,10 @@ def _analyze(img, px, members, sizes, baselines, beside=()):
     # a button. Where it ends at what stands beside the line on its row, a sign before it, the next sentence after it,
     # it is the space between two things in a row, and the line begins where it begins)
     if centered and any(span[0] - 2 <= b[2] <= x0 or x1 <= b[0] <= span[1] + 2 for b in beside):
+        centered = False
+    # (... and so it is where the room ends at something small that the OCR did not read, or read as a line of its
+    # own: a sign before the line, the arrow at the end of a row, a time after it)
+    if centered and len(members) == 1 and not _shut_in(px, img.size, cover, bg, span, max(3, round(0.6 * size))):
         centered = False
     return (x0, y0, x1, y1), size, pad, cover, bg, fg, bold, span, centered, _cut_shapes(img, cover, bg, size), _rows(members, baselines, size)
 

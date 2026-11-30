@@ -625,9 +625,13 @@ ends = sorted((round(x), round(x + font.getlength(text)), text, font.size) for p
 assert len(ends) == 5 and all(size >= 10 for _, _, _, size in ends), ends
 for (_, end, text, _), (start, _, after, _) in zip(ends, ends[1:]):
     assert start - end >= 6, ("%s runs up against %s" % (text, after), ends)
-# (the long one is made smaller to fit its own place. That says nothing about the others: they are as big as they were)
+# (the long one has its own place to fit. That says nothing about the others: they are as big as they were, and begin
+# where they began. With a word on either side of it the long one is no centred label: it begins further left, in the
+# room the shorter translation before it has left, and need not be made smaller there. As below, where the OCR has
+# read the bar as one row)
 sizes22 = {text: size for _, _, text, size in ends}
-assert len({sizes22[said] for _, _, said in nav if said != "智能体（Agent）"}) == 1 and sizes22["账单"] > sizes22["智能体（Agent）"], sizes22
+assert len({sizes22[said] for _, _, said in nav if said != "智能体（Agent）"}) == 1 and sizes22["账单"] >= sizes22["智能体（Agent）"] >= 10, sizes22
+assert all(abs(start - nav[i][1]) <= 3 for i, (start, _, _, _) in enumerate(ends) if i != 1), ends
 # ... and so it is when the OCR has read the bar as one row (each item knows the one before it and the one after it:
 # the real case). A line that has neighbours on its row is no centred label, it begins where it began; but one whose
 # translation does not fit between there and the next item begins further left, in the empty room after the item before
@@ -764,4 +768,32 @@ parts = []
 render.render_translation(plain26, [OcrLine(0, "Press Ctrl+> to go on", (40, 47, edge26, 65))], [NS(line_ids=[0], translation="按 Ctrl+> 继续")], {}, lang="zh", parts=parts)
 assert parts[0]["cover"][2] >= edge26 - 1 and "Ctrl+>" in parts[0]["lines"][0][2], parts[0]
 print("26 OK a small arrow after a line, read by the OCR as its last character, stays as the picture has it")
+# 27 ---- as much room before a line as after it makes it a centred label only when that room is shut in on both sides
+# by something that runs the height of the line: the edges of a button, of a field, of the picture. Where the room
+# ends at a small thing standing on the line's row (a sign before it, an arrow or a word after it), it is the space
+# between two things in a row, and the line begins where it begins. (Two real cases: a row with a small sign before
+# it and a time after it, which the OCR gave as a line of its own; rows of a list that run up to the arrow at their
+# end. Their translations, shorter than the lines, were written in the middle of the row.)
+words27 = "Running every suite out of sight"
+end27 = round(60 + f14.getlength(words27))
+time27 = round(end27 + 12 + f14.getlength("10m 30s"))
+page27 = gdi_text.draw(white, [(60, 60, words27, f14, (60, 60, 60)), (end27 + 12, 60, "10m 30s", f14, (60, 60, 60))])
+for dx in (0, 5):
+    for dy in (0, 5, 10):
+        ImageDraw.Draw(page27).rectangle((38 + dx, 50 + dy, 40 + dx, 52 + dy), fill=(217, 119, 87))     # (the sign: a few dots, 12 px before the words)
+row27 = [OcrLine(0, words27, (60, 47, end27, 65)), OcrLine(1, "10m 30s", (end27 + 12, 47, time27, 65))]
+parts = []
+render.render_translation(page27, row27, [NS(line_ids=[0], translation="在后台运行所有测试")], {}, lang="zh", parts=parts)
+assert abs(round(parts[0]["lines"][0][0]) - 60) <= 3, ("a line between a sign and a word was written in the middle of the room between them", parts[0]["lines"])
+# a row of a list in its frame, running up to the arrow at its end: as much room to the frame before it as to the arrow after it
+long27 = "The user turned the switch on, which confirms it had been off, and they have tested it"
+edge27 = round(34 + f14.getlength(long27))
+list27 = gdi_text.draw(Image.new("RGB", (edge27 + 60, 110), (255, 255, 255)), [(34, 60, long27, f14, (95, 94, 88))])
+ImageDraw.Draw(list27).rounded_rectangle((20, 34, edge27 + 40, 86), radius=10, outline=(210, 210, 210))
+ImageDraw.Draw(list27).line([(edge27 + 14, 50), (edge27 + 19, 56), (edge27 + 14, 62)], fill=(110, 110, 110), width=2)
+parts = []
+out27 = render.render_translation(list27, [OcrLine(0, long27, (34, 47, edge27, 65))], [NS(line_ids=[0], translation="用户打开了开关，这说明它之前是关着的")], {}, lang="zh", parts=parts)
+assert abs(round(parts[0]["lines"][0][0]) - 34) <= 3, ("a row that runs up to the arrow at its end was written in the middle of the row", parts[0]["lines"])
+assert unchanged(list27, out27, (edge27 + 11, 47, edge27 + 23, 66)), "the arrow at the end of the row was painted over"
+print("27 OK room that ends at a sign, an arrow or a word on the line's row does not make the line a centred label")
 print("ALL OK")
