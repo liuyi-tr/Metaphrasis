@@ -17,10 +17,11 @@ being typed: the lines of the text after it are still in the box as they always 
 
 Behind the place of the typing the letters that have just come out have a soft light on them that trails off, the
 light a conversion put in the usual way has (convert_fx). There the layer has a picture of the new text to go by; here
-the new letters are the box's own, on the screen beneath the layer. So the layer looks at the screen there, for every
-frame, and lays the light on what is no paper: on the letters only, never a band of colour across the box."""
+the new letters are the box's own, on the screen beneath the layer. So the screen is looked at there, again and again
+(Watch), and the light is laid on what is no paper: on the letters only, never a band of colour across the box."""
 import ctypes
 import logging
+import threading
 import time
 from ctypes import wintypes
 
@@ -44,9 +45,9 @@ gdi32.DeleteDC.argtypes = [wintypes.HDC]
 
 
 class Eye:
-    """A look at a small part of the screen, quick enough to be taken for every frame (a look at the whole screen, cut
-    down to the part, takes as long as two or three frames). eye(box) gives what is on the screen in box (left, top,
-    right, bottom) as a picture. The layers made here are not in it: it shows what lies under them."""
+    """A look at a part of the screen. eye(box) gives what is on the screen in box (left, top, right, bottom) as a
+    picture. The layers made here are not in it: it shows what lies under them. It comes back only when Windows has
+    put the screen's next picture together, however small the part: nothing that draws a frame may wait for it (Watch)."""
 
     def __init__(self):
         self.screen = user32.GetDC(None)
@@ -79,6 +80,44 @@ class Eye:
             gdi32.DeleteDC(self.dc)
             user32.ReleaseDC(None, self.screen)
             self.dc = self.screen = None
+
+
+class Watch:
+    """The newest look at one part of the screen: taken again and again, one after the other, on a thread of its own.
+    watch(box) gives what was in box (a part of the part watched) at the newest look, at once; None as long as no
+    look has come back. A look at the screen takes until the screen's next refresh (13 ms on a screen of 75 refreshes
+    a second, for 8 x 8 pixels as for a whole window): taken where a frame is drawn, it held the typing to every second
+    refresh of the screen, and to every third while the light was on two lines.
+    It looks for as long as it is wanted: until close(), or until alive() is no longer true; then it lets go of the
+    eye it looks through."""
+
+    def __init__(self, eye, part, alive):
+        self.eye, self.part, self.alive = eye, tuple(int(v) for v in part), alive
+        self.newest, self.on = None, True
+        self.thread = threading.Thread(target=self._run, name="Watch", daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        try:
+            while self.on and self.alive():
+                began = time.perf_counter()
+                self.newest = self.eye(self.part)
+                if time.perf_counter() - began < 0.004:   # (a look that did not wait for the screen: not more of them than a screen shows)
+                    time.sleep(0.008)
+        except Exception:
+            self.newest = None                            # (the typing goes on, without its light)
+            log.exception("Convert (rising): the look at the screen failed")
+        finally:
+            self.eye.close()
+
+    def __call__(self, box):
+        look = self.newest
+        if look is None:
+            return None
+        return look.crop((int(box[0]) - self.part[0], int(box[1]) - self.part[1], int(box[2]) - self.part[0], int(box[3]) - self.part[1]))
+
+    def close(self):
+        self.on = False
 
 
 def bands(lines):
@@ -193,9 +232,10 @@ class Veil(layered.LayeredAnimation):
         """area: (left, top, right, bottom) on the screen: the box's text and the room it may grow into; old: what
         is there now; old_lines: where the box's lines are now, [(left, top, right, bottom)] on the screen; job: the
         rise.Rise that puts the answer in; paper: the colour of the box where there is no text. see(box): what is on
-        the screen in a box (left, top, right, bottom), without this layer; None: the screen is looked at (Eye)."""
+        the screen in a box (left, top, right, bottom), without this layer, or None when that is not known yet: it is
+        asked for every frame, so it must not take long; None: the screen is looked at (Watch)."""
         self.area, self.old, self.job, self.paper, self.scale = tuple(int(v) for v in area), old, job, tuple(paper[:3]), scale
-        self.see, self.eye = see, None
+        self.see, self.watch = see, None
         self.old_lines = [tuple(line) for line in old_lines]
         self.out, self.ended = 0.0, None   # how many characters of the answer the typing has out; how the putting-in ended
         self.rows = 0
@@ -244,12 +284,12 @@ class Veil(layered.LayeredAnimation):
         self.lit = None       # the line the typing was on before, while there is still light on it
         self.over_at = None   # when the typing got to the end
         if self.see is None:
-            self.see = self.eye = Eye()
+            self.see = self.watch = Watch(Eye(), self.area, lambda: self.alive)
 
     def _gone(self):
-        eye, self.eye = self.eye, None
-        if eye:
-            eye.close()
+        watch, self.watch = self.watch, None
+        if watch:
+            watch.close()
         return None
 
     def _light(self, piece, top, left, right, at, strength):
@@ -261,7 +301,10 @@ class Veil(layered.LayeredAnimation):
         t, bottom = max(0, top), min(self.height, top + piece.height)
         if b - a < 1 or bottom - t < 1 or strength <= 0:
             return piece
-        look = self.see((self.area[0] + a, self.area[1] + t, self.area[0] + b, self.area[1] + bottom)).convert("RGB")
+        look = self.see((self.area[0] + a, self.area[1] + t, self.area[0] + b, self.area[1] + bottom))
+        if look is None:      # (no look at the screen has come back yet: this frame goes without the light, and does not wait)
+            return piece
+        look = look.convert("RGB")
         r, g, blue = ImageChops.difference(look, Image.new("RGB", look.size, self.paper)).split()
         far = ImageChops.lighter(ImageChops.lighter(r, g), blue)   # how far from the paper's colour: the letters
         most = max(48, far.getextrema()[1])

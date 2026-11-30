@@ -297,4 +297,94 @@ try:
 finally:
     layered.LayeredAnimation.__init__ = real
 print("8 OK at the end nothing of the veil is left over the box: the last letter is not held back until the light is out")
+# 9 ---- no frame waits for a look at the screen. A look at the screen comes back only when Windows has put the
+# screen's next picture together, however small the part looked at: 13 ms on a screen of 75 refreshes a second
+# (measured: for 8 x 8 pixels as for 900 x 665). Taken for every frame, it held the typing to every second refresh of
+# the screen, and to every third while the light was on two lines; filmed refresh by refresh, the typing came out
+# just so. The looks are taken one after the other on a thread of their own, and a frame goes by the newest of them.
+import threading
+import time
+
+
+class SlowEye:
+    """The screen as it is to look at: a look comes back 15 ms after it was asked for."""
+    made = []
+
+    def __init__(self):
+        self.looks, self.closed, self.threads = 0, False, set()
+        SlowEye.made.append(self)
+
+    def __call__(self, box):
+        assert not self.closed, "looked through an eye that had been let go of"
+        time.sleep(0.015)
+        self.looks += 1
+        self.threads.add(threading.get_ident())
+        return screen.crop((box[0] - 500, box[1] - 300, box[2] - 500, box[3] - 300))
+
+    def close(self):
+        self.closed = True
+
+
+def middle(times):
+    return sorted(times)[len(times) // 2]
+
+
+real_eye, rise_fx.Eye = rise_fx.Eye, SlowEye
+layered.LayeredAnimation.__init__ = no_window
+try:
+    screen = Image.new("RGB", (W, H), PAPER)                     # the box: the answer typed on its first two lines
+    ImageDraw.Draw(screen).rectangle((10, 106, 380, 112), fill=NEW)
+    ImageDraw.Draw(screen).rectangle((10, 127, 380, 133), fill=NEW)
+    before = Image.new("RGB", (W, H), PAPER)
+    for l, t, r, b in old_lines:
+        ImageDraw.Draw(before).rectangle((l, t + 6, r, t + 12), fill=INK)
+    job = types.SimpleNamespace(new="x" * 60, left=510.0, marks=[(20, 0, 760.0, 3)], rows=3, lines=list(on_screen))
+    veil = rise_fx.Veil(area, before, on_screen, job, PAPER, 1.0)          # (no see given: the screen itself is looked at)
+    veil.prepare()
+    lit(veil, 0.0, (100, 121))
+    took = []
+    for n in range(1, 31):                                       # the typing on its way along the first line, the light behind it
+        began = time.perf_counter()
+        band = lit(veil, n / 60, (100, 121))
+        took.append(time.perf_counter() - began)
+        time.sleep(0.004)
+    assert veil.typed() == 20
+    assert middle(took) < 0.006, "a frame waits for a look at the screen: %.1f ms a frame" % (1000 * middle(took))
+    eye = SlowEye.made[-1]
+    assert eye.looks > 3 and len(eye.threads) == 1 and threading.get_ident() not in eye.threads, (eye.looks, eye.threads)
+    alpha = band.getchannel("A")                                 # ... and the light is on the letters, as it was (7)
+    assert alpha.getpixel((250, 9)) > alpha.getpixel((200, 9)) > alpha.getpixel((120, 9)) > 0, [alpha.getpixel((x, 9)) for x in (120, 200, 250)]
+    assert alpha.crop((0, 0, 235, 5)).getextrema() == (0, 0) and alpha.crop((0, 14, 235, 21)).getextrema() == (0, 0), "there is light on the paper"
+    assert all(abs(a - b) <= 4 for a, b in zip(colour(band.getpixel((230, 9))), LIGHT)), band.getpixel((230, 9))
+    job.marks.append((40, 1, 690.0, 3))                          # on to the next line: light on two lines, and still no frame waits
+    took = []
+    for n in range(31, 46):
+        began = time.perf_counter()
+        lit(veil, n / 60, (121, 142))
+        took.append(time.perf_counter() - began)
+        time.sleep(0.004)
+    assert middle(took) < 0.006, "with light on two lines a frame waits for a look at the screen: %.1f ms a frame" % (1000 * middle(took))
+    veil.end("left")                                             # the layer goes: no more looks, and the eye is let go of
+    assert veil.draw(1.0) is None
+    time.sleep(0.06)
+    looks = eye.looks
+    time.sleep(0.06)
+    assert eye.closed and eye.looks == looks, "the screen is still looked at when the layer is gone"
+    # a layer that ends some other way (its thread is over: alive is no longer true) is not looked for either
+    veil = rise_fx.Veil(area, before, on_screen, job, PAPER, 1.0)
+    veil.prepare()
+    lit(veil, 0.0, (100, 121))
+    lit(veil, 0.1, (100, 121))
+    time.sleep(0.05)
+    eye = SlowEye.made[-1]
+    assert eye.looks > 0 and not eye.closed
+    veil.alive = False
+    time.sleep(0.08)
+    looks = eye.looks
+    time.sleep(0.06)
+    assert eye.closed and eye.looks == looks, "the screen is still looked at for a layer that is no longer there"
+finally:
+    layered.LayeredAnimation.__init__ = real
+    rise_fx.Eye = real_eye
+print("9 OK no frame of the typing waits for a look at the screen: the looks are taken on a thread of their own")
 print("ALL OK")
