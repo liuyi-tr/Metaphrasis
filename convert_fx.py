@@ -1549,6 +1549,7 @@ class Look:
     def __init__(self, session, scale):
         self.session, self.scale = session, scale
         self.cover = self.change = self.light = None
+        self.veil = None    # (a trial: what lies over the box's text while the answer is put into it bit by bit)
         self._told = False
         self.everything = False  # does the result take the place of all the box holds? (see replacing)
         self.window = None  # the window the box is in (known when the result goes in),
@@ -1684,6 +1685,43 @@ class Look:
         except Exception:
             log.exception("Convert: the picture of the input box could not be laid over it")
 
+    def rising(self, job):
+        """A trial (see rise.py): the answer is about to be put into the box bit by bit. The light goes out and a
+        veil is laid over the box's text as it is now, and over the room the box may grow into (rise_fx.Veil): what
+        is done to the box from here on is seen only as far as the typing has got. job: the rise.Rise that will put
+        the answer in. Returns the veil; None when none can be laid (the box does not say where its lines are, or is
+        as big as a page), and then nothing is put in this way."""
+        self._lights_out(at_once=True)
+        try:
+            import rise
+            import rise_fx
+            state = self.session.box_state()
+            lines = [l for l in (state[1] if state else []) if l[2] - l[0] >= 1 and l[3] - l[1] >= 1]
+            rect = state[2] if state else None
+            if not lines or not rect or rect[3] - rect[1] > MAX_HEIGHT * self.scale:
+                return None
+            pitch = lines[1][1] - lines[0][1] if len(lines) > 1 else lines[0][3] - lines[0][1] + 1
+            if pitch < 6:
+                return None
+            room = int(pitch * rise.MOST_ROWS) + round(8 * self.scale)  # (the box may grow upwards or downwards, as its program has it)
+            area = [int(min(rect[0], min(l[0] for l in lines))) - 2, int(min(rect[1], lines[0][1])) - room,
+                    int(rect[2]) + 2, int(max(rect[3], lines[-1][3])) + room]
+            inside = window_frame(user32.GetForegroundWindow())  # (within the window the box is in: nothing outside it)
+            if inside:
+                area = [max(area[0], inside[0]), max(area[1], inside[1]), min(area[2], inside[2]), min(area[3], inside[3])]
+            if area[2] - area[0] < 8 or area[3] - area[1] < 8:
+                return None
+            old = grab(tuple(area))
+            first = old.crop((0, max(0, int(lines[0][1]) - area[1]), old.width, max(1, int(lines[0][3]) - area[1])))
+            paper = max(first.getcolors(first.width * first.height), key=lambda found: found[0])[1]  # the commonest colour where the text is
+            veil = rise_fx.Veil(tuple(area), old, lines, job, paper, self.scale)
+            veil.up()
+            self.veil = veil
+            return veil
+        except Exception:
+            log.exception("Convert: the veil could not be laid over the input box")
+            return None
+
     def replaced(self):
         """The new text is in underneath: the old turns into it, line by line. The layer is told where the box is now
         (it may have grown): asked here, while the conversion can still ask."""
@@ -1776,6 +1814,8 @@ class Look:
     def over(self):
         """The conversion has ended, however it ended: nothing stays lying over the box."""
         self._lights_out()
+        if self.veil:
+            self.veil.end("over")  # (it goes by itself when the typing is at its end; said here for every other ending)
         if self.cover:
             self.cover.go(0.08)
         if self.change and self.change.go_at is None:

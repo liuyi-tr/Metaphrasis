@@ -1039,6 +1039,7 @@ class App:
         self.key_dialog = None
         self.model_dialog = None
         self.converting = False  # a text conversion (input box) is under way
+        self.rise = False  # a trial (rise.py): the answer is put into the box bit by bit. Off until switched on in the tray menu, and off again at the next start
         self._convert_run = None  # its ConvertRun: Esc cancels it
         self._convert_waiting = None  # the ConvertRun whose result waits for the user to come back to the box, if any
         self._convert_toast = None
@@ -1165,6 +1166,8 @@ class App:
                 *lang_items("convert", lambda c: settings.lang_code(self.cfg.convert_language) == c, into),
                 pystray.Menu.SEPARATOR,
                 item(lambda it: t("快捷键：{hotkey}", hotkey=self.labels['convert'] or t("已关闭")), lambda icon, it: None, enabled=False),
+                pystray.Menu.SEPARATOR,
+                item(lambda it: t("试验：上面的内容跟着打字逐行上移"), act("rise"), checked=lambda it: self.rise),
             )),
             item(lambda it: t("界面语言"), pystray.Menu(*lang_items("ui", lambda c: i18n.current() == c))),
             pystray.Menu.SEPARATOR,
@@ -1255,6 +1258,8 @@ class App:
             self.set_target_language(name[7:])
         elif name.startswith("convert:"):
             self.set_convert_language(name[8:])
+        elif name == "rise":
+            self.set_rise(not self.rise)
         elif name.startswith("ui:"):
             self.set_ui_language(name[3:])
         elif name.startswith("company:"):
@@ -1901,8 +1906,36 @@ class App:
                 return inputbox.put_in_place(session, place, selection, out, owner, whole=whole, everything=take_all, same=out == text,
                                              pasted=landed, cover=lambda: look.replacing(text, out, everything=all_of_it), patient=patient)
 
+            # A trial, off unless switched on in the tray menu (see rise.py): the answer is put into the box bit by
+            # bit, a little ahead of the typing that is shown, so that what is above the box rises with the typing, a
+            # line at a time, instead of all at once. Only a conversion of all the box holds, of plain running text;
+            # where it cannot be done that way, or does not get to the end, the usual way puts the answer in
+            how = None
+            if self.rise and all_of_it and at_box():
+                import rise
+                job = veil = None
+                if rise.suits(text, out):
+                    job = rise.Rise(rise.BoxFeed(session, place), text, out)
+                    veil = look.rising(job)
+                if veil:
+                    ui(self._convert_note, None)
+                    ended = job.run(veil.typed)
+                    veil.end(ended)
+                    log.info("Convert (rising): %s; the box was changed %d times, grew %d times by a line, %d pieces waited for the typing, "
+                             "its height changed out of turn %d times", ended, job.changes, len(job.grown), job.held, job.early)
+                    if ended == "done":
+                        veil.wait(veil.FASTEST + 2)
+                        how = "direct"
+                    elif ended != "unfit":
+                        # part of the answer is in the box, with what was left of the old text after it: the usual
+                        # way puts all of the answer in the place of what the box holds now. (A box that does not
+                        # say what it holds is not pasted into blindly: the answer is handed over on the clipboard)
+                        selection, whole, take_all = None, session.box().whole, True
+                        if whole is None:
+                            how = ""
             # the user may have clicked elsewhere meanwhile: the result still goes into the box as long as the box holds what it held
-            how = put()
+            if how is None:
+                how = put()
             if how == "elsewhere":
                 # they are in another program. Nothing is taken from them, and no window is fetched to the front: the
                 # result waits, and goes into the box when they are back at it of their own accord
@@ -1994,6 +2027,14 @@ class App:
         self._convert_note(None)
 
     # ---------- UI helpers ----------
+    def set_rise(self, on):
+        """The trial of putting a conversion into the box bit by bit (rise.py), switched on or off. Kept only while
+        the program runs: it is off again at the next start."""
+        self.rise = bool(on)
+        self.toast(t("试验已打开：转换时，输入框上面的内容会跟着打字一行一行上移") if self.rise else t("试验已关闭：转换效果和原来一样"))
+        if self.tray:
+            self.tray.update_menu()
+
     def set_mode(self, mode):
         self.mode = mode
         self.toast(t("显示模式：弹窗显示文字（自动复制到剪贴板）") if mode == "popup" else t("显示模式：译文覆盖在原文上"))

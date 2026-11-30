@@ -76,13 +76,15 @@ real = layered.LayeredAnimation.__init__
 layered.LayeredAnimation.__init__ = no_window
 try:
     area = (500, 300, 500 + W, 300 + H)
-    job = types.SimpleNamespace(new="x" * 40, left=510.0, marks=[], rows=3,
-                                lines=[(l + 500, t + 300, r + 500, b + 300) for l, t, r, b in old_lines])
-    veil = rise_fx.Veil(area, old, job, PAPER, 1.0)
+    on_screen = [(l + 500, t + 300, r + 500, b + 300) for l, t, r, b in old_lines]      # the box's lines when the veil is laid
+    # (the putting-in has not looked at the box yet: it has noted no lines, and not where the text begins)
+    job = types.SimpleNamespace(new="x" * 40, left=0.0, marks=[], rows=0, lines=[])
+    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0)
     veil.prepare()
     alpha, updates = veil.draw(0.0)
     assert alpha == 1.0 and len(updates) == 1 and updates[0][:4] == (0, 0, W, H) and veil.typed() == 0     # (all of the box's text, at first)
     assert veil.draw(1.0)[1] and veil.typed() == 0, "the typing went on with nothing in the box"
+    job.lines, job.left = list(on_screen), 510.0                                                         # (now it has)
     job.marks.append((6, 0, 580.0, 3))
     veil.draw(1.0)
     veil.draw(1.05)
@@ -108,14 +110,14 @@ try:
             break
     assert last is None and veil.typed() == 40, "the veil stayed when the typing had got to the end"
     # ... ended some other way: off at once
-    veil = rise_fx.Veil(area, old, job, PAPER, 1.0)
+    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0)
     veil.prepare()
     veil.draw(0.0)
     veil.end("stopped")
     assert veil.draw(0.02) is None
     # ... and never left lying there: the box gets no further, and after a while it goes by itself
     job = types.SimpleNamespace(new="x" * 40, left=510.0, marks=[(6, 0, 580.0, 3)], rows=3, lines=[(l + 500, t + 300, r + 500, b + 300) for l, t, r, b in old_lines])
-    veil = rise_fx.Veil(area, old, job, PAPER, 1.0)
+    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0)
     veil.prepare()
     assert veil.draw(0.0) is not None and veil.draw(1.0) is not None and veil.draw(1.0 + veil.STALL + 0.5) is None
 finally:

@@ -857,6 +857,147 @@ assert not notes and app._convert_toast is None and app._deferred_toast is None
 app.selection = None
 print("5 OK flow: selection or, with none, the whole box replaced in place; still replaced after the user clicked elsewhere, as long as the box holds the same text; never types into pages, locked fields, password boxes, empty boxes, long documents or a changed box; clipboard put back, and what the user copied meanwhile left alone; safe when the API fails; Esc ends it at once; the program's own selection is neither seen nor left there while the API works")
 
+# ---------- 5b) a trial: the answer put into the box bit by bit (rise.py), when switched on in the tray menu ----------
+# The pretend box now also says where its lines are and where its first n characters end, and takes what is typed
+# at its caret; what would be laid over its text meanwhile is only noted.
+import rise
+import rise_fx
+
+UNITS = 30  # a line of the pretend box holds so many letters (a Chinese character counts for two)
+
+
+def units(text):
+    return sum(2 if ord(c) > 0x2E80 else 1 for c in text)
+
+
+def box_state(self):
+    whole, r = world["whole"], world["rect"]
+    if whole is None or r is None:
+        return None
+    rows = max(1, -(-units(whole) // UNITS))
+    last = units(whole) - (rows - 1) * UNITS
+    lines = [(r[0] + 8.0, r[3] - 6 - (rows - i) * 20.0, r[0] + 8 + (UNITS if i < rows - 1 else last) * 9.0, r[3] - 7 - (rows - i - 1) * 20.0)
+             for i in range(rows)]
+    return whole, (lines if world.get("lines", True) else []), (r[0], r[3] - 12 - rows * 20, r[2], r[3])
+
+
+def box_end(self, count):
+    whole, r = world["whole"], world["rect"]
+    if whole is None or not 1 <= count <= len(whole):
+        return None
+    rows, u = max(1, -(-units(whole) // UNITS)), units(whole[:count])
+    row = (u - 1) // UNITS
+    return r[3] - 6 - (rows - row) * 20.0, r[0] + 8 + ((u - 1) % UNITS + 1) * 9.0
+
+
+FakeSession.box_state, FakeSession.box_end = box_state, box_end
+
+
+def fake_type_over(eat, text):
+    assert world["window"] == BOX and world["on"] == "box", "something was typed while the box did not have the keyboard"
+    assert not world["holding"], "something was typed while the user was holding Ctrl"
+    assert ib_typing(eat, text) is not None, "something that is no character to be typed was to be typed"
+    at = world["caret"]
+    world["whole"], world["caret"] = world["whole"][:at] + text + world["whole"][at + eat:], at + len(text)
+    keys.append("typed")
+    if story[-1] != "typed":
+        story.append("typed")
+    if world["move"] == "leaves while it is typed" and keys.count("typed") == 5:   # the user clicks into another program
+        world["window"], world["on"] = ELSEWHERE, "theirs"
+    return True
+
+
+def fake_home():
+    assert world["window"] == BOX and world["on"] == "box" and not world["holding"]
+    world["caret"] = 0
+    keys.append("Ctrl+Home")
+    story.append("Ctrl+Home")
+    return True
+
+
+class FakeVeil:  # what lies over the box's text while the answer goes in: here only what is done with it is noted
+    FASTEST = 0
+
+    def __init__(self, area, old, old_lines, job, paper, scale):
+        r = world["rect"]
+        # (over the box's text, and laid while the keyboard is in the box)
+        self.fine = bool(old_lines) and area[0] <= r[0] + 8 and area[2] >= r[2] and area[1] <= r[1] and area[3] >= r[3] and world["window"] == BOX and world["on"] == "box"
+        self.go_at, self.off, self.how = None, False, None
+        layers.append(self)
+
+    def up(self):
+        story.append("veil up")
+        return True
+
+    def typed(self):
+        return 10 ** 6  # (the typing that is shown never holds the putting-in back here)
+
+    def end(self, how):
+        if self.how is None:
+            self.how, self.off = how, True
+            story.append("veil goes" if how == "done" else "veil off")
+
+    def wait(self, timeout):
+        return True
+
+
+ib_typing = ib.typing
+ib.type_over, ib.caret_home, rise_fx.Veil = fake_type_over, fake_home, FakeVeil
+real_frame, convert_fx.window_frame = convert_fx.window_frame, lambda window: None
+PLAIN = "今天先到这里，明天上午我再把剩下的部分发给你。"
+ANSWER = "Let's stop here for today. I'll send you the rest tomorrow morning."
+# off unless switched on: the usual way (everything selected again, and pasted)
+assert app.rise is False
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
+go(real_whole=PLAIN)
+assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and world["whole"] == ANSWER, keys
+# switched on (the user is told what it does): all the box holds, plain running text, goes in bit by bit. The veil is up
+# before anything is typed; the caret is put before the first character; then the pieces, each typed at the caret; no
+# paste, and the clipboard is not used for it at all
+app._tray_action("rise")
+assert app.rise is True and "试验已打开" in toasts[-1], toasts
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
+go(real_whole=PLAIN)
+assert story == TAKING + ["veil up", "Ctrl+Home", "typed", "veil goes"], story
+assert keys == ALL + ["Ctrl+Home"] + ["typed"] * len(rise.words(ANSWER)) and world["whole"] == ANSWER and world["pasted"] is None, (keys, world["whole"])
+assert world["clipboard"] == "旧的剪贴板内容" and not toasts and not errors, (world["clipboard"], toasts, errors)
+# ... not an answer with a line end in it (typed into a chat box, that would send the message), nor one with a
+# character a box may take for a command: those go in the usual way, with nothing typed
+for answer in ("First line.\nSecond line.", "Ask @someone about the rest.", "- " + ANSWER):
+    reset(selection="", copied=None, whole=PLAIN, answer=answer)
+    go(real_whole=PLAIN)
+    assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and world["whole"] == answer and "veil up" not in story, (answer, keys, story)
+# ... nor a part of the box that the user selected themselves
+reset()
+go()
+assert keys == ["Ctrl+C", "Ctrl+V"] and "veil up" not in story and world["whole"] == "前面一句。" + ENGLISH, (keys, story)
+# ... nor into a box that does not say where its lines are: nothing is laid over it and nothing typed
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
+world["lines"] = False
+go(real_whole=PLAIN)
+assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and "typed" not in keys and world["whole"] == ANSWER, keys
+# the user goes to another program while it is being typed: the typing stops at once (no key goes anywhere else), the
+# veil is taken off, and what the box holds then is part answer, part old text. When they are back at the box, all of
+# the answer is put in the place of that, the usual way
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER, move="leaves while it is typed", back=4)   # (back after the program has seen them gone)
+go(real_whole=PLAIN)
+assert keys.count("typed") == 5 and keys[-2:] == ["Ctrl+A", "Ctrl+V"] and world["whole"] == ANSWER, (keys, world["whole"])
+assert story[:len(TAKING) + 4] == TAKING + ["veil up", "Ctrl+Home", "typed", "veil off"] and "转换好了" in toasts[0], (story, toasts)
+# ... and if they do not come back, the box is left as it is: nothing is typed or pasted behind their back
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER, move="leaves while it is typed")
+go(real_whole=PLAIN)
+assert keys.count("typed") == 5 and "Ctrl+V" not in keys and world["window"] == ELSEWHERE, keys
+left = world["whole"]
+assert left != ANSWER and left != PLAIN and left.startswith(ANSWER[:10]) and left.endswith(PLAIN[-6:]), left
+# switched off again: the usual way
+app._tray_action("rise")
+assert app.rise is False and "试验已关闭" in toasts[-1]
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
+go(real_whole=PLAIN)
+assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and "veil up" not in story, keys
+convert_fx.window_frame = real_frame
+print("5b OK the trial: off unless switched on; then all of a box of plain running text goes in bit by bit behind a veil, with no paste; anything else, and any box that cannot be asked, goes the usual way; it stops at once when the user leaves, and the usual way finishes it when they are back")
+
 # ---------- 6) history only when turned on; tray entry ----------
 settings.set_option("save_history", "true")
 reset()
@@ -874,7 +1015,10 @@ for code in i18n.CODES:
     sub = top[i18n.t("输入框转换成")].submenu.items
     names = [it.text for it in sub if str(it) != "- - - -"]
     into = [n for _, n in i18n.LANGUAGES + i18n.MORE_LANGUAGES]   # the interface's five languages, and four more a text can be converted into
-    assert len(into) == 9 and names[:9] == into and names[9] == i18n.t("快捷键：{hotkey}", hotkey="Alt+1") and not sub[-1].enabled, names
+    assert len(into) == 9 and names[:9] == into and names[9] == i18n.t("快捷键：{hotkey}", hotkey="Alt+1"), names
+    assert not {it.text: it for it in sub}[names[9]].enabled
+    # (and, last, the switch of the trial: not ticked unless switched on)
+    assert names[10:] == [i18n.t("试验：上面的内容跟着打字逐行上移")] and sub[-1].enabled and not sub[-1].checked, names
     assert [it.checked for it in sub[:9]] == [False, False, False, True, False, False, False, False, False]
 # one of the further languages, chosen from the tray: written to the config file by its own name, ticked, and asked for
 for code, name in (("fr", "Français"), ("es", "Español"), ("de", "Deutsch"), ("pt", "Português")):

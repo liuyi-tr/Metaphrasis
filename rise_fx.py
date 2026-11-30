@@ -105,11 +105,12 @@ class Veil(layered.LayeredAnimation):
     EDGE = 20          # pixels over which the veil thins out (at 100% scaling)
     STALL = 5.0        # seconds without the box getting any further after which the veil goes: nothing is left lying over a box
 
-    def __init__(self, area, old, job, paper, scale):
+    def __init__(self, area, old, old_lines, job, paper, scale):
         """area: (left, top, right, bottom) on the screen: the box's text and the room it may grow into; old: what
-        is there now; job: the rise.Rise that puts the answer in; paper: the colour of the box where there is no
-        text."""
+        is there now; old_lines: where the box's lines are now, [(left, top, right, bottom)] on the screen; job: the
+        rise.Rise that puts the answer in; paper: the colour of the box where there is no text."""
         self.area, self.old, self.job, self.paper, self.scale = tuple(int(v) for v in area), old, job, paper, scale
+        self.old_lines = [tuple(line) for line in old_lines]
         self.out, self.ended = 0.0, None   # how many characters of the answer the typing has out; how the putting-in ended
         self.rows = 0
         super().__init__(self.area[0], self.area[1], self.area[2] - self.area[0], self.area[3] - self.area[1])
@@ -141,18 +142,17 @@ class Veil(layered.LayeredAnimation):
 
     # --- on the layer's own thread ---
     def prepare(self):
-        job = self.job
-        mine = [(l - self.area[0], t - self.area[1], r - self.area[0], b - self.area[1]) for l, t, r, b in job.lines]
+        mine = [(l - self.area[0], t - self.area[1], r - self.area[0], b - self.area[1]) for l, t, r, b in self.old_lines]
         self.shade = Shade((self.width, self.height), self.old, mine, self.paper, self.EDGE * self.scale)
         self.key = self.row = None
         self.last = self.moved = None
-        self.rows = len(job.lines)
+        self.rows = len(self.old_lines)
 
     def draw(self, now):
         job = self.job
         if self.ended is not None and self.ended != "done":
             return None
-        marks, lines = list(job.marks), list(job.lines)
+        marks, lines = list(job.marks), list(job.lines) or self.old_lines   # (until the putting-in has looked at the box: as it was)
         if self.last is None:
             self.last = self.moved = now
         if marks:
@@ -167,7 +167,7 @@ class Veil(layered.LayeredAnimation):
         self.last = now
         if (self.ended == "done" and self.out >= len(job.new)) or now - self.moved > self.STALL:
             return None
-        row, x = place(marks, self.out, job.left)
+        row, x = place(marks, self.out, job.left or min(line[0] for line in self.old_lines))
         mine = [(l - self.area[0], t - self.area[1], r - self.area[0], b - self.area[1]) for l, t, r, b in lines]
         key = tuple((round(line[1]), round(line[3])) for line in mine)
         x -= self.area[0]

@@ -152,7 +152,8 @@ assert set(app.hotkeys.bindings) == {"capture", "toggle"} and app.labels == {"ca
 for code, want in (("zh", "快捷键：已关闭"), ("en", "Hotkey: off")):
     i18n.set_language(code)
     top = {it.text: it for it in app._build_menu().items if str(it) != "- - - -"}
-    assert [it.text for it in top[i18n.t("输入框转换成")].submenu.items][-1] == want
+    names = [it.text for it in top[i18n.t("输入框转换成")].submenu.items if str(it) != "- - - -"]
+    assert names[-2:] == [want, i18n.t("试验：上面的内容跟着打字逐行上移")], names   # (the hotkey's line; after it only the switch of the trial)
 i18n.set_language("zh")
 app._handle(("hotkey", "convert"))                                        # (cannot come, but if it did: nothing)
 assert not app.converting and not errors
@@ -160,7 +161,7 @@ app.root.destroy()
 app = app_with("convert = Alt+1\n")
 assert set(app.hotkeys.bindings) == {"capture", "toggle", "convert"} and app.labels["convert"] == "Alt+1"
 top = {it.text: it for it in app._build_menu().items if str(it) != "- - - -"}
-assert [it.text for it in top["输入框转换成"].submenu.items][-1] == "快捷键：Alt+1"
+assert [it.text for it in top["输入框转换成"].submenu.items if str(it) != "- - - -"][-2] == "快捷键：Alt+1"   # (after it only the switch of the trial)
 # another program has the key: the message says what to write, and that it can be switched off
 app._handle(("hotkey_failed", "Alt+1", "convert"))
 assert "convert = " in errors[-1] and "off" in errors[-1] and "Alt+1" in errors[-1] and "[hotkey]" in errors[-1], errors[-1]
