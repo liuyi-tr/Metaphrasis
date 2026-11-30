@@ -1040,6 +1040,7 @@ class App:
         self.model_dialog = None
         self.converting = False  # a text conversion (input box) is under way
         self.rise = False  # a trial (rise.py): the answer is put into the box bit by bit. Off until switched on in the tray menu, and off again at the next start
+        self._rise_plain = set()  # ... the windows whose box was seen to make something else of a piece pasted into it
         self._convert_run = None  # its ConvertRun: Esc cancels it
         self._convert_waiting = None  # the ConvertRun whose result waits for the user to come back to the box, if any
         self._convert_toast = None
@@ -1914,16 +1915,26 @@ class App:
             how = None
             if self.rise and all_of_it and at_box():
                 import rise
-                job = veil = None
-                if rise.suits(text, out):
-                    job = rise.job(rise.BoxFeed(session, place), text, out)
+                job = veil = feed = None
+                # (a piece of the answer that holds a mark goes in by way of the clipboard: not into a box that was
+                # seen to make something else of such a piece)
+                if rise.suits(text, out) and not (place[0] in self._rise_plain and rise.pastes(text, out)):
+                    feed = rise.BoxFeed(session, place, owner=owner)
+                    job = rise.job(feed, text, out)
                     veil = look.rising(job)
                 if veil:
                     ui(self._convert_note, None)
-                    ended = job.run(veil.typed)
+                    ended = None
+                    try:
+                        ended = job.run(veil.typed)
+                    finally:
+                        feed.close(ended == "done")  # what the clipboard held is put back, if a piece went in by way of it
                     veil.end(ended)
-                    log.info("Convert (rising): %s; the box was changed %d times, grew %d times by a line, %d pieces waited for the typing, "
-                             "its height changed out of turn %d times", ended, job.changes, len(job.grown), job.held, job.early)
+                    log.info("Convert (rising): %s; %d lines of text; the box was changed %d times, grew %d times by a line, %d pieces waited for the typing, "
+                             "its height changed out of turn %d times", ended, len(rise.parts(rise.even(out))[0]), job.changes, len(job.grown), job.held, job.early)
+                    if ended == "astray" and job.lost == "pasted":
+                        self._rise_plain.add(place[0])
+                        log.info("Convert (rising): this box makes something else of a piece that is pasted into it; answers with marks go into it the usual way from now on")
                     if ended == "done":
                         veil.wait(veil.FASTEST + 2)
                         how = "direct"

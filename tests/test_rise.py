@@ -25,6 +25,7 @@ class Box(rise.Feed):
         self.left, self.bottom, self.end = 100, 600, end   # (end: how this box writes the end of a line when it says its text)
         self.waiting, self.shown = 0, text   # (what it says it holds lags behind what it holds, for a few askings)
         self.heights, self.changes, self.steps, self.keyboard = [len(self.lay(text)[0])], [], [], True
+        self.pasted = []   # the pieces that were not typed but pasted in
 
     def lay(self, text):
         """[(left, top, right, bottom)] for each line, and the place of each character: (line, left, right). A line
@@ -73,10 +74,13 @@ class Box(rise.Feed):
         self.steps.append(count)
         return True
 
-    def change(self, eat, text):
+    def change(self, eat, text, paste=False):
         if not self.keyboard:
             return False
         assert "\n" not in text and "\n" not in self.text[self.caret:self.caret + eat], "a line end was typed, or taken away"
+        assert paste == rise.marked(text), ("a piece with a mark in it was typed, or one without was pasted", text)
+        if paste:
+            self.pasted.append(text)
         self.text = self.text[:self.caret] + text + self.text[self.caret + eat:]
         self.caret += len(text)
         self.waiting = self.late
@@ -148,10 +152,10 @@ job = rise.Rise(box, ZH, EN, clock=clock, sleep=clock.sleep)
 real_change = box.change
 
 
-def change(eat, piece):
+def change(eat, piece, paste=False):
     n = len(box.changes)
     before = len(box.lay(box.text)[0])
-    done = real_change(eat, piece)
+    done = real_change(eat, piece, paste)
     grew = len(box.lay(box.text)[0]) > before
     # (the typing shows a character every 15 ms of this clock)
     assert shown_now() >= job.starts[max(0, n - 1)], ("put in more than a word ahead of the typing", n, shown_now())
@@ -194,7 +198,7 @@ assert how == "stopped" and 0 < job.in_box < len(EN) and box.text == EN[:job.in_
 box, clock = Box(ZH), Clock()
 job = rise.Rise(box, ZH, EN, clock=clock, sleep=clock.sleep)
 real = box.change
-box.change = lambda eat, piece: (len(box.changes) < 12 and real(eat, piece))
+box.change = lambda eat, piece, paste=False: (len(box.changes) < 12 and real(eat, piece, paste))
 assert job.run(lambda: 10 ** 6) == "stopped" and len(box.changes) == 12 and box.text == EN[:job.in_box] + ZH[len(ZH) - job.tail:]
 print("5 OK given up on the way, or the keyboard gone: it stops at once")
 
@@ -204,8 +208,8 @@ job = rise.Rise(box, ZH, EN, clock=clock, sleep=clock.sleep)
 real = box.change
 
 
-def meddled(eat, piece):
-    done = real(eat, piece)
+def meddled(eat, piece, paste=False):
+    done = real(eat, piece, paste)
     if len(box.changes) == 9:
         box.text = box.text[:3] + "x" + box.text[3:]      # (a key of the user's own)
     return done
@@ -230,8 +234,8 @@ print("7 OK a box that cannot be asked, or has changed since, is not touched; on
 # 8 ---- only plain running text in one paragraph goes in this way: a line break typed into a chat box sends the
 # message, and a box may take some characters for commands or marks when they are typed
 assert rise.suits(ZH, EN) and rise.suits(EN, ZH) and rise.suits("好的", "OK, got it.")
-for old, new in ((ZH, "First line.\nSecond line."), (ZH, "Ask @someone about it."), (ZH, "Use the `config.ini` file."), (ZH, "It is *very* good."),
-                 (ZH, "- one thing"), (ZH, "/help me"), (ZH, "1. first"), (ZH, "See https://example.com now"), (ZH, "a\tb"), ("第一行\n第二行", EN),
+for old, new in ((ZH, "First line.\nSecond line."),
+                 (ZH, "- one thing"), (ZH, "/help me"), (ZH, "1. first"), (ZH, "a\tb"), ("第一行\n第二行", EN),
                  (ZH, ""), ("", EN), (ZH, "word " * 400), (ZH, "Well done \U0001F600"), ("好的\U0001F44D", EN), (ZH, "cafe\u0301 is open")):
     assert not rise.suits(old, new), (old[:12], new[:24])
 assert "".join(rise.words(EN)) == EN and "".join(rise.words(ZH)) == ZH and rise.words("好的 OK 了") == ["好", "的", " OK", " 了"]
@@ -321,10 +325,10 @@ def step(count):
     return real_step(count)
 
 
-def change(eat, piece):
+def change(eat, piece, paste=False):
     before = len(box.lay(box.text)[0])
     at = box.caret
-    done = real_change(eat, piece)
+    done = real_change(eat, piece, paste)
     if state["first"]:
         assert shown_now() >= at, ("a line was begun before the typing had got to it", at, shown_now())
     else:
@@ -381,8 +385,8 @@ job = rise.job(box, old, new, clock=clock, sleep=clock.sleep)
 real = box.change
 
 
-def meddled(eat, piece):
-    done = real(eat, piece)
+def meddled(eat, piece, paste=False):
+    done = real(eat, piece, paste)
     if len(box.changes) == 30:
         box.text = box.text[:3] + "x" + box.text[3:]
     return done
@@ -409,9 +413,113 @@ for old, new in (("第一行\n第二行", "Line one\nLine two"), ("第一行\r\n
                  ("1. 好\n2. 行", "1. Good\n2. Fine"), ("# 标题\n正文一行", "# Heading\nA line of text")):
     assert rise.suits(old, new), (old, new)
 for old, new in (("第一行\n第二行", "Line one"), ("第一行\n第二行", "Line one\nLine two\nLine three"), ("第一行\n\n第二行", "Line one\nLine two"),
-                 ("第一行\n第二行", "Line one\n- Line two"), ("第一行\n第二行", "Line one\nAsk @someone"), ("第一行\n第二行", "Line one\nUse `this`"),
+                 ("第一行\n第二行", "Line one\n- Line two"), ("第一行\n第二行", "Line one\n/help"),
                  ("第一行\n第二行", "Line one \nLine two"), ("第一行\n第二行\t表", "Line one\nLine two"), ("第一行\n第二行", "第一行\n第二行"),
-                 ("* 第一条\n第二行", "* *First*\nLine two"), ("第一行\n第二行", "Line one\nWell done \U0001F600")):
+                 ("第一行\n第二行", "Line one\nWell done \U0001F600")):
     assert not rise.suits(old, new), (old, new)
-print("14 OK several lines go in this way when the answer has the same lines, and nothing in it has to be typed that a box could take for a mark")
+print("14 OK several lines go in this way when the answer has the same lines, and no line of it begins as a list or a command would when typed")
+
+# 15 ---- characters a box may take for marks or commands when they are typed one by one (the marks of a markup, the
+# beginning of a mention, an address): a piece that holds one is not typed. It is pasted in, in one go, together with
+# the piece after it: so the caret never rests right behind a mention, and what is pasted is never an address alone
+assert rise.marked(" @someone") and rise.marked("`a`") and rise.marked("a_b") and rise.marked("https://example.com") and not rise.marked(" it's fine.")
+assert rise.pieces(EN) == rise.words(EN) and "".join(rise.pieces(ZH)) == ZH
+assert rise.pieces("Ask @someone about it.") == ["Ask", " @someone about", " it."]
+assert rise.pieces("Use the `config.ini` file.") == ["Use", " the", " `config.ini` file."]
+assert rise.pieces("About `a`, `b` and c.") == ["About", " `a`, `b` and", " c."]              # (marks one after the other go in together)
+assert rise.pieces("Open notes and see `a.txt`") == ["Open", " notes", " and", " see `a.txt`"]  # (at the end: with the piece before it)
+assert rise.pieces("请看`config.ini`文件") == ["请", "看", "`config.ini`文", "件"] and rise.pieces("@you") == ["@you"]
+MARKS = "Open the file `test_rise.py` and ask @someone about the *second* part, or see https://example.com/a_b for more."
+for old, new in ((ZH, MARKS), (ZH, "Ask @someone about it."), (ZH, "It is *very* good."), ("第一行\n第二行", "Line one\nAsk @someone"),
+                 ("* 第一条\n第二行", "* *First*\nUse `this`")):
+    assert rise.suits(old, new) and rise.pastes(old, new), (old, new)
+assert not rise.pastes(ZH, EN) and not rise.pastes("* 第一条\n第二行", "* First\nSecond")   # (a mark that stays where it is in the box is not pasted: nothing of it is put in)
+how, job, box = put(ZH, MARKS)
+assert how == "done" and box.text == MARKS and job.early == 0, (how, box.text)
+assert box.pasted == [" `test_rise.py` and", " @someone about", " *second* part,", " https://example.com/a_b for"], box.pasted
+how, job, box = lines_put("第一行在这里\n* 第二行", "第一行在这里\n* 第二行", "The first line, see `a.txt` here\n* The second, by @someone")
+assert how == "done" and box.text == "The first line, see `a.txt` here\n* The second, by @someone" and box.pasted == [" `a.txt` here", " by @someone"], (how, box.pasted)
+# the box makes something else of a piece that was pasted (it takes the marks for a markup after all): "astray", and it
+# is said that it was a pasted piece, for the caller to keep such pieces from this box from then on
+box, clock = Box(ZH), Clock()
+job = rise.job(box, ZH, MARKS, clock=clock, sleep=clock.sleep)
+real = box.change
+
+
+def marks_taken(eat, piece, paste=False):
+    done = real(eat, piece, paste)
+    if paste:
+        box.text = box.text.replace("`", "")
+    return done
+
+
+box.change = marks_taken
+assert job.run(lambda: 10 ** 6) == "astray" and job.lost == "pasted" and len(box.pasted) == 1
+box, clock = Box(ZH), Clock()
+job = rise.job(box, ZH, EN, clock=clock, sleep=clock.sleep)
+real = box.change
+box.change = lambda eat, piece, paste=False: real(eat, piece, paste) and (len(box.changes) != 9 or setattr(box, "text", "x" + box.text) or True)
+assert job.run(lambda: 10 ** 6) == "astray" and job.lost == "typed"
+print("15 OK a piece with a mark in it is pasted in, never typed, together with the piece after it")
+
+# 16 ---- the clipboard, when a piece goes in by way of it (the real box's feed, with Windows made up): what it held is
+# taken before the first piece and put back at the end. Not while the box may still be about to take the last piece
+# (it would take what was put back instead); and not when something else has been copied meanwhile
+import time
+import types
+
+state = {"clipboard": "theirs", "seq": 5, "put back": None, "sent": []}
+
+
+def set_text(text, owner, passing=False):
+    assert passing, "a piece on its way through the clipboard was not marked as such for clipboard-history tools"
+    state["clipboard"], state["seq"] = text, state["seq"] + 1
+
+
+def put_back(saved, owner):
+    state["clipboard"], state["seq"], state["put back"] = saved["text"], state["seq"] + 1, time.perf_counter()
+
+
+windows = types.SimpleNamespace(
+    sequence=lambda: state["seq"], snapshot=lambda owner: {"text": state["clipboard"]}, set_clipboard_text=set_text, restore=put_back,
+    paste_over=lambda eat: state["sent"].append(("paste", eat, state["clipboard"])) or True, type_over=lambda eat, text: state["sent"].append(("type", eat, text)) or True,
+    wait_keys_up=lambda extra=(), timeout=2.0: True, focus_place=lambda: "the box")
+
+
+def real_feed():
+    feed = rise.BoxFeed(types.SimpleNamespace(box_focused=lambda: True), "the box", owner=1)
+    feed.box = windows
+    return feed
+
+
+feed = real_feed()
+assert feed.change(0, "plain") and state["clipboard"] == "theirs" and state["sent"][-1] == ("type", 0, "plain")       # (a typed piece does not touch the clipboard)
+assert feed.change(2, " `a.txt` here", paste=True) and state["sent"][-1] == ("paste", 2, " `a.txt` here")
+assert feed.change(0, " @someone about", paste=True) and state["sent"][-1] == ("paste", 0, " @someone about")
+feed.close(True)                                                                                                       # (all of it was seen in the box)
+assert state["clipboard"] == "theirs" and state["put back"] is not None
+feed = real_feed()                                # it did not get to the end: the box is given a moment before the clipboard is changed under it
+state["put back"] = None
+assert feed.change(0, " `b.txt`", paste=True)
+sent = time.perf_counter()
+feed.close(False)
+assert state["clipboard"] == "theirs" and state["put back"] - sent >= 0.7, state["put back"] - sent
+feed = real_feed()                                # the user copies something while it goes on: that stays
+state["put back"] = None
+assert feed.change(0, " `c.txt`", paste=True)
+state["clipboard"], state["seq"] = "copied meanwhile", state["seq"] + 1
+feed.close(True)
+assert state["clipboard"] == "copied meanwhile" and state["put back"] is None
+feed = real_feed()                                # ... and is what is put back, when another piece goes by way of the clipboard after it
+assert feed.change(0, " `d.txt`", paste=True)
+state["clipboard"], state["seq"] = "copied meanwhile", state["seq"] + 1
+assert feed.change(0, " `e.txt`", paste=True)
+feed.close(True)
+assert state["clipboard"] == "copied meanwhile", state["clipboard"]
+feed = real_feed()                                # nothing went by way of the clipboard: it is not touched at all
+before = state["seq"]
+assert feed.change(0, "plain")
+feed.close(True)
+assert state["seq"] == before
+print("16 OK what the clipboard held is put back after the pasted pieces: not too early, and never over something copied meanwhile")
 print("ALL OK")

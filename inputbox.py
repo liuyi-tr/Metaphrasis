@@ -940,6 +940,22 @@ def steps(count):
     return [key for _ in range(max(0, count)) for key in ((0x27, 0, _KEY_EXTENDED), (0x27, 0, _KEY_EXTENDED | _KEY_UP))]
 
 
+def pasting(eat):
+    """The keys that, at the caret, take the next `eat` characters away and put in their place what is on the
+    clipboard: the characters selected as when typing (see typing), then Ctrl+V. None for a count that is none."""
+    if eat < 0:
+        return None
+    return (typing(eat, "") or []) + [(0x11, 0, 0), (0x56, 0, 0), (0x56, 0, _KEY_UP), (0x11, 0, _KEY_UP)]
+
+
+def paste_over(eat):
+    """At the caret, in one step: the next `eat` characters go and what is on the clipboard is pasted in their place
+    (see pasting). False when nothing was sent. The caller has put the piece on the clipboard, and has made sure the
+    keyboard is in the box and no key is held."""
+    keys = pasting(eat)
+    return keys is not None and _send(keys)
+
+
 def caret_on(count):
     """The caret moved so many characters on (see steps). False when nothing was sent. The caller has made sure the
     keyboard is in the box and no key is held."""

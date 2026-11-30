@@ -927,6 +927,20 @@ def fake_type_over(eat, text):
     return True
 
 
+def fake_paste_over(eat):   # (the piece is on the clipboard: the box puts it in at its caret, in the place of the next characters)
+    assert world["window"] == BOX and world["on"] == "box", "something was pasted while the box did not have the keyboard"
+    assert not world["holding"], "something was pasted while the user was holding Ctrl"
+    text, at = world["clipboard"], world["caret"]
+    assert rise.marked(text) and "\n" not in text, "what was pasted in is no piece with a mark in it"
+    if world.get("marks taken"):                 # a box that makes a markup of what is pasted into it: the marks themselves are gone
+        text = text.replace("`", "")
+    world["whole"], world["caret"] = world["whole"][:at] + text + world["whole"][at + eat:], at + len(text)
+    keys.append("pasted in")
+    if story[-1] != "typed":
+        story.append("typed")
+    return True
+
+
 def fake_home():
     assert world["window"] == BOX and world["on"] == "box" and not world["holding"]
     world["caret"] = 0
@@ -962,7 +976,7 @@ class FakeVeil:  # what lies over the box's text while the answer goes in: here 
 
 
 ib_typing = ib.typing
-ib.type_over, ib.caret_home, ib.caret_on, rise_fx.Veil = fake_type_over, fake_home, fake_step, FakeVeil
+ib.type_over, ib.caret_home, ib.caret_on, ib.paste_over, rise_fx.Veil = fake_type_over, fake_home, fake_step, fake_paste_over, FakeVeil
 real_frame, convert_fx.window_frame = convert_fx.window_frame, lambda window: None
 PLAIN = "今天先到这里，明天上午我再把剩下的部分发给你。"
 ANSWER = "Let's stop here for today. I'll send you the rest tomorrow morning."
@@ -992,7 +1006,7 @@ assert world["whole"] == ANSWERS and world["pasted"] is None and world["clipboar
 assert [key for key in keys if key.startswith("on ")] == ["on 4"] and keys.count("typed") == len(rise.words("Let's stop here for today.")) + len(rise.words("I'll send you the rest tomorrow morning.")), keys
 # ... not an answer with other lines than the text has (a line end is never typed: in a chat box that would send the
 # message), nor one with a character a box may take for a command: those go in the usual way, with nothing typed
-for answer in ("First line.\nSecond line.", "Ask @someone about the rest.", "- " + ANSWER):
+for answer in ("First line.\nSecond line.", "/ask about the rest.", "- " + ANSWER):
     reset(selection="", copied=None, whole=PLAIN, answer=answer)
     go(real_whole=PLAIN)
     assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and world["whole"] == answer and "veil up" not in story, (answer, keys, story)
@@ -1000,6 +1014,30 @@ for answer in ("First line.\nSecond line.", "Ask @someone about the rest.", "- "
 reset()
 go()
 assert keys == ["Ctrl+C", "Ctrl+V"] and "veil up" not in story and world["whole"] == "前面一句。" + ENGLISH, (keys, story)
+# an answer with characters in it that a box may take for marks or commands when they are typed one by one: such a
+# piece is not typed. It goes in by way of the clipboard, pasted in one go with the word after it; and what the
+# clipboard held is there again afterwards
+MARKED = "Ask @someone about the rest, and see `notes.txt` too."
+reset(selection="", copied=None, whole=PLAIN, answer=MARKED)
+go(real_whole=PLAIN)
+assert story == TAKING + ["veil up", "Ctrl+Home", "typed", "veil goes"], story
+assert world["whole"] == MARKED and keys.count("pasted in") == 2 and keys.count("typed") == len(rise.pieces(MARKED)) - 2 and "Ctrl+V" not in keys, (keys, world["whole"])
+assert world["clipboard"] == "旧的剪贴板内容" and not toasts and not errors, (world["clipboard"], toasts, errors)
+# a box that makes something else of what is pasted into it (a markup, the marks gone): the box does not hold what it
+# should, so the veil is taken off and the usual way puts all of the answer in. That box is not given such pieces
+# again: the next answer with marks goes in the usual way from the start, one without them bit by bit as before
+reset(selection="", copied=None, whole=PLAIN, answer=MARKED)
+world["marks taken"] = True
+go(real_whole=PLAIN)
+assert "veil off" in story and keys[-2:] == ["Ctrl+A", "Ctrl+V"] and keys.count("pasted in") == 2 and world["whole"] == MARKED, (story, keys, world["whole"])
+assert world["clipboard"] == "旧的剪贴板内容", world["clipboard"]
+reset(selection="", copied=None, whole=PLAIN, answer=MARKED)
+go(real_whole=PLAIN)
+assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and "veil up" not in story and world["whole"] == MARKED, (keys, story)
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
+go(real_whole=PLAIN)
+assert story == TAKING + ["veil up", "Ctrl+Home", "typed", "veil goes"] and world["whole"] == ANSWER, story
+app._rise_plain.clear()
 # ... nor into a box that does not say where its lines are: nothing is laid over it and nothing typed
 reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
 world["lines"] = False
@@ -1025,7 +1063,7 @@ reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
 go(real_whole=PLAIN)
 assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and "veil up" not in story, keys
 convert_fx.window_frame = real_frame
-print("5b OK the trial: off unless switched on; then all of a box of plain running text goes in bit by bit behind a veil, with no paste (several lines line for line, their line ends left in the box); anything else, and any box that cannot be asked, goes the usual way; it stops at once when the user leaves, and the usual way finishes it when they are back")
+print("5b OK the trial: off unless switched on; then all of a box of plain running text goes in bit by bit behind a veil (several lines line for line, their line ends left in the box; a piece with a mark in it by way of the clipboard, which is put back); anything else, and any box that cannot be asked, goes the usual way; it stops at once when the user leaves, and the usual way finishes it when they are back")
 
 # ---------- 6) history only when turned on; tray entry ----------
 settings.set_option("save_history", "true")
