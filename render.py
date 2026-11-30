@@ -855,6 +855,76 @@ def _before_sign(img, members, memo):
     return [types.SimpleNamespace(id=m.id, text=m.text.rstrip()[:-1].rstrip(), box=(m.box[0], m.box[1], end, m.box[3]))], sign, near
 
 
+_DASHES = str.maketrans("\u2212\u2013\u2014\u2010\u2011\uff0d", "------")  # the dashes an OCR and a model write for one another
+_EDGES = "\uff0c\u3002\uff1b\uff1a\u3001\uff01\uff1f,.;:!?()\uff08\uff09[]\u201c\u201d\"'"
+
+
+def _weight(text):
+    """About how wide a text is, in letters of average width (to tell where in a line a word of it stood)."""
+    return sum(2.0 if "\u2e80" <= c <= "\ud7af" or "\uff00" <= c <= "\uffef" else 0.5 if c in "iljtfrI.,;:'!| " else 1.5 if c in "mwMW" else 1.0 for c in text)
+
+
+def _ink_colour(img, box, bg):
+    """The colour of the ink in a part of the picture: that of its strongest pixels (see _colors). None when there is
+    next to none."""
+    x0, y0, x1, y1 = (int(round(v)) for v in box)
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    pixels = _sample(img, (max(0, x0), max(0, y0), min(img.width, x1), min(img.height, y1)))
+    far = sorted((sum((p[c] - bg[c]) ** 2 for c in range(3)), p) for p in pixels)
+    if not far or far[-1][0] < 60 ** 2:
+        return None
+    ink = [p for d, p in far if d >= far[-1][0] * 0.5]
+    return _median_color(ink[-max(1, len(ink) * 3 // 10):])
+
+
+def _tints(img, members, translation, bg, fg):
+    """What of a block keeps a colour of its own: [(a piece of the translation, its colour)], in the order the pieces
+    stand in the translation.
+
+    A block is written in one colour, that of most of its text. A word or a number that stood in the picture in
+    another colour (the count of lines added, in green, and of lines taken away, in red, after a sentence in grey)
+    came out in that one colour like the rest. What the translation keeps of the source as it stands is looked up
+    where it stood: by its place in the line the OCR read it in, as far along that line as its characters are. Its
+    colour there, when it is clearly another than the text's, is the colour it is written in."""
+    found, upto = [], {}
+    for word in re.findall(r"\S+", translation):
+        word = word.strip(_EDGES)
+        if len(word) < 2:
+            continue
+        key = word.translate(_DASHES)
+        for m in members:
+            text = m.text.translate(_DASHES)
+            at = text.find(key, upto.get(m.id, 0))
+            if at < 0:
+                continue
+            upto[m.id] = at + len(key)
+            whole, wide = _weight(text) or 1.0, m.box[2] - m.box[0]
+            colour = _ink_colour(img, (m.box[0] + wide * _weight(text[:at]) / whole, m.box[1], m.box[0] + wide * _weight(text[:at + len(key)]) / whole, m.box[3]), bg)
+            if colour and max(abs(colour[c] - fg[c]) for c in range(3)) > 48 and len(found) < 12:
+                found.append((word, tuple(colour[:3])))
+            break
+    return found
+
+
+def _in_pieces(text, tinted, taken):
+    """A piece of a line as the pieces it is written in: [(text, its own colour or None)]. tinted: see _tints;
+    taken: [how many of those have been given their place so far] (they come in the order they stand)."""
+    pieces, at = [], 0
+    while taken[0] < len(tinted):
+        word, colour = tinted[taken[0]]
+        found = text.find(word, at)
+        if found < 0:
+            break
+        if found > at:
+            pieces.append((text[at:found], None))
+        pieces.append((word, colour))
+        at, taken[0] = found + len(word), taken[0] + 1
+    if at < len(text) or not pieces:
+        pieces.append((text[at:], None))
+    return pieces
+
+
 def _kinds_apart(block, by_id, sizes):
     """A model sometimes gives two kinds of text as one block: a heading and the smaller, paler note under it, the
     translation in two lines. Set as one block, all of it is in one size and one colour: the note as big and as dark
@@ -890,7 +960,8 @@ def render_translation(img, lines, blocks, memo=None, lang="zh", parts=None, ont
         {"key": its line ids, "cover": the area of the original that was covered, "more": what else was covered
          with it (see _cut_shapes), "stamps": the pictures carried along in its text (see _carried), each as
          (the number of the piece in "lines" it comes after, where it is put), "bg", "fg": the two colours,
-         "lines": [(x, baseline, text, font), ...] (a line that holds a picture is in pieces)}.
+         "lines": [(x, baseline, text, font), ...] (a line that holds a picture is in pieces, and so is one with a
+         word in a colour of its own), "tints": {the number of such a piece in "lines": its colour}}.
         The typing effect brings the characters out from these.
     onto: an earlier result for the same screenshot. The blocks are drawn onto a copy of it instead of onto the
         screenshot: for adding blocks as they arrive, without drawing the earlier ones again.
@@ -1101,6 +1172,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             memo["caps"][full, bold] = size
         font = _font(size, bold)
         drawn, stamps, pictures = [], [], []
+        tinted, tints, taken = _tints(img, members, translation, bg, fg), {}, [0]  # (tints: {the number of a piece in drawn: its own colour})
         gap = max(2, round(size * 0.25)) if tags else 0
         for base, text in zip(bases, text_lines):
             x = left if middle_x is None else middle_x - _length(font, text, extra) / 2
@@ -1109,10 +1181,12 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
                 if c != "\0" and c not in tags:
                     piece += c
                     continue
-                if piece:
-                    drawn.append((x, base, piece, font))
-                    x += font.getlength(piece)
-                    piece = ""
+                for words, colour in _in_pieces(piece, tinted, taken) if piece else ():
+                    if colour:
+                        tints[len(drawn)] = colour
+                    drawn.append((x, base, words, font))
+                    x += font.getlength(words)
+                piece = ""
                 if c in tags:  # the tag's picture, as high above the line as it stood above its own
                     tag = tags[c]
                     fx0, fy0, fx1, fy1 = tag.frame
@@ -1122,22 +1196,22 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
                     stamps.append((len(drawn) - 1, (at[0], at[1], at[0] + fx1 - fx0, at[1] + fy1 - fy0)))
                     memo["carried"][tag.id] = (at[0] - fx0, at[1] - fy0)
                     x += fx1 - fx0 + 2 * gap
-        plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved)))
+        plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
 
     # cover all originals first, then write, so neighbouring blocks don't overwrite each other's text
-    for cover, bg, fg, key, more, drawn, stamps, pictures, late in plans:
+    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints in plans:
         for box in ([] if late else [cover]) + more:
             draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=bg)
     for plan in plans:
         for box, at in plan[7]:
             out.paste(img.crop(box), at)
     items = []
-    for cover, bg, fg, key, more, drawn, stamps, pictures, late in plans:
+    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints in plans:
         if late:  # (within the frame that has just been put in its new place)
             draw.rectangle((cover[0], cover[1], cover[2] - 1, cover[3] - 1), fill=bg)
-        items += [(x, base, text, font, fg) for x, base, text, font in drawn]
+        items += [(x, base, text, font, tints.get(n, fg)) for n, (x, base, text, font) in enumerate(drawn)]
         if parts is not None:
-            parts.append({"key": key, "cover": cover, "more": list(more), "stamps": stamps, "bg": bg, "fg": fg, "lines": drawn})
+            parts.append({"key": key, "cover": cover, "more": list(more), "stamps": stamps, "bg": bg, "fg": fg, "lines": drawn, "tints": tints})
     if _use_gdi:
         return gdi_text.draw(out, items)
     for x, base, text, font, fg in items:

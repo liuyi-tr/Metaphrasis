@@ -76,6 +76,8 @@ class _Block:
         rows = []   # per line of the translation: its first character, one past its last, its top and bottom
         stamps = [(after, tuple(box)) for after, box in part.get("stamps") or ()]  # pictures carried along in the text
         self.stamped = set()  # the cells that are such pictures: they come out like characters, but as they are
+        tints = part.get("tints") or {}   # pieces written in a colour of their own (render._tints): {number in "lines": colour}
+        self.tinted = []      # ... their characters: [(cell, colour)]
         for n, (x, base, text, font) in enumerate(part["lines"]):
             ascent, descent = (font.ascent, font.descent) if hasattr(font, "ascent") else font.getmetrics()
             top, bottom = base - ascent, base + descent
@@ -87,6 +89,8 @@ class _Block:
                     cells.append(box)
             for i, ch in enumerate(text):
                 if not ch.isspace():
+                    if n in tints:
+                        self.tinted.append((len(cells), tuple(tints[n][:3])))
                     cells.append((edges[i] - 1, top, edges[i + 1] + 1, bottom))
             for after, box in stamps:
                 if after == n:
@@ -138,6 +142,9 @@ class _Block:
         self.light = Image.new("RGB", self.size, LIGHT_ON_DARK if dark_page else LIGHT)
         self.plain = Image.new("RGB", self.size, self.fg)
         self.fresh = Image.new("RGB", self.size, _mix(self.fg, (235, 248, 255) if dark_page else LIGHT, TINT))
+        for cell, colour in self.tinted:  # (a word in a colour of its own comes out in that colour, with the same light on it)
+            ImageDraw.Draw(self.plain).rectangle(self.cells[cell], fill=colour)
+            ImageDraw.Draw(self.fresh).rectangle(self.cells[cell], fill=_mix(colour, (235, 248, 255) if dark_page else LIGHT, TINT))
         self.inner = (self.cover[0], self.cover[1], self.cover[2] + 1, self.cover[3] + 1)  # the block's cover, within its small picture
         self.solid = self.ink.point(lambda v: 255 if v else 0)                            # every pixel of its characters
         # the front the original gives way across (see _given): one band of the small picture to each line of the
