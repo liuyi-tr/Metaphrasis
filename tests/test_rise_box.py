@@ -37,6 +37,8 @@ assert inputbox.typing(0, "好") == [(0, ord("好"), 4), (0, ord("好"), 6)] and
 for bad in ("a\nb", "a\rb", "a\tb", "\x1b", "\x7f", "\U0001F600"):
     assert inputbox.typing(0, bad) is None and inputbox.type_over(0, bad) is False, repr(bad)
 assert inputbox.typing(-1, "a") is None
+# (and the keys that only move the caret on, over what stays in the box: the Right arrow, with nothing held)
+assert inputbox.steps(2) == [(0x27, 0, 1), (0x27, 0, 3), (0x27, 0, 1), (0x27, 0, 3)] and inputbox.steps(0) == []
 print("1 OK the keys for one change: old characters stepped over, new ones typed as themselves; never a line end, a tab or a control character")
 
 made, stop = {}, threading.Event()
@@ -97,7 +99,12 @@ try:
     # 3 ---- the whole of it against this box: asked through Windows, changed at the caret (here by messages)
     class Real(rise.Feed):
         def __init__(self):
-            self.caret, self.counts = 0, []
+            self.caret, self.counts, self.steps = 0, [], []
+
+        def step(self, count):
+            self.caret += count
+            self.steps.append(count)
+            return True
 
         def look(self):
             state = session.box_state()
@@ -132,11 +139,41 @@ try:
     assert len(job.marks) == len(job.pieces) and job.rows == len(at_once) and len(job.lines) == job.rows
     print("3 OK put into a real box bit by bit: %d lines kept while the typing was within them, then one more at a time up to %d; laid out as when put in at once"
           % (were, len(at_once)))
+
+    # 4 ---- a text of several lines in this box, line for line (rise.Lines). What the box says of its line ends: one
+    # character each, and counted as one when it is asked where its first n characters end
+    ZHL = ["今天把这个小工具从头到尾检查了一遍，截图翻译和输入框转换都试了很多种情况。", "有问题的地方先写测试再修。", "* 修完全部测试通过才算数。"]
+    ENL = ["Today I went through this little tool from start to finish and tried lots of cases.", "Where there were problems, I wrote tests first and then fixed them.",
+           "* It only counts once all tests pass after the fix."]
+    replace(0, -1, "\r".join(ENL))
+    at_once = [tuple(round(v) for v in line) for line in session.box_state()[1]]
+    replace(0, -1, "\r".join(ZHL))
+    text, lines, rect = session.box_state()
+    assert "\r\n" not in text and rise.even(text) == "\n".join(ZHL), repr(text[:60])
+    tops = [round(line[1]) for line in lines]
+    assert tops == sorted(set(tops)), "the lines are not said from the top down, one for each"
+    ends = [session.box_end(n) for n in range(1, len("\n".join(ZHL)) + 1)]
+    assert all(ends), "the box did not say where some of its characters end"
+    rows = [min(range(len(tops)), key=lambda i: abs(tops[i] - end[0])) for end in ends]
+    assert rows[0] == 0 and rows[-1] == len(tops) - 1 and all(b in (a, a + 1) for a, b in zip(rows, rows[1:])), rows
+    at = len(ZHL[0])       # (the first line of the text ends with its last character; the line end is on that line still; what comes after it begins the next)
+    assert rows[at - 1] == rows[at] == rows[at + 1] - 1 and ends[at + 1][1] < ends[at - 1][1], "the character after a line end is not at the beginning of the next line"
+    were = len(lines)
+    feed = Real()
+    job = rise.job(feed, "\r\n".join(ZHL), "\r\n".join(ENL))                   # (as the text is copied: a line end is two characters there)
+    how = job.run(lambda: 10 ** 6)
+    final = session.box_state()
+    assert isinstance(job, rise.Lines) and how == "done" and rise.even(final[0]) == "\n".join(ENL), (how, final[0][:60])
+    assert job.early == 0 and feed.steps == [1, 3], ("the box changed its height when it should not have", [were] + feed.counts, feed.steps)
+    steps = [b - a for a, b in zip([were] + feed.counts, feed.counts) if b != a]
+    assert steps and all(step == 1 for step in steps) and feed.counts[-1] == len(at_once) > were, (were, len(at_once), steps)
+    assert [tuple(round(v) for v in line) for line in final[1]] == at_once, "not laid out as when put in at once"
+    print("4 OK several lines put into a real box line for line: its line ends stayed, %d lines of the box became %d, one more at a time" % (were, len(at_once)))
 finally:
     taken = taken or u.GetForegroundWindow() == made["box"]
     session.close()
     stop.set()
     time.sleep(0.05)
 assert not taken, "the check's own control became the window in front: it took the keyboard from whoever is at the computer"
-print("4 OK the check's control was never the window in front")
+print("5 OK the check's control was never the window in front")
 print("ALL OK")

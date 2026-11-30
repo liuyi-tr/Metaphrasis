@@ -1908,14 +1908,15 @@ class App:
 
             # A trial, off unless switched on in the tray menu (see rise.py): the answer is put into the box bit by
             # bit, a little ahead of the typing that is shown, so that what is above the box rises with the typing, a
-            # line at a time, instead of all at once. Only a conversion of all the box holds, of plain running text;
-            # where it cannot be done that way, or does not get to the end, the usual way puts the answer in
+            # line at a time, instead of all at once. Only a conversion of all the box holds, of plain running text
+            # (several lines of it go in line for line, when the answer has the lines the text had); where it cannot
+            # be done that way, or does not get to the end, the usual way puts the answer in
             how = None
             if self.rise and all_of_it and at_box():
                 import rise
                 job = veil = None
                 if rise.suits(text, out):
-                    job = rise.Rise(rise.BoxFeed(session, place), text, out)
+                    job = rise.job(rise.BoxFeed(session, place), text, out)
                     veil = look.rising(job)
                 if veil:
                     ui(self._convert_note, None)

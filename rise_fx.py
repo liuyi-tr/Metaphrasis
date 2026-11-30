@@ -10,7 +10,10 @@ the typing goes, thinning out over a few pixels, so that the new letters come up
 Where the box's lines are is asked of the box by rise.Rise (the veil reads what that has noted): when the box has
 grown by a line, the veil is laid anew on the lines as they stand now. Between the box growing and that being known
 a moment passes; what shows through in that moment is the word that began the new line, and the typing is taken to
-have that word out at once, so that nothing is covered again that has been seen."""
+have that word out at once, so that nothing is covered again that has been seen.
+
+A text of several lines goes in line for line (rise.Lines). Then the veil lies only over the line of the text that is
+being typed: the lines of the text after it are still in the box as they always were, and are the screen's own too."""
 import logging
 import time
 
@@ -34,19 +37,28 @@ def bands(lines):
     return found
 
 
-def place(marks, shown, left):
-    """(row, x) where the typing stands when `shown` characters of the answer are out. marks: what rise.Rise has
-    noted, [(characters, row, x, ...)]; left: where a line of the box begins. Between two notes it moves evenly; a
-    piece that began a new line is typed from the beginning of that line."""
+def standing(marks, shown, left):
+    """(row, x, span) where the typing stands when `shown` characters of the answer are out. marks: what rise.Rise
+    has noted, [(characters, row, x, ...)]; left: where a line of the box begins. Between two notes it moves evenly; a
+    piece that began a new line is typed from the beginning of that line. span: of a text of several lines (see
+    rise.Lines), which lines of the box the line being typed takes up, as its note says (it also says where that line
+    begins on the left); None for a text of one line, which takes up all of them."""
     before = (0, 0, left)
     for mark in marks:
         if shown < mark[0]:
             part = (shown - before[0]) / (mark[0] - before[0])
+            span = mark[4] if len(mark) > 4 else None
             if mark[1] == before[1]:
-                return mark[1], before[2] + (mark[2] - before[2]) * part
-            return mark[1], left + (mark[2] - left) * part
+                return mark[1], before[2] + (mark[2] - before[2]) * part, span
+            begins = span[4] if span else left
+            return mark[1], begins + (mark[2] - begins) * part, span
         before = mark
-    return before[1], before[2]
+    return before[1], before[2], (before[4] if len(before) > 4 else None)
+
+
+def place(marks, shown, left):
+    """(row, x) where the typing stands (see standing)."""
+    return standing(marks, shown, left)[:2]
 
 
 class Shade:
@@ -64,13 +76,23 @@ class Shade:
         ramp.putdata([round(255 * ((i + 1) / self.edge) ** 1.5) for i in range(self.edge)])
         self.ramp = ramp
 
+    @staticmethod
+    def was(j, span):
+        """Which of the lines there were at first shows on line j of the box as it is now: the same one for a text
+        of one line; for a line of a text of several, counted from where that line began then. None: a line that
+        has come since."""
+        if not span:
+            return j
+        return span[2] + j - span[0] if 0 <= j - span[0] < span[3] else None
+
     def band(self, j, tall, x):
-        """The veil over line j of the box (`tall` pixels high) when the typing on that line stands at x: nothing left
+        """The veil over a line of the box (`tall` pixels high) when the typing on that line stands at x: nothing left
         of x but the last few pixels before it, where it thins out; all of the line from x on. x None: all of it.
-        The old text of that line where there was one, paper where there was none."""
+        j: which of the lines there were at first it shows (see was): the old text of that one; paper when there
+        was none."""
         tall = max(1, int(tall))
         piece = Image.new("RGB", (self.width, tall), self.paper)
-        if j < len(self.old):
+        if j is not None and 0 <= j < len(self.old):
             piece.paste(self.old[j].crop((0, 0, self.width, min(tall, self.old[j].height))), (0, 0))
         if x is None:
             cover = Image.new("L", (self.width, tall), 255)
@@ -83,15 +105,17 @@ class Shade:
         piece.putalpha(cover)
         return piece
 
-    def frame(self, lines, row, x):
+    def frame(self, lines, row, x, span=None):
         """The whole layer for the box's lines as they are now ([(left, top, right, bottom)], in the layer's terms),
         the typing standing on line `row` at x: clear over the lines above it, the veil from x on over that line and
-        over all of those below it."""
+        over all of those below it. span (see standing): of a text of several lines, the veil goes no further down
+        than the line of the text that is being typed; what comes after it is in the box as it always was."""
         whole = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0))
+        last = span[1] if span else len(lines) - 1
         for j, (top, bottom) in enumerate(bands(lines)):
-            if j >= row:
+            if row <= j <= last:
                 top, bottom = round(top), round(bottom)
-                whole.paste(self.band(j, bottom - top, x if j == row else None), (0, top))
+                whole.paste(self.band(self.was(j, span), bottom - top, x if j == row else None), (0, top))
         return whole
 
 
@@ -167,19 +191,19 @@ class Veil(layered.LayeredAnimation):
         self.last = now
         if (self.ended == "done" and self.out >= len(job.new)) or now - self.moved > self.STALL:
             return None
-        row, x = place(marks, self.out, job.left or min(line[0] for line in self.old_lines))
+        row, x, span = standing(marks, self.out, job.left or min(line[0] for line in self.old_lines))
         mine = [(l - self.area[0], t - self.area[1], r - self.area[0], b - self.area[1]) for l, t, r, b in lines]
-        key = tuple((round(line[1]), round(line[3])) for line in mine)
+        key = (tuple((round(line[1]), round(line[3])) for line in mine), span)
         x -= self.area[0]
         updates = []
         if key != self.key or row != self.row:
-            updates.append((0, 0, self.width, self.height, layered.premultiplied_bgra(self.shade.frame(mine, row, x))))
+            updates.append((0, 0, self.width, self.height, layered.premultiplied_bgra(self.shade.frame(mine, row, x, span))))
             self.key, self.row = key, row
         elif row < len(mine):
             top, bottom = (round(v) for v in bands(mine)[row])
             top, bottom = max(0, top), min(self.height, bottom)
             if bottom > top:
-                piece = self.shade.band(row, round(bands(mine)[row][1]) - round(bands(mine)[row][0]), x)
+                piece = self.shade.band(self.shade.was(row, span), round(bands(mine)[row][1]) - round(bands(mine)[row][0]), x)
                 piece = piece.crop((0, top - round(bands(mine)[row][0]), self.width, bottom - round(bands(mine)[row][0])))
                 updates.append((0, top, self.width, bottom, layered.premultiplied_bgra(piece)))
         return 1.0, updates

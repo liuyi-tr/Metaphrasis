@@ -123,4 +123,56 @@ try:
 finally:
     layered.LayeredAnimation.__init__ = real
 print("5 OK the veil follows the box: never past what is in it, anew when it has grown, gone when the typing is at its end")
+
+# 6 ---- a text of several lines goes in line for line (rise.Lines): its notes say which of the box's lines the line
+# being typed takes up now, and which of the lines there were at first it took up then. The veil lies only over that
+# line of the text: the lines after it are still as they were in the box itself, and are the screen's own
+FIRST, SECOND = (0, 0, 0, 1, 10.0), (1, 1, 1, 1, 22.0)      # (the second line of the text begins further in)
+marks = [(5, 0, 60.0, 3, FIRST), (10, 0, 110.0, 3, FIRST), (13, 1, 30.0, 3, SECOND), (20, 1, 90.0, 3, SECOND)]
+assert rise_fx.standing(marks, 2.5, 10) == (0, 35.0, FIRST) and rise_fx.place(marks, 2.5, 10) == (0, 35.0)
+assert rise_fx.standing(marks, 10, 10) == (1, 22.0, SECOND)                   # (the first line is typed: on to the second, from where that begins)
+assert rise_fx.standing(marks, 11.5, 10) == (1, 26.0, SECOND) and rise_fx.standing(marks, 99, 10) == (1, 90.0, SECOND)
+assert rise_fx.standing([(5, 0, 60.0, 3)], 2.5, 10) == (0, 35.0, None) and rise_fx.standing([], 3, 10) == (0, 10, None)
+# the typing on the second of three lines of the text, each of them one line of the box: only that one is under the veil
+frame = shade.frame(old_lines, 1, 200, (1, 1, 1, 1, 10.0))
+alpha = frame.getchannel("A")
+assert alpha.crop((0, 0, W, 121)).getextrema() == (0, 0) and alpha.crop((0, 142, W, H)).getextrema() == (0, 0), "a line of the text that is not being typed is covered"
+assert alpha.crop((200, 121, W, 142)).getextrema() == (255, 255) and alpha.crop((0, 121, 180, 142)).getextrema() == (0, 0)
+assert frame.convert("RGB").crop((200, 121, W, 142)).tobytes() == old.crop((200, 121, W, 142)).tobytes()
+# that line of the text has grown to two lines of the box (the box grew upwards by one): its first line shows its old
+# text where it is now, the line that has come since is paper, and the line of the text after it is not touched
+four = [(10, 79 + i * PITCH, 380, 79 + i * PITCH + 20) for i in range(4)]
+frame = shade.frame(four, 1, 100, (1, 2, 1, 1, 10.0))
+alpha, seen = frame.getchannel("A"), frame.convert("RGB")
+assert alpha.crop((0, 0, W, 100)).getextrema() == (0, 0) and alpha.crop((0, 142, W, H)).getextrema() == (0, 0)
+assert seen.crop((100, 100, W, 121)).tobytes() == old.crop((100, 121, W, 142)).tobytes(), "not the old text of that line where the line is now"
+assert alpha.crop((0, 121, W, 142)).getextrema() == (255, 255) and [colour for _, colour in seen.crop((0, 121, W, 142)).getcolors()] == [PAPER]
+frame = shade.frame(four, 2, 150, (1, 2, 1, 1, 10.0))
+alpha = frame.getchannel("A")
+assert alpha.crop((0, 0, W, 121)).getextrema() == (0, 0) and alpha.crop((0, 142, W, H)).getextrema() == (0, 0) and alpha.crop((150, 121, W, 142)).getextrema() == (255, 255)
+# on the screen (what would be drawn): the veil goes by the line of the text the typing is in, and is laid anew when
+# the typing gets to the next
+layered.LayeredAnimation.__init__ = no_window
+try:
+    def drawn(update):
+        return Image.frombuffer("RGBA", (update[2] - update[0], update[3] - update[1]), update[4], "raw", "BGRA", 0, 1).getchannel("A")
+
+    one, two = (0, 0, 0, 1, 510.0), (1, 1, 1, 1, 510.0)
+    job = types.SimpleNamespace(new="x" * 40, left=510.0, marks=[(6, 0, 580.0, 3, one)], rows=3, lines=list(on_screen))
+    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0)
+    veil.prepare()
+    alpha, updates = veil.draw(0.0)
+    assert updates[0][:4] == (0, 0, W, H) and drawn(updates[0]).crop((0, 121, W, H)).getextrema() == (0, 0), "the lines of the text after the first are covered"
+    assert drawn(updates[0]).crop((20, 100, W, 121)).getextrema() == (255, 255)
+    for n in range(40):
+        veil.draw(0.02 + n / 60)
+    assert veil.typed() == 6
+    job.marks += [(7, 1, 510.0, 3, two), (15, 1, 600.0, 3, two)]                 # (over the line end, then the first word of the second line)
+    alpha, updates = veil.draw(1.0)
+    assert updates and updates[0][:4] == (0, 0, W, H), "the veil was not laid anew on the next line of the text"
+    assert drawn(updates[0]).crop((0, 0, W, 121)).getextrema() == (0, 0) and drawn(updates[0]).crop((0, 142, W, H)).getextrema() == (0, 0)
+    assert drawn(updates[0]).crop((150, 121, W, 142)).getextrema() == (255, 255)
+finally:
+    layered.LayeredAnimation.__init__ = real
+print("6 OK several lines: the veil lies only over the line of the text that is being typed, on the lines of the box it takes up now")
 print("ALL OK")

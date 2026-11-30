@@ -934,6 +934,18 @@ def caret_home():
     return _send([(0x11, 0, 0), (0x24, 0, _KEY_EXTENDED), (0x24, 0, _KEY_EXTENDED | _KEY_UP), (0x11, 0, _KEY_UP)])
 
 
+def steps(count):
+    """The keys that move the caret so many characters on, with nothing selected: the Right arrow, once for each
+    (over a line end that is in the box, over the beginning of a line that stays as it is)."""
+    return [key for _ in range(max(0, count)) for key in ((0x27, 0, _KEY_EXTENDED), (0x27, 0, _KEY_EXTENDED | _KEY_UP))]
+
+
+def caret_on(count):
+    """The caret moved so many characters on (see steps). False when nothing was sent. The caller has made sure the
+    keyboard is in the box and no key is held."""
+    return count >= 0 and _send(steps(count))
+
+
 def unselect(session, place, selected):
     """Take away a selection the program made itself (Ctrl+A) when nothing is going to replace it after all: left as
     it is, the next key the user typed would wipe the whole message. The caret goes to the end of the text (the Right

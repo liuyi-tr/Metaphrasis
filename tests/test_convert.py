@@ -866,18 +866,30 @@ import rise_fx
 UNITS = 30  # a line of the pretend box holds so many letters (a Chinese character counts for two)
 
 
-def units(text):
-    return sum(2 if ord(c) > 0x2E80 else 1 for c in text)
+def laid(whole):
+    """The pretend box's text laid out: for each character (its line, how far from the left it ends, in letters), and
+    how many lines there are. A line end ends its line and stands at the end of it."""
+    places, row, u = [], 0, 0
+    for c in whole:
+        if c == "\n":
+            places.append((row, u))
+            row, u = row + 1, 0
+            continue
+        w = 2 if ord(c) > 0x2E80 else 1
+        if u + w > UNITS:
+            row, u = row + 1, 0
+        u += w
+        places.append((row, u))
+    return places, row + 1
 
 
 def box_state(self):
     whole, r = world["whole"], world["rect"]
     if whole is None or r is None:
         return None
-    rows = max(1, -(-units(whole) // UNITS))
-    last = units(whole) - (rows - 1) * UNITS
-    lines = [(r[0] + 8.0, r[3] - 6 - (rows - i) * 20.0, r[0] + 8 + (UNITS if i < rows - 1 else last) * 9.0, r[3] - 7 - (rows - i - 1) * 20.0)
-             for i in range(rows)]
+    places, rows = laid(whole)
+    ends = [max((u for row, u in places if row == i), default=0) for i in range(rows)]
+    lines = [(r[0] + 8.0, r[3] - 6 - (rows - i) * 20.0, r[0] + 8 + ends[i] * 9.0, r[3] - 7 - (rows - i - 1) * 20.0) for i in range(rows)]
     return whole, (lines if world.get("lines", True) else []), (r[0], r[3] - 12 - rows * 20, r[2], r[3])
 
 
@@ -885,12 +897,20 @@ def box_end(self, count):
     whole, r = world["whole"], world["rect"]
     if whole is None or not 1 <= count <= len(whole):
         return None
-    rows, u = max(1, -(-units(whole) // UNITS)), units(whole[:count])
-    row = (u - 1) // UNITS
-    return r[3] - 6 - (rows - row) * 20.0, r[0] + 8 + ((u - 1) % UNITS + 1) * 9.0
+    places, rows = laid(whole)
+    row, u = places[count - 1]
+    return r[3] - 6 - (rows - row) * 20.0, r[0] + 8 + u * 9.0
 
 
 FakeSession.box_state, FakeSession.box_end = box_state, box_end
+
+
+def fake_step(count):
+    assert world["window"] == BOX and world["on"] == "box" and not world["holding"], "the caret was moved while the box did not have the keyboard"
+    world["caret"] += count
+    keys.append("on %d" % count)
+    story.append("caret on")
+    return True
 
 
 def fake_type_over(eat, text):
@@ -942,7 +962,7 @@ class FakeVeil:  # what lies over the box's text while the answer goes in: here 
 
 
 ib_typing = ib.typing
-ib.type_over, ib.caret_home, rise_fx.Veil = fake_type_over, fake_home, FakeVeil
+ib.type_over, ib.caret_home, ib.caret_on, rise_fx.Veil = fake_type_over, fake_home, fake_step, FakeVeil
 real_frame, convert_fx.window_frame = convert_fx.window_frame, lambda window: None
 PLAIN = "今天先到这里，明天上午我再把剩下的部分发给你。"
 ANSWER = "Let's stop here for today. I'll send you the rest tomorrow morning."
@@ -961,8 +981,17 @@ go(real_whole=PLAIN)
 assert story == TAKING + ["veil up", "Ctrl+Home", "typed", "veil goes"], story
 assert keys == ALL + ["Ctrl+Home"] + ["typed"] * len(rise.words(ANSWER)) and world["whole"] == ANSWER and world["pasted"] is None, (keys, world["whole"])
 assert world["clipboard"] == "旧的剪贴板内容" and not toasts and not errors, (world["clipboard"], toasts, errors)
-# ... not an answer with a line end in it (typed into a chat box, that would send the message), nor one with a
-# character a box may take for a command: those go in the usual way, with nothing typed
+# a text of several lines whose answer has the same lines goes in line for line: the line ends that are in the box stay
+# (the caret steps over them: none is typed, none pasted), and what a line and its answer begin with alike stays too
+SEVERAL = "今天先到这里。\n\n* 明天上午我再把剩下的部分发给你。"
+ANSWERS = "Let's stop here for today.\n\n* I'll send you the rest tomorrow morning."
+reset(selection="", copied=None, whole=SEVERAL, answer=ANSWERS)
+go(real_whole=SEVERAL)
+assert story == TAKING + ["veil up", "Ctrl+Home", "typed", "caret on", "typed", "veil goes"], story
+assert world["whole"] == ANSWERS and world["pasted"] is None and world["clipboard"] == "旧的剪贴板内容" and not toasts and not errors, (world["whole"], toasts, errors)
+assert [key for key in keys if key.startswith("on ")] == ["on 4"] and keys.count("typed") == len(rise.words("Let's stop here for today.")) + len(rise.words("I'll send you the rest tomorrow morning.")), keys
+# ... not an answer with other lines than the text has (a line end is never typed: in a chat box that would send the
+# message), nor one with a character a box may take for a command: those go in the usual way, with nothing typed
 for answer in ("First line.\nSecond line.", "Ask @someone about the rest.", "- " + ANSWER):
     reset(selection="", copied=None, whole=PLAIN, answer=answer)
     go(real_whole=PLAIN)
@@ -996,7 +1025,7 @@ reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
 go(real_whole=PLAIN)
 assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and "veil up" not in story, keys
 convert_fx.window_frame = real_frame
-print("5b OK the trial: off unless switched on; then all of a box of plain running text goes in bit by bit behind a veil, with no paste; anything else, and any box that cannot be asked, goes the usual way; it stops at once when the user leaves, and the usual way finishes it when they are back")
+print("5b OK the trial: off unless switched on; then all of a box of plain running text goes in bit by bit behind a veil, with no paste (several lines line for line, their line ends left in the box); anything else, and any box that cannot be asked, goes the usual way; it stops at once when the user leaves, and the usual way finishes it when they are back")
 
 # ---------- 6) history only when turned on; tray entry ----------
 settings.set_option("save_history", "true")
