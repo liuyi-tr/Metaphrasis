@@ -925,4 +925,25 @@ parts = []
 render.render_translation(page30, [lines30[0]], [NS(line_ids=[0], translation="创建并编辑了 tests_delete.py，运行了一条命令")], {}, lang="zh", parts=parts)
 assert len(parts[0]["lines"]) == 1 and not parts[0]["tints"], parts[0]
 print("30 OK what a translation keeps as it stands, and stood in the picture in a colour of its own, keeps that colour")
+# 31 ---- a line that is grey, with one number in it in black (the time and date under a post, and how often it was
+# seen): the block's colour is that of most of its text. It was that of its darkest: all of the line came out black,
+# and with words keeping their own colour (30), the number and the date were grey among black words (a real case)
+PALE31, DARK31 = (83, 100, 113), (15, 20, 25)
+f15 = gdi_text.font(15, False, "latin")
+first31, count31, last31 = "4:47 AM · Nov 30, 2026 · ", "19K", " Views"
+x31 = round(30 + f15.getlength(first31))
+x31b = round(x31 + f15.getlength(count31))
+end31 = round(x31b + f15.getlength(last31))
+page31 = gdi_text.draw(white, [(30, 60, first31, f15, PALE31), (x31, 60, count31, f15, DARK31), (x31b, 60, last31, f15, PALE31)])
+line31 = [OcrLine(0, first31 + count31 + last31, (30, 47, end31, 65))]
+parts = []
+out31 = render.render_translation(page31, line31, [NS(line_ids=[0], translation="上午 4:47 · 2026 年 11 月 30 日 · 19K 次查看")], {}, lang="zh", parts=parts)
+pieces = {text.strip(): (n, x, font) for n, (x, _, text, font) in enumerate(parts[0]["lines"])}
+assert near30(parts[0]["fg"], PALE31), ("the block is not in the colour of most of its text", parts[0]["fg"])
+assert "19K" in pieces and near30(parts[0]["tints"][pieces["19K"][0]], DARK31) and len(parts[0]["tints"]) == 1, (list(pieces), parts[0]["tints"])
+begins = parts[0]["lines"][0][0]
+assert near30(colour_of(out31, (begins, 48, begins + 30, 66)), PALE31), colour_of(out31, (begins, 48, begins + 30, 66))
+count = pieces["19K"]
+assert near30(colour_of(out31, (count[1], 48, count[1] + count[2].getlength("19K"), 66)), DARK31)
+print("31 OK a block is in the colour of most of its text; a word of it in another colour keeps its own")
 print("ALL OK")

@@ -13,7 +13,7 @@ import types
 import unicodedata
 from functools import lru_cache
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 try:
     import gdi_text
@@ -878,6 +878,35 @@ def _ink_colour(img, box, bg):
     return _median_color(ink[-max(1, len(ink) * 3 // 10):])
 
 
+def _most_of(img, members, bg, fg):
+    """The colour most of a block's text is in, when that is clearly another than fg (what _colors gave: the colour of
+    the block's strongest ink); else fg itself, untouched.
+
+    A line that is grey with one number in it in black has its strongest ink in that number, and all of it was
+    written in black. Each letter is taken by its own strongest part (the pixels as strong as the strongest within
+    a letter's reach of them), whatever tone the letter is in; the colour most of those have is the block's."""
+    cores = []
+    for m in members:
+        x0, y0, x1, y1 = (int(v) for v in m.box)
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            continue
+        part = img.crop((max(0, x0), max(0, y0), min(img.width, x1), min(img.height, y1))).convert("RGB")
+        r, g, b = ImageChops.difference(part, Image.new("RGB", part.size, tuple(bg[:3]))).split()
+        far = ImageChops.lighter(ImageChops.lighter(r, g), b)
+        most = far.getextrema()[1]
+        if most < 40:
+            continue
+        near = far.filter(ImageFilter.MaxFilter(5))
+        core = ImageChops.subtract(near, far.point(lambda v: min(255, int(v * 1.25)))).point(lambda v: 255 if v == 0 else 0)
+        core = ImageChops.multiply(core, far.point(lambda v: 255 if v >= 0.3 * most else 0))
+        pixels = [p for p, c in zip(part.getdata(), core.getdata()) if c]
+        cores += pixels[::max(1, len(pixels) // 4000)]
+    if len(cores) < 20:
+        return fg
+    usual = _median_color(cores)
+    return tuple(usual[:3]) if max(abs(usual[c] - fg[c]) for c in range(3)) > 48 else fg
+
+
 def _tints(img, members, translation, bg, fg):
     """What of a block keeps a colour of its own: [(a piece of the translation, its colour)], in the order the pieces
     stand in the translation.
@@ -1054,6 +1083,9 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         if key not in memo:
             memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
         (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
+        if ("most", key) not in memo:
+            memo["most", key] = _most_of(img, members, bg, fg)
+        fg = memo["most", key]  # (the colour of most of the block's text: see _most_of)
         margin = max(2, pad)
         if len(members) == 1:
             # single line: may use the same-coloured empty space to the right (both sides when centred). Where that
