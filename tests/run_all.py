@@ -6,7 +6,8 @@
 Windows only, like the program. Needs the program's own requirements installed (install.bat) and nothing else.
 No API key is needed and nothing is sent anywhere: the providers are local stand-ins. Settings, history and logs are
 written to temporary folders, never to the program's folder. Several suites open windows for a moment or register
-global hotkeys; they give everything back when they end.
+global hotkeys; they give everything back when they end. Those windows come to the front for an instant: while the
+computer is in use, run tests\\run_quiet.py instead (the same suites, out of sight, taking the keyboard from nobody).
 
 These are the working checks the program was developed against, kept as they were written: one script per round of
 work, plain asserts, a line printed for every group that holds. A suite passes when it ends with exit code 0."""

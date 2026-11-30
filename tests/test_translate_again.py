@@ -62,6 +62,9 @@ fanyi.ResultOverlay.retranslate, fanyi.ResultOverlay.close = again, close
 app = fanyi.App()
 app._start_hotkeys()
 app._run_job = lambda job, cfg: None      # (no translation is asked for here)
+# (... and so no key is needed for it: on a computer where none is filled in yet, "translate again" would stop at
+# asking for one, and this check, run there, said the next translation was never begun)
+app._checked_config = lambda: cfg
 toasts, errors = [], []
 app.toast = lambda text, *a, **k: toasts.append(text)
 app.show_error = lambda message, *a, **k: errors.append(message)
