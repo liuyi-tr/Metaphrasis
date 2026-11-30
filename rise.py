@@ -98,8 +98,9 @@ class Rise:
     """One conversion put in bit by bit. run() does it, on the caller's thread; meanwhile `marks`, `rows` and `rect`
     say how far the box has got, for whoever shows the typing:
 
-    marks: [(characters of the answer in the box, row they end on counted from the first, x where they end)], one
-           for each piece put in, in order. rows: how many lines the box has now. rect: where the box is now.
+    marks: [(characters of the answer in the box, row they end on counted from the first, x where they end, how
+           many lines the box had then)], one for each piece put in, in order. rows: how many lines the box has now.
+           lines: where they are, as last seen. rect: where the box is now. left: where its text begins.
     """
     AHEAD = 1             # how many pieces the box is kept ahead of the typing that is shown
     FULL, KEPT = 0.75, 0.25   # while the old lines last, the last line is kept between a quarter and three quarters full
@@ -152,7 +153,7 @@ class Rise:
             x = end[1]
         else:                    # (the box does not say where: the end of its last line, which it is once the old text is gone)
             row, x = len(tops) - 1, now["lines"][-1][2]
-        self.marks.append((self.in_box, row, x))
+        self.marks.append((self.in_box, row, x, self.rows))
         if before and self.rows != before:
             if self.rows == before + 1 and self.tail == 0 and before >= self.rows_were:
                 self.grown.append((piece, before, self.rows))
