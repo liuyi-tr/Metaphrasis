@@ -3,7 +3,9 @@
 The box here is a real one: a rich edit control of this check's own, far off the screen, asked through Windows' own
 automation, the way any program's box is asked (all its text and its lines in one go; where its first n characters
 end). It never has the keyboard and no key is pressed: the control is changed by messages to it, and the keys the
-program would send are only looked at as a list."""
+program would send are only looked at as a list. The control is made so that Windows never makes it the window in
+front: whoever is at the computer goes on typing where they were (the first version of this check took the keyboard
+from them for its few seconds; that is checked for now)."""
 from _app import APP
 
 import ctypes
@@ -20,6 +22,7 @@ u.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR
                               wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
 u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 u.SendMessageW.restype = ctypes.c_ssize_t
+u.GetForegroundWindow.restype = wintypes.HWND
 k.GetModuleHandleW.restype = wintypes.HINSTANCE
 ctypes.WinDLL("Msftedit.dll")   # (the rich edit control: one that says where its lines are)
 ZH = "今天把这个小工具从头到尾检查了一遍，截图翻译和输入框转换都试了很多种情况。有问题的地方先写测试再修，修完全部测试通过才算数。"
@@ -37,11 +40,14 @@ assert inputbox.typing(-1, "a") is None
 print("1 OK the keys for one change: old characters stepped over, new ones typed as themselves; never a line end, a tab or a control character")
 
 made, stop = {}, threading.Event()
+in_front = u.GetForegroundWindow()
 
 
 def window():
-    made["box"] = u.CreateWindowExW(0x80, "RICHEDIT50W", "", 0x80000000 | 0x10000000 | 0x0004 | 0x00800000, -3000, -3000, 420, 420, None, None,
+    # (never to be activated, and shown without being activated: the keyboard stays where it is)
+    made["box"] = u.CreateWindowExW(0x08000000 | 0x80, "RICHEDIT50W", "", 0x80000000 | 0x0004 | 0x00800000, -3000, -3000, 420, 420, None, None,
                                     k.GetModuleHandleW(None), None)
+    u.ShowWindow(made["box"], 4)
     msg = wintypes.MSG()
     while not stop.is_set():
         while u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
@@ -55,6 +61,7 @@ threading.Thread(target=window, daemon=True).start()
 while "box" not in made:
     time.sleep(0.01)
 time.sleep(0.2)
+taken = u.GetForegroundWindow() == made["box"]
 
 
 def text_now():
@@ -126,7 +133,10 @@ try:
     print("3 OK put into a real box bit by bit: %d lines kept while the typing was within them, then one more at a time up to %d; laid out as when put in at once"
           % (were, len(at_once)))
 finally:
+    taken = taken or u.GetForegroundWindow() == made["box"]
     session.close()
     stop.set()
     time.sleep(0.05)
+assert not taken, "the check's own control became the window in front: it took the keyboard from whoever is at the computer"
+print("4 OK the check's control was never the window in front")
 print("ALL OK")
