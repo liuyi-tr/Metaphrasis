@@ -779,12 +779,13 @@ _TAIL_GONE = re.compile(r"\s*[%s\uff1e\u3009\u300b\u02c5\u02c4\u25be\u25bc\u25b8
 
 
 def _text_end(img, line):
-    """Where a line's own text ends, when the OCR took a small sign standing after it (the little arrow at the end of a
-    row that opens something, a cross) for the line's last character; None when the line does not end like that.
+    """Where a line's own text ends, and the box of the small sign standing after it, when the OCR took that sign (the
+    little arrow at the end of a row that opens something, a cross) for the line's last character: (x, box); None
+    when the line does not end like that.
 
     As _text_start, at the other end. The picture shows it: the text, a gap, then a small blot that ends the box. The
     model, which sees the picture, leaves such a sign out of its translation, for it is no text; covered with the
-    line, it was gone. The line ends where its text ends, and the sign is left standing as the picture has it."""
+    line, it was gone. The line ends where its text ends, and the sign is the picture's (see _before_sign)."""
     text = line.text.rstrip()
     if not (text[-1:] in _TAILS + _LOW_TAILS and text[-2:-1].isspace() and text[:-2].strip()):
         return None
@@ -823,21 +824,27 @@ def _text_end(img, line):
         letters = sum(1 for row in rows if any(row[:x + 1]))
         if tall > 0.45 * letters:
             return None
-    return left + x + 2  # (the OCR's own boxes end a pixel after the ink: the same here)
+    # (the OCR's own boxes end a pixel after the ink: the same here. The sign: its columns, and one more on either side)
+    return left + x + 2, (left + gap, y0, min(img.width, left + mark + 2), y1)
 
 
 def _before_sign(img, members, memo):
-    """A block of one line, ending where its own text ends (see _text_end): (the line, without the sign after it; was
-    there one). Lines of a paragraph are returned as they came: what a paragraph covers is all of its lines, and a
-    sign after one of them would be under it either way."""
+    """A block of one line, ending where its own text ends (see _text_end): (the line, without the sign after it; the
+    box of that sign, None when there is none). Lines of a paragraph are returned as they came: what a paragraph
+    covers is all of its lines, and a sign after one of them would be under it either way.
+
+    The sign is then carried along with the line as a picture, the way a tag in a frame is (see _carried): it goes
+    where the translation ends, as far after it as a word would. Left where it stood, it was by itself in the middle
+    of the row after a translation shorter than the line, and a longer one had to be made small to end before it."""
     if len(members) != 1:
-        return members, False
+        return members, None
     ends, m = memo.setdefault("text ends", {}), members[0]
     if m.id not in ends:
         ends[m.id] = _text_end(img, m)
-    if ends[m.id] is None or ends[m.id] <= m.box[0] + 2:
-        return members, False
-    return [types.SimpleNamespace(id=m.id, text=m.text.rstrip()[:-1].rstrip(), box=(m.box[0], m.box[1], ends[m.id], m.box[3]))], True
+    if ends[m.id] is None or ends[m.id][0] <= m.box[0] + 2:
+        return members, None
+    end, sign = ends[m.id]
+    return [types.SimpleNamespace(id=m.id, text=m.text.rstrip()[:-1].rstrip(), box=(m.box[0], m.box[1], end, m.box[3]))], sign
 
 
 def _kinds_apart(block, by_id, sizes):
@@ -951,7 +958,13 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         source = " ".join(m.text for m in members)
         translation = _strip_dup_bullets(members, translation)
         if sign and _TAIL_GONE.sub("", translation).strip():
-            translation = _TAIL_GONE.sub("", translation)  # (the sign still stands there: it is not written once more)
+            translation = _TAIL_GONE.sub("", translation)  # (the sign is the picture's: it is not written out as well)
+        if sign and len(tags) < len(_MARKS) and translation.strip():
+            # ... it is carried along as a picture, to where the translation ends (on the line's own baseline)
+            mark = _MARKS[len(tags)]
+            tags[mark] = types.SimpleNamespace(id=("sign", members[0].id), frame=sign)
+            memo["baselines"][("sign", members[0].id)] = memo["baselines"][members[0].id]
+            translation = translation.rstrip() + mark
         if normalize(source) == normalize(translation) or _sign_gone(source, translation) or _more_read(source, translation):
             continue
         # A translation without a single letter in it (a number, a sign) translates nothing. Where it is not what the

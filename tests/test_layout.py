@@ -753,13 +753,23 @@ ImageDraw.Draw(page26).line([(arrow[0], arrow[1]), (arrow[2], (arrow[1] + arrow[
 ImageDraw.Draw(page26).rounded_rectangle((20, 34, 620, 86), radius=10, outline=(210, 210, 210))
 line26 = [OcrLine(0, row + " >", (40, 47, arrow[2] + 2, 65))]
 around = (arrow[0] - 3, arrow[1] - 3, arrow[2] + 4, arrow[3] + 4)
-for answer in ("读取用户刚才那几次试验的日志", "读取用户刚才那几次试验的日志 >", "读取用户刚才那几次试验的日志 ›"):
+# ... and it goes where the translation ends, as a picture: after a translation shorter than the line it would else
+# stand by itself in the middle of the row, far from the words it belongs to (a real case); a longer one has the room
+# of the row beyond the arrow's old place, and need not be made small to end before it
+tight26 = ImageChops.difference(page26.crop((arrow[0] - 3, 44, arrow[2] + 4, 68)), Image.new("RGB", (arrow[2] - arrow[0] + 7, 24), (255, 255, 255))).getbbox()
+shape26 = page26.crop((arrow[0] - 3 + tight26[0], 44 + tight26[1], arrow[0] - 3 + tight26[2], 44 + tight26[3]))   # the arrow, as the picture has it
+for answer in ("读取试验日志", "读取试验日志 >", "读取试验日志 ›", "读取用户刚才亲手做的那几次试验留下来的全部日志记录", "读取用户刚才亲手做的那几次试验留下来的全部日志记录 >"):
     parts = []
     out26 = render.render_translation(page26, line26, [NS(line_ids=[0], translation=answer)], {}, lang="zh", parts=parts)
-    assert len(parts) == 1 and abs(round(parts[0]["lines"][0][0]) - 40) <= 3, [p["lines"] for p in parts]
-    assert unchanged(page26, out26, around), ("the arrow after the line was painted over, or written over", answer)
-    assert not unchanged(page26, out26, (40, 47, end26, 65)), "nothing was written where the words stood"
-    assert parts[0]["lines"][0][2].rstrip()[-1:] not in ">›", ("the arrow that still stands there was written once more", parts[0]["lines"][0][2])
+    assert len(parts) == 1 and len(parts[0]["lines"]) == 1 and abs(round(parts[0]["lines"][0][0]) - 40) <= 3, [p["lines"] for p in parts]
+    x, _, text, font = parts[0]["lines"][0]
+    ends = round(x + font.getlength(text))
+    assert text.rstrip()[-1:] not in ">›" and font.size == 14, ("the arrow was written out as a character, or the line made smaller for it", text, font.size)
+    after = out26.crop((ends + 2, 40, 618, 80))                          # (past the soft edge of the last character)
+    ink = ImageChops.difference(after, Image.new("RGB", after.size, (255, 255, 255))).getbbox()
+    assert ink is not None and ink[0] <= 9, ("the arrow does not stand right after the translation", answer, ink)
+    assert after.crop(ink).tobytes() == shape26.tobytes(), ("what stands after the translation is not the picture's own arrow", answer, ink)
+    assert parts[0]["stamps"], "the typing is not told of the arrow that goes with the line"
 # ... not so a line that simply ends in such a character with no space before it, or whose last word stands as close as
 # words do: that is text, and is covered and written as ever
 plain26 = gdi_text.draw(white, [(40, 60, "Press Ctrl+> to go on", f14, (60, 60, 60))])
@@ -767,7 +777,7 @@ edge26 = round(40 + f14.getlength("Press Ctrl+> to go on"))
 parts = []
 render.render_translation(plain26, [OcrLine(0, "Press Ctrl+> to go on", (40, 47, edge26, 65))], [NS(line_ids=[0], translation="按 Ctrl+> 继续")], {}, lang="zh", parts=parts)
 assert parts[0]["cover"][2] >= edge26 - 1 and "Ctrl+>" in parts[0]["lines"][0][2], parts[0]
-print("26 OK a small arrow after a line, read by the OCR as its last character, stays as the picture has it")
+print("26 OK a small arrow after a line, read by the OCR as its last character, is the picture's: it goes where the translation ends")
 # 27 ---- as much room before a line as after it makes it a centred label only when that room is shut in on both sides
 # by something that runs the height of the line: the edges of a button, of a field, of the picture. Where the room
 # ends at a small thing standing on the line's row (a sign before it, an arrow or a word after it), it is the space
@@ -839,11 +849,16 @@ page29 = gdi_text.draw(white, [(40, 60, head29, f14, (64, 64, 64))])
 for dx in (0, 1):                                              # (4 px tall, as in the real case, where a letter is 8 or 11)
     ImageDraw.Draw(page29).line([(end29 + 6 + dx, 55), (end29 + 10, 58 - dx), (end29 + 14 - dx, 55)], fill=(64, 64, 64), width=1)
 down29 = (end29 + 4, 51, end29 + 17, 61)
+tight29 = ImageChops.difference(page29.crop(down29), Image.new("RGB", (13, 10), (255, 255, 255))).getbbox()
+shape29 = page29.crop((down29[0] + tight29[0], down29[1] + tight29[1], down29[0] + tight29[2], down29[1] + tight29[3]))   # the arrow, as the picture has it
 for answer in ("读取了 2 个文件，运行了 2 条命令", "读取了 2 个文件，运行了 2 条命令 ˅", "读取了 2 个文件，运行了 2 条命令 v", "读取了 2 个文件，运行了 2 条命令 ∨"):
     parts = []
     out29 = render.render_translation(page29, [OcrLine(0, head29 + " v", (40, 47, end29 + 16, 65))], [NS(line_ids=[0], translation=answer)], {}, lang="zh", parts=parts)
-    assert len(parts) == 1 and unchanged(page29, out29, down29), ("the small arrow after the heading was painted over, or written over", answer)
-    assert parts[0]["lines"][0][2].rstrip().endswith("命令"), ("the arrow that still stands there was written once more", parts[0]["lines"][0][2])
+    x, _, text, font = parts[0]["lines"][0]
+    assert len(parts) == 1 and text.rstrip().endswith("命令"), ("the arrow, which is the picture's, was written out as a character", text)
+    after = out29.crop((round(x + font.getlength(text)) + 2, 40, 630, 80))        # (it goes where the translation ends: see 26)
+    ink = ImageChops.difference(after, Image.new("RGB", after.size, (255, 255, 255))).getbbox()
+    assert ink is not None and ink[0] <= 9 and after.crop(ink).tobytes() == shape29.tobytes(), ("the small arrow after the heading is gone, or is not the picture's own", answer, ink)
 # ... a letter that ends a line is a letter: as tall as letters are. It goes with the line, whatever becomes of it
 roman29 = gdi_text.draw(white, [(40, 60, "Read on in chapter V", f14, (64, 64, 64))])
 edge29 = round(40 + f14.getlength("Read on in chapter V"))
