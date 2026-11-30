@@ -736,4 +736,32 @@ parts = []
 render.render_translation(same25, rows25, [NS(line_ids=[0, 1], translation="\n".join(said25))], {}, lang="zh", parts=parts)
 assert [part["key"] for part in parts] == [(0, 1)], [part["key"] for part in parts]
 print("25 OK a heading and the smaller note under it, given as one block, are each set in their own size and colour")
+# 26 ---- a small sign after a line (the little arrow at the end of a row that opens something), which the OCR reads as
+# the line's last character: ">". The model, which sees the picture, leaves it out of its translation, for it is no
+# text. The line's cover took the arrow away with the words (a real case: "+42 −1 ›" came out without its arrow, and
+# so did a row of a list). The line ends where its words end: the arrow stays as the picture has it, and the
+# translation is written before it
+row = "Read the log of the trials the user just made"
+end26 = round(40 + f14.getlength(row))
+page26 = gdi_text.draw(white, [(40, 60, row, f14, (60, 60, 60))])
+arrow = (end26 + 8, 50, end26 + 13, 62)                     # where the arrow is drawn: a space after the words
+ImageDraw.Draw(page26).line([(arrow[0], arrow[1]), (arrow[2], (arrow[1] + arrow[3]) // 2), (arrow[0], arrow[3])], fill=(110, 110, 110), width=2)
+ImageDraw.Draw(page26).rounded_rectangle((20, 34, 620, 86), radius=10, outline=(210, 210, 210))
+line26 = [OcrLine(0, row + " >", (40, 47, arrow[2] + 2, 65))]
+around = (arrow[0] - 3, arrow[1] - 3, arrow[2] + 4, arrow[3] + 4)
+for answer in ("读取用户刚才那几次试验的日志", "读取用户刚才那几次试验的日志 >", "读取用户刚才那几次试验的日志 ›"):
+    parts = []
+    out26 = render.render_translation(page26, line26, [NS(line_ids=[0], translation=answer)], {}, lang="zh", parts=parts)
+    assert len(parts) == 1 and abs(round(parts[0]["lines"][0][0]) - 40) <= 3, [p["lines"] for p in parts]
+    assert unchanged(page26, out26, around), ("the arrow after the line was painted over, or written over", answer)
+    assert not unchanged(page26, out26, (40, 47, end26, 65)), "nothing was written where the words stood"
+    assert parts[0]["lines"][0][2].rstrip()[-1:] not in ">›", ("the arrow that still stands there was written once more", parts[0]["lines"][0][2])
+# ... not so a line that simply ends in such a character with no space before it, or whose last word stands as close as
+# words do: that is text, and is covered and written as ever
+plain26 = gdi_text.draw(white, [(40, 60, "Press Ctrl+> to go on", f14, (60, 60, 60))])
+edge26 = round(40 + f14.getlength("Press Ctrl+> to go on"))
+parts = []
+render.render_translation(plain26, [OcrLine(0, "Press Ctrl+> to go on", (40, 47, edge26, 65))], [NS(line_ids=[0], translation="按 Ctrl+> 继续")], {}, lang="zh", parts=parts)
+assert parts[0]["cover"][2] >= edge26 - 1 and "Ctrl+>" in parts[0]["lines"][0][2], parts[0]
+print("26 OK a small arrow after a line, read by the OCR as its last character, stays as the picture has it")
 print("ALL OK")
