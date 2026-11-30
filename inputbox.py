@@ -942,10 +942,16 @@ def steps(count):
 
 def pasting(eat):
     """The keys that, at the caret, take the next `eat` characters away and put in their place what is on the
-    clipboard: the characters selected as when typing (see typing), then Ctrl+V. None for a count that is none."""
+    clipboard: the Delete key once for each character, then Ctrl+V. None for a count that is none.
+
+    The characters are not selected and pasted over, the way they are typed over (see typing). A box built on a
+    web page takes note of a selection a moment after it is made: a paste that comes in the same breath finds the
+    box still thinking nothing is selected, and goes in beside the old characters instead of in their place (seen
+    in the first real box this was tried in). The Delete key and a paste at the caret need no selection."""
     if eat < 0:
         return None
-    return (typing(eat, "") or []) + [(0x11, 0, 0), (0x56, 0, 0), (0x56, 0, _KEY_UP), (0x11, 0, _KEY_UP)]
+    keys = [key for _ in range(eat) for key in ((0x2E, 0, _KEY_EXTENDED), (0x2E, 0, _KEY_EXTENDED | _KEY_UP))]
+    return keys + [(0x11, 0, 0), (0x56, 0, 0), (0x56, 0, _KEY_UP), (0x11, 0, _KEY_UP)]
 
 
 def paste_over(eat):

@@ -164,6 +164,29 @@ def words(text):
     return found if "".join(found) == text else [text]
 
 
+def differs(got, want):
+    """Where a text differs from what it should be: (how many characters are the same at the beginning, how many at
+    the end, what it holds between those, what should be there)."""
+    head = 0
+    while head < len(got) and head < len(want) and got[head] == want[head]:
+        head += 1
+    tail = 0
+    while tail < len(got) - head and tail < len(want) - head and got[len(got) - 1 - tail] == want[len(want) - 1 - tail]:
+        tail += 1
+    return head, tail, got[head:len(got) - tail], want[head:len(want) - tail]
+
+
+def kinds(text):
+    """What kinds of characters a text is made of, and how many of each, for the log: never the characters."""
+    counts = {}
+    for c in text:
+        kind = ("line ends" if c in "\r\n" else "spaces" if c.isspace() else "Chinese/Japanese/Korean" if re.match("[%s]" % _CJK, c)
+                else "letters/digits" if c.isalnum() else "other")
+        counts[kind] = counts.get(kind, 0) + 1
+    return ", ".join("%s: %d" % (kind, counts[kind]) for kind in ("Chinese/Japanese/Korean", "letters/digits", "spaces", "line ends", "other")
+                     if kind in counts) or "nothing"
+
+
 def marked(piece):
     """Does the piece hold something a box may take for a mark or a command when it is typed one character at a
     time (the marks of a markup, the beginning of a mention, an address)? Such a piece is pasted in, not typed."""
@@ -362,9 +385,16 @@ class Rise:
             now = self._seen()
             if now is None:
                 self.lost = "pasted" if marked(piece) else "typed"
-                got = self.feed.look()
-                log.info("Convert (rising): after a piece of %d characters was %s, the box did not come to hold what it should (it holds %s characters, %d were to be there)",
-                         len(piece), self.lost, len(plain(got["text"])) if got and got.get("text") is not None else "?", len(self._expected()))
+                got, want = self.feed.look(), self._expected()
+                if got and got.get("text") is not None:
+                    head, tail, has, should = differs(plain(got["text"]), want)
+                    where = ("its first %d characters and its last %d are as they should be; between them it holds %d (%s) where %d were to be (%s)"
+                             % (head, tail, len(has), kinds(has), len(should), kinds(should)))
+                else:
+                    where = "it does not say what it holds, or holds something else before or after this line"
+                # (in numbers and kinds only: never a word of the text)
+                log.info("Convert (rising): after a piece of %d characters was %s in the place of %d old ones, the box did not come to hold what it should: %s",
+                         len(piece), self.lost, eat, where)
                 return "astray"
             self._note(now, n, last=n == len(self.pieces) - 1)
             if self.letter is None and self.in_box >= 24 and self.marks[-1][1] == 0:
@@ -579,7 +609,9 @@ class BoxFeed(Feed):
     def step(self, count):
         if not self._mine() or not self.box.wait_keys_up(timeout=0.3) or self.box.focus_place() != self.place:
             return False
-        return self.box.caret_on(count)
+        done = self.box.caret_on(count)
+        time.sleep(0.05)   # (a box built on a web page takes note of where its caret is a moment after it was moved: what is pasted next must find it there)
+        return done
 
     def change(self, eat, text, paste=False):
         if not self._mine() or not self.box.wait_keys_up(timeout=0.3) or self.box.focus_place() != self.place:

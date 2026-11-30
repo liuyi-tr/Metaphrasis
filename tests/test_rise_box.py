@@ -39,9 +39,12 @@ for bad in ("a\nb", "a\rb", "a\tb", "\x1b", "\x7f", "\U0001F600"):
 assert inputbox.typing(-1, "a") is None
 # (and the keys that only move the caret on, over what stays in the box: the Right arrow, with nothing held)
 assert inputbox.steps(2) == [(0x27, 0, 1), (0x27, 0, 3), (0x27, 0, 1), (0x27, 0, 3)] and inputbox.steps(0) == []
-# (and the keys for a piece that is pasted in: the old characters stepped over with Shift held, as when typing; then Ctrl+V)
-assert inputbox.pasting(1) == [(0x10, 0, 0), (0x27, 0, 1), (0x27, 0, 3), (0x10, 0, 2), (0x11, 0, 0), (0x56, 0, 0), (0x56, 0, 2), (0x11, 0, 2)]
+# (and the keys for a piece that is pasted in: the old characters taken away with the Delete key, one press for each,
+# then Ctrl+V. Not pasted over a selection: in the first real box this was tried in, the paste came before the box had
+# taken note of the selection just made, and went in beside the old characters instead of in their place)
+assert inputbox.pasting(2) == [(0x2E, 0, 1), (0x2E, 0, 3), (0x2E, 0, 1), (0x2E, 0, 3), (0x11, 0, 0), (0x56, 0, 0), (0x56, 0, 2), (0x11, 0, 2)]
 assert inputbox.pasting(0) == [(0x11, 0, 0), (0x56, 0, 0), (0x56, 0, 2), (0x11, 0, 2)] and inputbox.pasting(-1) is None
+assert not any(key == 0x10 for key, _, _ in inputbox.pasting(5)), "Shift is held for a piece that is pasted in"
 print("1 OK the keys for one change: old characters stepped over, new ones typed as themselves; never a line end, a tab or a control character")
 
 made, stop = {}, threading.Event()

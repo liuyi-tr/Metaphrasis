@@ -470,6 +470,13 @@ job = rise.job(box, ZH, EN, clock=clock, sleep=clock.sleep)
 real = box.change
 box.change = lambda eat, piece, paste=False: real(eat, piece, paste) and (len(box.changes) != 9 or setattr(box, "text", "x" + box.text) or True)
 assert job.run(lambda: 10 ** 6) == "astray" and job.lost == "typed"
+# ... and for the log, where the box differs from what it should hold, in numbers and kinds (never a word of it): how
+# much is the same at the beginning and at the end, and what lies between
+assert rise.differs("abPIECE好的cd", "abPIECEcd") == (7, 2, "好的", "")              # (two old characters that were to go are still there)
+assert rise.differs("abcd", "abPIECEcd") == (2, 2, "", "PIECE") and rise.differs("same", "same") == (4, 0, "", "")
+assert rise.differs("abcdPIECE", "abPIECEcd") == (2, 0, "cdPIECE", "PIECEcd")
+assert rise.kinds("好的") == "Chinese/Japanese/Korean: 2" and rise.kinds("") == "nothing"
+assert rise.kinds("a b\n。!") == "Chinese/Japanese/Korean: 1, letters/digits: 2, spaces: 1, line ends: 1, other: 1"
 print("15 OK a piece with a mark in it is pasted in, never typed, together with the piece after it")
 
 # 16 ---- the clipboard, when a piece goes in by way of it (the real box's feed, with Windows made up): what it held is
