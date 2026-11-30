@@ -454,6 +454,50 @@ def _free_span(px, size, cover, bg):
     return left, right
 
 
+def _fades_out(img, box, bg, fg):
+    """How far a line goes on to the right past where the OCR read it, paler than its text: a row with no room for all
+    of its text lets the text fade out at the end, and the last letters are too pale for the OCR. Covered only as far
+    as the OCR read, the line left them standing after its translation, a pale stroke or letter by itself. Returns
+    where that pale end stops (the line's own right edge when there is none).
+
+    This is only looked for after a line that is fading out where the OCR left off: its last letters paler than the
+    ones before them. (A pale thing after a line that ends as dark as it began is something else: the frame of a tag,
+    which is dealt with as a shape that the cover cuts, see _cut_shapes.) What counts then: ink close after the line
+    (nearer than words of one line stand to what is no longer of the line) and much paler than the line's text.
+    Something as dark as the text is something else, a sign, an arrow: it stays. And so does what runs the whole
+    height of the line, however pale: the edge of a frame, a rule."""
+    x0, y0, x1, y1 = box
+    height = y1 - y0
+    full = max(abs(fg[c] - bg[c]) for c in range(3))
+    last, back = max(2, round(0.3 * height)), max(6, height)
+    region = img.crop((max(x0, x1 - back), y0, min(img.width, x1 + 4 * height), y1))
+    inside = x1 - max(x0, x1 - back)
+    if region.width - inside < 1 or inside <= last or height < 4 or full < 40:
+        return x1
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, tuple(bg[:3]))).split()
+    whole = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    strengths = [max(whole.crop((x, 0, x + 1, height)).tobytes()) for x in range(inside)]
+    if max(strengths[-last:]) > 0.75 * max(strengths[:-last]):
+        return x1                                        # (the line ends as dark as it was: it does not fade out)
+    data = whole.crop((inside, 0, region.width, height)).tobytes()
+    w = region.width - inside
+    end, gap, stretch = x1, 0, False   # (stretch: is this column in a stretch of pale ink that has not ended yet)
+    for i in range(w):
+        column = data[i::w]
+        strongest = max(column)
+        if strongest > 6:
+            if strongest > 0.6 * full or sum(v > 6 for v in column) >= height - 1:
+                return end  # (the pale columns just before something dark are its own soft edge: they stay with it)
+            gap, stretch = 0, True
+        else:
+            if stretch:
+                end, stretch = x1 + i, False
+            gap += 1
+            if gap >= 0.5 * height:  # (as ocr_win.APART: a gap this wide is no space between words of one line)
+                return end
+    return x1 + w if stretch else end
+
+
 def _shut_in(px, size, cover, bg, span, reach):
     """Is the free room round a line (see _free_span) shut in on both sides by something that runs the height of the
     line: the edge of a button, of a field, of the picture? Not so when it ends, on either side, at a small thing that
@@ -499,6 +543,8 @@ def _analyze(img, px, members, sizes, baselines, beside=()):
         sample = (round(x0 + 1.5 * size), y0, x1, y1)  # a leading "bullet" is often a coloured icon: keep it out of the text colour
     bg, fg = _colors(img, sample, cover)
     bold = sum(_stroke_width(img, m.box, bg, fg) / sizes[m.id] > BOLD_THRESHOLD for m in members) * 2 > len(members)
+    if len(members) == 1:  # (a single line that fades out at its end: the pale last letters are covered with it)
+        cover = (cover[0], cover[1], max(cover[2], min(width, _fades_out(img, (x0, y0, x1, y1), bg, fg) + pad)), cover[3])
     span = _free_span(px, img.size, cover, bg)
     centered = _centered(members, (x0, y0, x1, y1), span, size)
     # (as much room before a line as after it makes it a centred label only when that room is the inside of something,
