@@ -15,6 +15,12 @@ for t in ("中文", "English", "日本語"):
     # (the small framed label beside a sentence, "beta", is to be a block of its own: taken into the sentence and
     # translated there, its frame cannot be kept)
     assert "小标签" in p and "单独成块" in p, t
+    # (the small text of a picture shown inside the page, a screenshot in a post, a frame of a video, is no part of
+    # what the page gives to be read: it is handed back as the OCR has it, not translated and not put right, so
+    # that it stays as the picture has it. Of the unreadable the OCR makes scraps, and what a model made of those
+    # was written into the picture in bits; a line that could just be read came out crisp among blurred ones. Not
+    # so when the selection is such a picture and nothing else: then its text is what was asked for)
+    assert "页面里嵌着的图片" in p and "比页面正文小得多" in p and "原样照抄 OCR 给出的文字" in p and "才照常翻译图片里的文字" in p, t
 assert "术语表" not in T._user_text((10, 10), [ocr_win.OcrLine(0, "hi there", (0, 0, 5, 5))])
 print("1 OK 代码里没有术语表了")
 
