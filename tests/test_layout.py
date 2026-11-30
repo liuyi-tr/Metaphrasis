@@ -796,4 +796,37 @@ out27 = render.render_translation(list27, [OcrLine(0, long27, (34, 47, edge27, 6
 assert abs(round(parts[0]["lines"][0][0]) - 34) <= 3, ("a row that runs up to the arrow at its end was written in the middle of the row", parts[0]["lines"])
 assert unchanged(list27, out27, (edge27 + 11, 47, edge27 + 23, 66)), "the arrow at the end of the row was painted over"
 print("27 OK room that ends at a sign, an arrow or a word on the line's row does not make the line a centred label")
+# 28 ---- a row with no room for all of its text lets the text fade out at its end: the last letters are paler and paler,
+# the very last too pale for the OCR, which reads the line only as far as it can. What it did not read stayed where
+# it was, a pale stroke or letter standing by itself after the translation (a real case, seen in every long row of a
+# list). What goes on after a line, close to it and much paler than its text, is the end of that line: it goes with it
+dark28, row28 = "The glow is a tinted layer whose alpha comes from the ", "The glow is a tinted layer whose alpha comes from the trail"
+fading, x = [], 40 + f14.getlength(dark28)
+for letter, grey in zip("trail", (95, 120, 148, 172, 194)):        # (the last word the OCR still reads: each letter paler than the one before)
+    fading.append((round(x), 60, letter, f14, (grey, grey, grey)))
+    x += f14.getlength(letter)
+end28 = round(x)
+pale28 = end28 + round(f14.getlength(" "))
+pale_end = round(pale28 + f14.getlength("mu"))
+page28 = gdi_text.draw(white, [(40, 60, dark28, f14, (64, 64, 64))] + fading + [(pale28, 60, "mu", f14, (228, 228, 228))])
+arrow28 = (pale_end + 12, 50, pale_end + 17, 62)
+ImageDraw.Draw(page28).line([(arrow28[0], arrow28[1]), (arrow28[2], 56), (arrow28[0], arrow28[3])], fill=(64, 64, 64), width=2)
+ImageDraw.Draw(page28).rounded_rectangle((20, 34, arrow28[2] + 20, 86), radius=10, outline=(225, 225, 225))
+assert not unchanged(page28, white, (pale28, 47, pale_end, 66)), "(the pale letters are there in the picture)"
+parts = []
+out28 = render.render_translation(page28, [OcrLine(0, row28, (40, 47, end28, 65))], [NS(line_ids=[0], translation="光晕是一个着色图层，透明度来自拖尾")], {}, lang="zh", parts=parts)
+assert abs(round(parts[0]["lines"][0][0]) - 40) <= 3, parts[0]["lines"]
+assert unchanged(out28, white, (pale28 - 1, 46, pale_end + 2, 67)), "the pale end of the line was left standing after the translation"
+assert unchanged(page28, out28, (arrow28[0] - 3, 47, arrow28[2] + 4, 66)), "the arrow at the end of the row was painted over"
+# ... not so something that stands close after a line which ends as dark as it began: a sign the OCR did not read, as
+# dark as the text or paler than it. It stays
+sign28 = gdi_text.draw(white, [(40, 60, "Open the settings", f14, (64, 64, 64))])
+edge28 = round(40 + f14.getlength("Open the settings"))
+ImageDraw.Draw(sign28).ellipse((edge28 + 5, 52, edge28 + 11, 58), fill=(64, 64, 64))
+out28b = render.render_translation(sign28, [OcrLine(0, "Open the settings", (40, 47, edge28, 65))], [NS(line_ids=[0], translation="打开设置")], {}, lang="zh")
+assert unchanged(sign28, out28b, (edge28 + 4, 50, edge28 + 13, 60)), "a sign standing after the line was taken for the pale end of it"
+ImageDraw.Draw(sign28).ellipse((edge28 + 5, 52, edge28 + 11, 58), fill=(215, 215, 215))
+out28c = render.render_translation(sign28, [OcrLine(0, "Open the settings", (40, 47, edge28, 65))], [NS(line_ids=[0], translation="打开设置")], {}, lang="zh")
+assert unchanged(sign28, out28c, (edge28 + 4, 50, edge28 + 13, 60)), "a pale sign standing after a line that does not fade out was taken for the end of it"
+print("28 OK the pale last letters of a row that fades out go with the line; a sign after a line stays")
 print("ALL OK")
