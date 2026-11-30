@@ -45,6 +45,8 @@ _SET_FOCUS, _GET_CURRENT_PROPERTY_VALUE, _GET_CURRENT_PATTERN_AS, _BOUNDING_RECT
 _GET_SELECTION, _DOCUMENT_RANGE = 5, 7                     # IUIAutomationTextPattern
 _ARRAY_LENGTH, _ARRAY_ELEMENT = 3, 4                       # IUIAutomationTextRangeArray
 _RANGE_ATTRIBUTE, _RANGE_RECTANGLES, _RANGE_TEXT = 9, 10, 12  # IUIAutomationTextRange
+_RANGE_MOVE_END_BY_UNIT, _RANGE_MOVE_END_BY_RANGE = 14, 15    # ... (an end of the range moved by characters; put where an end of another range is)
+_ELEMENT_FROM_HANDLE = 6                                   # IUIAutomation
 
 
 class GUID(ctypes.Structure):
@@ -363,6 +365,48 @@ class Session:
             _release(whole)
             _release(pattern)
 
+    def _whole_range(self, held):
+        """The range that is all the text of the kept box (to be let go of with the rest of `held`), or None."""
+        pattern, whole = ctypes.c_void_p(), ctypes.c_void_p()
+        if not self._box or _method(self._box, _GET_CURRENT_PATTERN_AS, ctypes.c_int, ctypes.POINTER(GUID), _OUT)(
+                _TEXT_PATTERN, ctypes.byref(GUID("{32eba289-3583-42c9-9c59-3b6d9a1e9b6a}")), ctypes.byref(pattern)) < 0 or not pattern:
+            return None
+        held.append(pattern)
+        if _method(pattern, _DOCUMENT_RANGE, _OUT)(ctypes.byref(whole)) < 0 or not whole:
+            return None
+        held.append(whole)
+        return whole
+
+    def _state(self):
+        held = []
+        try:
+            whole = self._whole_range(held)
+            if not whole:
+                return None
+            return _range_text(whole, MAX_CHARS + 1), _range_rectangles(whole), self._rect()
+        finally:
+            for pointer in reversed(held):
+                _release(pointer)
+
+    def _end_of(self, count):
+        held = []
+        try:
+            whole = self._whole_range(held)
+            if not whole or count < 1:
+                return None
+            # the range is drawn in to where the text begins, then let out by so many characters
+            if _method(whole, _RANGE_MOVE_END_BY_RANGE, ctypes.c_int, ctypes.c_void_p, ctypes.c_int)(1, whole, 0) < 0:
+                return None
+            moved = ctypes.c_int()
+            if (_method(whole, _RANGE_MOVE_END_BY_UNIT, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int))(
+                    1, 0, count, ctypes.byref(moved)) < 0 or moved.value != count):
+                return None
+            found = [r for r in _range_rectangles(whole) if r[2] > r[0] and r[3] > r[1]]
+            return (found[-1][1], found[-1][2]) if found else None
+        finally:
+            for pointer in reversed(held):
+                _release(pointer)
+
     def _scrolls(self, within):
         _release(self._scroll)
         self._scroll = None
@@ -433,6 +477,30 @@ class Session:
         """Where the text of the kept box is on the screen, a rectangle for each line of it:
         [(left, top, right, bottom)]. [] when the program does not say."""
         return self._ask(self._lines) or []
+
+    def box_is(self, window):
+        """Keep, as the box, the text control that a window is (a plain edit control is a window of its own), whether
+        or not it has the keyboard. For checks, which must not take the keyboard from anybody. True when kept."""
+        def keep():
+            element = self._focused()  # (only to have Windows' automation at hand)
+            _release(element)
+            found = ctypes.c_void_p()
+            if not self._automation or _method(self._automation, _ELEMENT_FROM_HANDLE, wintypes.HWND, _OUT)(window, ctypes.byref(found)) < 0 or not found:
+                return False
+            _release(self._box)
+            self._box = found
+            return True
+        return bool(self._ask(keep))
+
+    def box_state(self):
+        """The kept box, asked in one go: (all its text, a rectangle for each line of it, where the box is). None
+        when its program does not say."""
+        return self._ask(self._state)
+
+    def box_end(self, count):
+        """Where the first `count` characters of the kept box's text end on the screen: (top of the line they end on,
+        the x they end at). None when its program does not say."""
+        return self._ask(lambda: self._end_of(count))
 
     def box_scroll(self, within=None):
         """How the text of the kept box is scrolled, when its program says: (how far down it is, how much of it is
@@ -801,6 +869,69 @@ def _tap(key):
     """Press one key on its own."""
     user32.keybd_event(key, 0, 0, 0)
     user32.keybd_event(key, 0, 2, 0)
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _MOUSEINPUT(ctypes.Structure):  # (only for its size: Windows wants every entry as big as the biggest kind)
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _INPUT(ctypes.Structure):
+    class _U(ctypes.Union):
+        _fields_ = [("ki", _KEYBDINPUT), ("mi", _MOUSEINPUT)]
+    _anonymous_ = ("u",)
+    _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+
+_KEY_UP, _KEY_EXTENDED, _KEY_CHARACTER = 0x0002, 0x0001, 0x0004
+
+
+def typing(eat, text):
+    """The keys that, at the caret, take the next `eat` characters away and put `text` in their place:
+    [(key, character, flags)]. The characters are selected (Shift held, the Right arrow once for each) and the text
+    typed over them, each character as itself (no key of the keyboard is named: no input method takes them up).
+    None when the text holds anything that is no character to be typed: the end of a line (which sends the message
+    in a chat program), a tab (which leaves the box), any other control character, or a character that is two to
+    the keyboard."""
+    if eat < 0 or any(ord(c) < 0x20 or ord(c) == 0x7F or ord(c) > 0xFFFF for c in text):
+        return None
+    keys = []
+    if eat:
+        keys.append((0x10, 0, 0))
+        for _ in range(eat):
+            keys += [(0x27, 0, _KEY_EXTENDED), (0x27, 0, _KEY_EXTENDED | _KEY_UP)]
+        keys.append((0x10, 0, _KEY_UP))
+    for c in text:
+        keys += [(0, ord(c), _KEY_CHARACTER), (0, ord(c), _KEY_CHARACTER | _KEY_UP)]
+    return keys
+
+
+def _send(keys):
+    """All of these keys handed to Windows in one go: nothing the user does can come between two of them."""
+    if not keys:
+        return True
+    batch = (_INPUT * len(keys))()
+    for entry, (key, character, flags) in zip(batch, keys):
+        entry.type = 1
+        entry.ki = _KEYBDINPUT(key, character, flags, 0, 0)
+    return user32.SendInput(len(keys), batch, ctypes.sizeof(_INPUT)) == len(keys)
+
+
+def type_over(eat, text):
+    """At the caret, in one step: the next `eat` characters go and `text` is typed in their place (see typing).
+    False when nothing was sent. The caller has made sure the keyboard is in the box and no key is held."""
+    keys = typing(eat, text)
+    return keys is not None and _send(keys)
+
+
+def caret_home():
+    """The caret before the first character of the box (Ctrl+Home): whatever was selected is selected no more."""
+    return _send([(0x11, 0, 0), (0x24, 0, _KEY_EXTENDED), (0x24, 0, _KEY_EXTENDED | _KEY_UP), (0x11, 0, _KEY_UP)])
 
 
 def unselect(session, place, selected):

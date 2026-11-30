@@ -20,8 +20,8 @@ def width(c):
 
 
 class Box(rise.Feed):
-    def __init__(self, text, wide=486, late=2, lines=True):
-        self.text, self.wide, self.caret, self.late, self.says_lines = text, wide, len(text), late, lines
+    def __init__(self, text, wide=486, late=2, lines=True, margin=0):
+        self.text, self.wide, self.caret, self.late, self.says_lines, self.margin = text, wide, len(text), late, lines, margin
         self.left, self.bottom = 100, 600
         self.waiting, self.shown = 0, text   # (what it says it holds lags behind what it holds, for a few askings)
         self.heights, self.changes, self.keyboard = [len(self.lay(text)[0])], [], True
@@ -48,7 +48,7 @@ class Box(rise.Feed):
             self.shown = self.text
         lines, _ = self.lay(self.shown)
         return {"text": self.shown + "\n", "lines": lines if self.says_lines else [],
-                "rect": (self.left, lines[0][1], self.left + self.wide, self.bottom)}
+                "rect": (self.left - self.margin, lines[0][1] - self.margin, self.left + self.wide + self.margin, self.bottom + self.margin)}
 
     def end_of(self, n):
         lines, places = self.lay(self.shown)
@@ -87,8 +87,8 @@ EN = ("Today I went through this little tool from start to finish and tried lots
       "Next I'm planning to use it for a few days first, and upload the new version once I've confirmed it's stable.")
 
 
-def put(old, new, wide=486, late=2, typed=None, **more):
-    box, clock = Box(old, wide, late), Clock()
+def put(old, new, wide=486, late=2, typed=None, margin=0, **more):
+    box, clock = Box(old, wide, late, margin=margin), Clock()
     job = rise.Rise(box, old, new, clock=clock, sleep=clock.sleep)
     how = job.run(typed or (lambda: 10 ** 6), **more)
     return how, job, box
@@ -108,6 +108,9 @@ for wide in (486, 646, 380, 300, 900):
     # (where the answer ends is noted for every piece, further on each time)
     assert len(job.marks) == len(job.pieces) and [m[0] for m in job.marks] == job.starts[1:], wide
     assert all(b[1] > a[1] or (b[1] == a[1] and b[2] > a[2]) for a, b in zip(job.marks, job.marks[1:])), wide
+# (a box that keeps a margin round its text: the text is that much narrower than the box says it is)
+how, job, box = put(ZH, EN, 486, margin=9)
+assert how == "done" and box.text == EN and job.early == 0 and [g[1:] for g in job.grown] == [(n, n + 1) for n in range(box.heights[0], box.heights[-1])], (how, job.early, job.grown)
 print("1 OK a longer answer: the box keeps its height within its old lines, then grows a line at a time, whatever its width")
 
 # 2 ---- no line of the box is ever broken by anything but the box: every change is the old text taken away at the caret
@@ -201,14 +204,20 @@ print("6 OK a box that does not hold what it should is left alone from then on")
 for box, old in ((Box(ZH, lines=False), ZH), (Box(ZH + "！"), ZH)):
     clock = Clock()
     assert rise.Rise(box, old, EN, clock=clock, sleep=clock.sleep).run(lambda: 10 ** 6) == "unfit" and box.changes == []
-print("7 OK a box that cannot be asked, or has changed since, is not touched")
+# ... and a box is followed only up to so many lines (a taller one scrolls what is in it): "full", with the answer so
+# far and the rest of the old text in it, for the caller to put the rest in
+how, job, box = put(ZH, EN + " " + EN, 300)
+assert how == "full" and job.rows == rise.MOST_ROWS and box.text == (EN + " " + EN)[:job.in_box] + ZH[len(ZH) - job.tail:], (how, job.rows)
+box, clock = Box(EN, 200), Clock()
+assert len(box.lay(EN)[0]) >= rise.MOST_ROWS and rise.Rise(box, EN, ZH, clock=clock, sleep=clock.sleep).run(lambda: 10 ** 6) == "unfit" and box.changes == []
+print("7 OK a box that cannot be asked, or has changed since, is not touched; one that is tall already neither")
 
 # 8 ---- only plain running text in one paragraph goes in this way: a line break typed into a chat box sends the
 # message, and a box may take some characters for commands or marks when they are typed
 assert rise.suits(ZH, EN) and rise.suits(EN, ZH) and rise.suits("好的", "OK, got it.")
 for old, new in ((ZH, "First line.\nSecond line."), (ZH, "Ask @someone about it."), (ZH, "Use the `config.ini` file."), (ZH, "It is *very* good."),
                  (ZH, "- one thing"), (ZH, "/help me"), (ZH, "1. first"), (ZH, "See https://example.com now"), (ZH, "a\tb"), ("第一行\n第二行", EN),
-                 (ZH, ""), ("", EN), (ZH, "word " * 400)):
+                 (ZH, ""), ("", EN), (ZH, "word " * 400), (ZH, "Well done \U0001F600"), ("好的\U0001F44D", EN), (ZH, "cafe\u0301 is open")):
     assert not rise.suits(old, new), (old[:12], new[:24])
 assert "".join(rise.words(EN)) == EN and "".join(rise.words(ZH)) == ZH and rise.words("好的 OK 了") == ["好", "的", " OK", " 了"]
 print("8 OK only plain running text in one paragraph is put in this way")

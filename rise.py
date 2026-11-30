@@ -19,12 +19,13 @@ a box that is no real one. Only plain running text in one paragraph is put in th
 into a chat box sends the message, and a box may take some characters for commands when they are typed."""
 import logging
 import re
-import statistics
 import time
+import unicodedata
 
 log = logging.getLogger("fanyi")  # only what happened is logged, never a word of the text
 
 MOST_CHARS, MOST_WORDS = 1200, 220   # longer answers go in the usual way (this many changes to a box take too long)
+MOST_ROWS = 12                       # a box is followed up to this many lines (a taller one scrolls what is in it)
 # characters a box may take for something other than text when they are typed one by one: marks of a markup, the
 # beginning of a mention or a command, and whatever ends a line or leaves the box
 _NOT_TYPED = frozenset("@`*_~[]<>#|\\{}\t\r\n")
@@ -47,6 +48,10 @@ def suits(old, new):
     if not old.strip() or not new.strip() or old != old.strip() or new != new.strip():
         return False
     if any(c in "\r\n\t" for c in old) or any(c in _NOT_TYPED for c in new) or "://" in new:
+        return False
+    # (a character that is two to the keyboard, or one that joins the one before it: the arrow key that steps over the
+    # old text, and the count kept of what is in the box, would be out by one)
+    if any(ord(c) > 0xFFFF or ord(c) < 0x20 or unicodedata.combining(c) or c in "\u200d\ufe0f" for c in old + new):
         return False
     if new[0] in "-+>/=" or re.match(r"\d+[.)]\s", new):   # (the beginning of a list, a quotation, a command)
         return False
@@ -108,6 +113,7 @@ class Rise:
         for piece in self.pieces:
             self.starts.append(self.starts[-1] + len(piece))
         self.marks, self.rows, self.rect, self.rows_were = [], 0, None, 0
+        self.lines, self.left = [], 0.0   # the box's lines as last seen; where its text begins on the left
         self.in_box = 0        # characters of the answer that are in the box
         self.tail = len(self.old)   # characters of the old text still in it, after the caret
         self.changes = 0       # how many times the box was changed
@@ -133,11 +139,12 @@ class Rise:
             self.sleep(0.004)
 
     def _fill(self, now):
-        return now["lines"][-1][2] - now["rect"][0]
+        return now["lines"][-1][2] - self.left
 
     def _note(self, now, piece, last=False):
         """The box as it is with this piece in: where the answer ends in it, how many lines it has."""
         before, self.rows, self.rect = self.rows, len(now["lines"]), tuple(now["rect"])
+        self.lines = [tuple(line) for line in now["lines"]]
         end = self.feed.end_of(self.in_box) if self.in_box else None
         tops = sorted({round(line[1]) for line in now["lines"]})
         if end:
@@ -179,18 +186,21 @@ class Rise:
     def run(self, typed, stop=lambda: False):
         """Put the answer in. typed(): how many characters of it the typing shows by now. stop(): True when it is to
         be given up (the user pressed Escape). Returns "done" (the box holds the answer), "stopped" (given up on the
-        way: what is in the box is part answer, part old text, and the caller puts it right), or "astray" (the box
-        does not hold what it should: the caller looks at it and puts it right). Before anything is changed it may
-        return "unfit": the box is not one that can be asked, and nothing was done to it."""
+        way: what is in the box is part answer, part old text, and the caller puts it right), "full" (the box has as
+        many lines as it is followed for: the same, the caller puts the rest in), or "astray" (the box does not hold
+        what it should: the caller looks at it and puts it right). Before anything is changed it may return "unfit":
+        the box is not one that can be asked, and nothing was done to it."""
         first = self.feed.look()
         if (not first or not first.get("lines") or not first.get("rect") or plain(first.get("text")) != self.old
                 or len(self.pieces) < 2):
             return "unfit"
         lines, rect = first["lines"], first["rect"]
-        wide = rect[2] - rect[0]
+        # (a box may keep a margin round its text: the text is as wide as the box less that margin on either side)
+        self.left = min(line[0] for line in lines)
+        wide = rect[2] - rect[0] - 2 * max(0.0, self.left - rect[0])
         self.rows = self.rows_were = len(lines)
-        self.rect = tuple(rect)
-        if wide < 60 or len({round(line[1]) for line in lines}) != len(lines):
+        self.rect, self.lines = tuple(rect), [tuple(line) for line in lines]
+        if wide < 60 or len({round(line[1]) for line in lines}) != len(lines) or self.rows >= MOST_ROWS:
             return "unfit"
         # how wide a character of the old text is, on average: by how much room all of it takes
         old_letter = max(1.0, ((self.rows - 1) * wide + self._fill(first)) / max(1, len(self.old)))
@@ -219,5 +229,42 @@ class Rise:
                 return "astray"
             self._note(now, n, last=n == len(self.pieces) - 1)
             if self.letter is None and self.in_box >= 24 and self.marks[-1][1] == 0:
-                self.letter = (self.marks[-1][2] - rect[0]) / weight(self.new[:self.in_box])   # how wide the letters really are
+                self.letter = (self.marks[-1][2] - self.left) / weight(self.new[:self.in_box])   # how wide the letters really are
+            if self.rows >= MOST_ROWS and n < len(self.pieces) - 1:
+                return "full"
         return "done"
+
+
+class BoxFeed(Feed):
+    """A real input box: asked through the conversion's session (Windows' own way of asking any program about its
+    box), changed with keys. Keys go only while the keyboard is in that very box, nobody holds a key, and ok()
+    still says yes (the conversion has not been given up)."""
+
+    def __init__(self, session, place, ok=lambda: True):
+        import inputbox
+        self.box, self.session, self.place, self.ok = inputbox, session, place, ok
+
+    def look(self):
+        state = self.session.box_state()
+        if not state:
+            return None
+        text, lines, rect = state
+        return {"text": text, "lines": [line for line in lines if line[2] - line[0] >= 1 and line[3] - line[1] >= 1], "rect": rect}
+
+    def end_of(self, n):
+        return self.session.box_end(n)
+
+    def _mine(self):
+        return self.ok() and self.box.focus_place() == self.place and self.session.box_focused()
+
+    def home(self):
+        if not self._mine() or not self.box.wait_keys_up(timeout=0.5) or self.box.focus_place() != self.place:
+            return False
+        done = self.box.caret_home()
+        time.sleep(0.05)
+        return done
+
+    def change(self, eat, text):
+        if not self._mine() or not self.box.wait_keys_up(timeout=0.3) or self.box.focus_place() != self.place:
+            return False
+        return self.box.type_over(eat, text)
