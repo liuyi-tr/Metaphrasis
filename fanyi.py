@@ -1626,9 +1626,19 @@ class App:
                 if unreliable:  # (where the engine's scraps leave much of the text out, its lines are told by the picture itself)
                     lines = ocr_win.where_text_is(crop, lines)
                 log.info("Job %d: looks Japanese, %s", job.id, "using Japanese OCR" if not unreliable else "no Japanese OCR pack, the model reads the image")
+            # Into Chinese, a picture that is not Chinese as a whole: the lines of it that are in Chinese already (the
+            # page's own words round a post in English, the time under it) are no text to be translated. The engine
+            # for English makes scraps of them, and what the model made of those was written over the line. They are
+            # left out (see ocr_win.not_chinese_already); when nothing else is left, nothing is translated
+            nothing_left = False
+            if target == "zh" and cfg.skip_chinese and insp is not None and not chinese and not japanese and lines:
+                kept = ocr_win.not_chinese_already(lines, insp.lines)
+                if len(kept) < len(lines):
+                    log.info("Job %d: %d of the %d lines are in Chinese already and are left as they are", job.id, len(lines) - len(kept), len(lines))
+                lines, nothing_left = kept, not kept
             t1 = time.perf_counter()
             # already in the target language: skip (only decided for Chinese, Japanese and English targets; other targets always translate)
-            already = (chinese and target == "zh") or (japanese and target == "ja") \
+            already = (chinese and target == "zh") or (japanese and target == "ja") or nothing_left \
                 or (target == "en" and not chinese and not japanese and ocr_win.is_english(lines))
             if cfg.skip_chinese and already:
                 log.info("Job %d: already %s, no API call", job.id, cfg.target_language)

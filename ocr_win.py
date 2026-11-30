@@ -262,6 +262,38 @@ def is_chinese_text(text):
     return hanzi >= 4 and hanzi >= 3 * words
 
 
+def is_chinese_line(text):
+    """One line from the Chinese engine: is it Chinese (with at most a name or a number in it)? Not a line of another
+    language, of which that engine reads the letters; not a sign or two that it read as characters beside a word;
+    not Japanese."""
+    hanzi, words, kana, ghosts = _script_stats(text)
+    if kana or ghosts >= max(2, hanzi * 0.34):
+        return False
+    return (hanzi >= 2 and words == 0) or (hanzi >= 4 and hanzi >= 2 * words)
+
+
+def not_chinese_already(lines, chinese):
+    """The lines of a picture (as the engine for English read them) without those that stand where the engine for
+    Chinese reads a line of Chinese. chinese: that engine's lines (Inspection.lines).
+
+    A picture of text in another language often has lines that are in Chinese already: the page's own words round a
+    post, the time under it. The engine for English makes scraps of them; the model, which sees the picture, puts the
+    Chinese right; and what came back, not being what the engine had read, was taken for a translation and written
+    over the line, in another size and weight. Such scraps are no text to be translated: they are left out, and the
+    line stays as the picture has it."""
+    there = [z.box for z in chinese if is_chinese_line(z.text)]
+
+    def stands_on(box):
+        for x0, y0, x1, y1 in there:
+            rows = min(box[3], y1) - max(box[1], y0)
+            across = min(box[2], x1) - max(box[0], x0)
+            if rows > 0.5 * min(box[3] - box[1], y1 - y0) and across > 0.5 * (box[2] - box[0]):
+                return True
+        return False
+
+    return [line for line in lines if not stands_on(line.box)]
+
+
 def is_japanese_text(text):
     """From the Chinese engine's output: the content looks Japanese.
 
