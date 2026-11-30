@@ -703,6 +703,64 @@ def _past_marks(img, members, memo):
             for m in members]
 
 
+_TAILS = ">\u203a\u00bb<\u2039\u00ab\u2228\u2304^\u00d7\u2192\u2197\u2193\u2191"  # what the OCR makes of a small arrow or a cross standing after a line
+_TAIL_GONE = re.compile(r"\s*[%s\uff1e\u3009\u300b]\s*$" % re.escape(_TAILS))
+
+
+def _text_end(img, line):
+    """Where a line's own text ends, when the OCR took a small sign standing after it (the little arrow at the end of a
+    row that opens something, a cross) for the line's last character; None when the line does not end like that.
+
+    As _text_start, at the other end. The picture shows it: the text, a gap, then a small blot that ends the box. The
+    model, which sees the picture, leaves such a sign out of its translation, for it is no text; covered with the
+    line, it was gone. The line ends where its text ends, and the sign is left standing as the picture has it."""
+    text = line.text.rstrip()
+    if not (text[-1:] in _TAILS and text[-2:-1].isspace() and text[:-2].strip()):
+        return None
+    x0, y0, x1, y1 = line.box
+    height = y1 - y0
+    left = max(x0, x1 - 4 * height)
+    region = img.crop((left, y0, x1, y1))
+    if region.width < 3 or height < 4:
+        return None
+    background = tuple(int(v) for v in ImageStat.Stat(img.crop(line.box)).median)  # most of a text box is background
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, background)).split()
+    diff = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    strongest = diff.getextrema()[1]
+    if strongest < 40:
+        return None
+    w = region.width
+    data = diff.point(lambda v: 255 if v > strongest * 0.35 else 0).tobytes()
+    inked = [any(data[x::w]) for x in range(w)]  # per column: is there ink in it
+    x = w - 1
+    while x >= 0 and not inked[x]:
+        x -= 1
+    mark = x
+    while x >= 0 and inked[x]:
+        x -= 1
+    gap = x
+    while x >= 0 and not inked[x]:
+        x -= 1
+    # the sign is small and ends the box; there is a gap before it, so that it stays clear of what is covered
+    if x < 0 or w - 1 - mark > 0.5 * height or not 0 < mark - gap <= 0.8 * height or gap - x < max(2, round(height * 0.12)):
+        return None
+    return left + x + 2  # (the OCR's own boxes end a pixel after the ink: the same here)
+
+
+def _before_sign(img, members, memo):
+    """A block of one line, ending where its own text ends (see _text_end): (the line, without the sign after it; was
+    there one). Lines of a paragraph are returned as they came: what a paragraph covers is all of its lines, and a
+    sign after one of them would be under it either way."""
+    if len(members) != 1:
+        return members, False
+    ends, m = memo.setdefault("text ends", {}), members[0]
+    if m.id not in ends:
+        ends[m.id] = _text_end(img, m)
+    if ends[m.id] is None or ends[m.id] <= m.box[0] + 2:
+        return members, False
+    return [types.SimpleNamespace(id=m.id, text=m.text.rstrip()[:-1].rstrip(), box=(m.box[0], m.box[1], ends[m.id], m.box[3]))], True
+
+
 def _kinds_apart(block, by_id, sizes):
     """A model sometimes gives two kinds of text as one block: a heading and the smaller, paler note under it, the
     translation in two lines. Set as one block, all of it is in one size and one colour: the note as big and as dark
@@ -810,8 +868,11 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         moved = memo["carried"].get(alone.id) if alone else None
         members, translation, tags = _carried(members, block.translation, framed, memo)
         members = _past_marks(img, _as_one_line(members, memo["sizes"], memo["baselines"]), memo)
+        members, sign = _before_sign(img, members, memo)
         source = " ".join(m.text for m in members)
         translation = _strip_dup_bullets(members, translation)
+        if sign and _TAIL_GONE.sub("", translation).strip():
+            translation = _TAIL_GONE.sub("", translation)  # (the sign still stands there: it is not written once more)
         if normalize(source) == normalize(translation) or _sign_gone(source, translation) or _more_read(source, translation):
             continue
         # A translation without a single letter in it (a number, a sign) translates nothing. Where it is not what the
