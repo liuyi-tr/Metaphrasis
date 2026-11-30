@@ -139,12 +139,30 @@ def _boxes(numbers):
             for i in range(0, len(numbers) - 3, 4)]
 
 
+def _by_line(boxes):
+    """The rectangles a program gives for a text, put together line by line: one for each line of it.
+
+    A program may give one line in several pieces. A browser does for a box whose style keeps the space a line is
+    broken at (many chat boxes on web pages): that space is a rectangle of its own at the end of its line, so that
+    three lines come as five rectangles. A piece that stands on the line found last (more than half of the lower of
+    the two is within the other's height) is part of that line, which is as wide and as high as its pieces together."""
+    lines = []
+    for left, top, right, bottom in boxes:
+        if lines:
+            l, t, r, b = lines[-1]
+            if bottom > top and b > t and min(bottom, b) - max(top, t) > 0.5 * min(bottom - top, b - t):
+                lines[-1] = (min(left, l), min(top, t), max(right, r), max(bottom, b))
+                continue
+        lines.append((left, top, right, bottom))
+    return lines
+
+
 def _range_rectangles(text_range):
     """Where a text range is on the screen, a rectangle for each line of it: [(left, top, right, bottom)]."""
     array = ctypes.c_void_p()
     if _method(text_range, _RANGE_RECTANGLES, _OUT)(ctypes.byref(array)) < 0 or not array:
         return []
-    return _boxes(_doubles(array))
+    return _by_line(_boxes(_doubles(array)))
 
 
 def _range_read_only(text_range):
