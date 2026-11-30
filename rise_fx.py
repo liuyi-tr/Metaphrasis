@@ -13,15 +13,72 @@ a moment passes; what shows through in that moment is the word that began the ne
 have that word out at once, so that nothing is covered again that has been seen.
 
 A text of several lines goes in line for line (rise.Lines). Then the veil lies only over the line of the text that is
-being typed: the lines of the text after it are still in the box as they always were, and are the screen's own too."""
+being typed: the lines of the text after it are still in the box as they always were, and are the screen's own too.
+
+Behind the place of the typing the letters that have just come out have a soft light on them that trails off, the
+light a conversion put in the usual way has (convert_fx). There the layer has a picture of the new text to go by; here
+the new letters are the box's own, on the screen beneath the layer. So the layer looks at the screen there, for every
+frame, and lays the light on what is no paper: on the letters only, never a band of colour across the box."""
+import ctypes
 import logging
 import time
+from ctypes import wintypes
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 import layered
+from typing_fx import LIGHT, LIGHT_ON_DARK  # the same light as on a translation being typed in
+from waiting_fx import TINT                 # ... and as much of it on a letter
 
 log = logging.getLogger("fanyi")
+user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")   # (of this module's own: what is said of their calls here is said to nobody else)
+user32.GetDC.restype, user32.GetDC.argtypes = wintypes.HDC, [wintypes.HWND]
+user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+gdi32.CreateCompatibleDC.restype, gdi32.CreateCompatibleDC.argtypes = wintypes.HDC, [wintypes.HDC]
+gdi32.CreateCompatibleBitmap.restype, gdi32.CreateCompatibleBitmap.argtypes = wintypes.HBITMAP, [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+gdi32.SelectObject.restype, gdi32.SelectObject.argtypes = wintypes.HGDIOBJ, [wintypes.HDC, wintypes.HGDIOBJ]
+gdi32.BitBlt.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
+gdi32.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+gdi32.DeleteDC.argtypes = [wintypes.HDC]
+
+
+class Eye:
+    """A look at a small part of the screen, quick enough to be taken for every frame (a look at the whole screen, cut
+    down to the part, takes as long as two or three frames). eye(box) gives what is on the screen in box (left, top,
+    right, bottom) as a picture. The layers made here are not in it: it shows what lies under them."""
+
+    def __init__(self):
+        self.screen = user32.GetDC(None)
+        self.dc = gdi32.CreateCompatibleDC(self.screen)
+        self.bitmap = self.held = self.bits = self.head = None
+        self.room = (0, 0)   # how big a part the bitmap has room for
+
+    def __call__(self, box):
+        w, h = int(box[2] - box[0]), int(box[3] - box[1])
+        if w > self.room[0] or h > self.room[1]:
+            self._let_go()
+            self.room = (max(w, self.room[0]), max(h, self.room[1]))
+            self.bitmap = gdi32.CreateCompatibleBitmap(self.screen, *self.room)
+            self.held = gdi32.SelectObject(self.dc, self.bitmap)
+            self.bits = ctypes.create_string_buffer(self.room[0] * self.room[1] * 4)
+            self.head = (ctypes.c_uint32 * 10)(40, self.room[0], (-self.room[1]) & 0xFFFFFFFF, 1 | 32 << 16, 0, 0, 0, 0, 0, 0)  # top-down, 32 bits
+        gdi32.BitBlt(self.dc, 0, 0, w, h, self.screen, int(box[0]), int(box[1]), 0x00CC0020)   # (a plain copy: layered windows are not in it)
+        gdi32.GetDIBits(self.dc, self.bitmap, 0, h, self.bits, ctypes.byref(self.head), 0)
+        return Image.frombuffer("RGB", self.room, self.bits, "raw", "BGRX", 0, 1).crop((0, 0, w, h))
+
+    def _let_go(self):
+        if self.bitmap:
+            gdi32.SelectObject(self.dc, self.held)
+            gdi32.DeleteObject(self.bitmap)
+            self.bitmap = None
+
+    def close(self):
+        if self.dc:
+            self._let_go()
+            gdi32.DeleteDC(self.dc)
+            user32.ReleaseDC(None, self.screen)
+            self.dc = self.screen = None
 
 
 def bands(lines):
@@ -128,12 +185,17 @@ class Veil(layered.LayeredAnimation):
     PACE = 60          # ... characters a second for a short one
     EDGE = 20          # pixels over which the veil thins out (at 100% scaling)
     STALL = 5.0        # seconds without the box getting any further after which the veil goes: nothing is left lying over a box
+    TAIL = 190         # pixels of light on the letters behind the place of the typing (at 100% scaling): as convert_fx has it
+    PEAK = 1.0         # how much of the light the letters get where it is brightest
+    FADE = 0.35        # seconds over which the light goes out when the typing has got to the end
 
-    def __init__(self, area, old, old_lines, job, paper, scale):
+    def __init__(self, area, old, old_lines, job, paper, scale, see=None):
         """area: (left, top, right, bottom) on the screen: the box's text and the room it may grow into; old: what
         is there now; old_lines: where the box's lines are now, [(left, top, right, bottom)] on the screen; job: the
-        rise.Rise that puts the answer in; paper: the colour of the box where there is no text."""
-        self.area, self.old, self.job, self.paper, self.scale = tuple(int(v) for v in area), old, job, paper, scale
+        rise.Rise that puts the answer in; paper: the colour of the box where there is no text. see(box): what is on
+        the screen in a box (left, top, right, bottom), without this layer; None: the screen is looked at (Eye)."""
+        self.area, self.old, self.job, self.paper, self.scale = tuple(int(v) for v in area), old, job, tuple(paper[:3]), scale
+        self.see, self.eye = see, None
         self.old_lines = [tuple(line) for line in old_lines]
         self.out, self.ended = 0.0, None   # how many characters of the answer the typing has out; how the putting-in ended
         self.rows = 0
@@ -141,7 +203,9 @@ class Veil(layered.LayeredAnimation):
 
     # --- for the caller, from any thread ---
     def typed(self):
-        return int(self.out)
+        # (a layer that is no longer there shows no typing to wait for: whoever puts the answer in goes on to the end,
+        # and is not left waiting, with half of it in the box, for a typing that will never get further)
+        return int(self.out) if self.alive else 10 ** 9
 
     def up(self, timeout=0.3):
         """Wait until the veil is on the screen: what is done to the box after that is not seen. False when it did
@@ -171,11 +235,50 @@ class Veil(layered.LayeredAnimation):
         self.key = self.row = None
         self.last = self.moved = None
         self.rows = len(self.old_lines)
+        # the light
+        self.tail = max(1, round(self.TAIL * self.scale))
+        dark = 0.299 * self.paper[0] + 0.587 * self.paper[1] + 0.114 * self.paper[2] < 110
+        self.tint = LIGHT_ON_DARK if dark else LIGHT
+        peak = self.PEAK * (0.8 if dark else 1.0)
+        self.trail = [round(255 * peak * (i / self.tail) ** 2.2) for i in range(self.tail)]  # brightest at the newest letter
+        self.lit = None       # the line the typing was on before, while there is still light on it
+        self.over_at = None   # when the typing got to the end
+        if self.see is None:
+            self.see = self.eye = Eye()
+
+    def _gone(self):
+        eye, self.eye = self.eye, None
+        if eye:
+            eye.close()
+        return None
+
+    def _light(self, piece, top, left, right, at, strength):
+        """A band of the layer (its picture; `top`: where in the layer it begins) with the light laid beneath what is
+        in it: on the letters that are on the screen there between left and right, as bright as they are far behind
+        `at`, the place of the typing (for the line before the one being typed: the place it would be at by now, had
+        that line gone on)."""
+        a, b = max(0, int(max(left - 2, at - self.tail))), min(self.width, int(min(right, at)))
+        t, bottom = max(0, top), min(self.height, top + piece.height)
+        if b - a < 1 or bottom - t < 1 or strength <= 0:
+            return piece
+        look = self.see((self.area[0] + a, self.area[1] + t, self.area[0] + b, self.area[1] + bottom)).convert("RGB")
+        r, g, blue = ImageChops.difference(look, Image.new("RGB", look.size, self.paper)).split()
+        far = ImageChops.lighter(ImageChops.lighter(r, g), blue)   # how far from the paper's colour: the letters
+        most = max(48, far.getextrema()[1])
+        ink = far.point(lambda v: int(min(255, v * 255 // most) * TINT))
+        at = int(round(at))
+        light = Image.new("L", (b - a, 1))
+        light.putdata([round(self.trail[self.tail - (at - c)] * strength) if 0 <= self.tail - (at - c) < self.tail else 0 for c in range(a, b)])
+        glow = Image.new("RGBA", look.size, self.tint + (0,))
+        glow.putalpha(ImageChops.multiply(light.resize(look.size), ink))
+        under = Image.new("RGBA", piece.size, (0, 0, 0, 0))
+        under.paste(glow, (a, t - top))
+        return Image.alpha_composite(under, piece)
 
     def draw(self, now):
         job = self.job
         if self.ended is not None and self.ended != "done":
-            return None
+            return self._gone()
         marks, lines = list(job.marks), list(job.lines) or self.old_lines   # (until the putting-in has looked at the box: as it was)
         if self.last is None:
             self.last = self.moved = now
@@ -189,21 +292,44 @@ class Veil(layered.LayeredAnimation):
             if self.out != before:
                 self.moved = now
         self.last = now
-        if (self.ended == "done" and self.out >= len(job.new)) or now - self.moved > self.STALL:
-            return None
+        if now - self.moved > self.STALL:
+            return self._gone()
+        if self.ended == "done" and self.out >= len(job.new) and self.over_at is None:
+            self.over_at = now       # the typing is at its end: nothing is under the veil any more, and the light goes out
+        strength = 1.0 if self.over_at is None else 1.0 - (now - self.over_at) / self.FADE
+        if strength <= 0:
+            return self._gone()
         row, x, span = standing(marks, self.out, job.left or min(line[0] for line in self.old_lines))
         mine = [(l - self.area[0], t - self.area[1], r - self.area[0], b - self.area[1]) for l, t, r, b in lines]
         key = (tuple((round(line[1]), round(line[3])) for line in mine), span)
         x -= self.area[0]
-        updates = []
+        tops = [(round(top), round(bottom)) for top, bottom in bands(mine)]
+        whole = None
         if key != self.key or row != self.row:
-            updates.append((0, 0, self.width, self.height, layered.premultiplied_bgra(self.shade.frame(mine, row, x, span))))
+            whole = self.shade.frame(mine, row, x, span)
             self.key, self.row = key, row
-        elif row < len(mine):
-            top, bottom = (round(v) for v in bands(mine)[row])
-            top, bottom = max(0, top), min(self.height, bottom)
+        pieces = {}   # {a line of the box: the layer's picture of its band, to be shown now}
+        if row < len(mine):
+            top, bottom = tops[row]
+            piece = whole.crop((0, top, self.width, bottom)) if whole is not None else self.shade.band(self.shade.was(row, span), bottom - top, x)
+            pieces[row] = self._light(piece, top, mine[row][0], x, x, strength)
+            # the line the typing was on before this one: the light slides out of it as the typing goes on
+            before = next((mark for mark in reversed(marks) if mark[0] <= self.out and mark[1] != row), None)
+            if before is not None and before[1] < len(mine):
+                end = before[2] - self.area[0]
+                at = end + max(0.0, x - mine[row][0])
+                clear = Image.new("RGBA", (self.width, tops[before[1]][1] - tops[before[1]][0]), (0, 0, 0, 0))
+                if at - self.tail < end:
+                    pieces[before[1]], self.lit = self._light(clear, tops[before[1]][0], mine[before[1]][0], end, at, strength), before[1]
+                elif self.lit == before[1]:
+                    pieces[before[1]], self.lit = clear, None
+        if whole is not None:
+            for j, piece in pieces.items():
+                whole.paste(piece, (0, tops[j][0]))
+            return 1.0, [(0, 0, self.width, self.height, layered.premultiplied_bgra(whole))]
+        updates = []
+        for j, piece in pieces.items():
+            top, bottom = max(0, tops[j][0]), min(self.height, tops[j][1])
             if bottom > top:
-                piece = self.shade.band(self.shade.was(row, span), round(bands(mine)[row][1]) - round(bands(mine)[row][0]), x)
-                piece = piece.crop((0, top - round(bands(mine)[row][0]), self.width, bottom - round(bands(mine)[row][0])))
-                updates.append((0, top, self.width, bottom, layered.premultiplied_bgra(piece)))
+                updates.append((0, top, self.width, bottom, layered.premultiplied_bgra(piece.crop((0, top - tops[j][0], self.width, bottom - tops[j][0])))))
         return 1.0, updates

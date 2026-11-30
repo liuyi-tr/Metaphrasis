@@ -68,6 +68,10 @@ print("4 OK when the box has grown, the veil goes by where its lines are now: ol
 # 5 ---- on the screen (here: only what would be drawn). It goes at its own pace but never past what is in the box; when
 # the box has grown, the word that began the new line counts as out; it goes when the typing has got to the end, and
 # at once when the putting-in ended some other way
+def paper_only(box):   # (what these checks give the layer to look at where it lays its light: no letters, so no light; see 7)
+    return Image.new("RGB", (box[2] - box[0], box[3] - box[1]), PAPER)
+
+
 def no_window(self, x, y, width, height):
     self.x, self.y, self.width, self.height, self.hz, self.alive, self.shown, self.start = x, y, width, height, 60, True, False, 0.0
 
@@ -79,7 +83,7 @@ try:
     on_screen = [(l + 500, t + 300, r + 500, b + 300) for l, t, r, b in old_lines]      # the box's lines when the veil is laid
     # (the putting-in has not looked at the box yet: it has noted no lines, and not where the text begins)
     job = types.SimpleNamespace(new="x" * 40, left=0.0, marks=[], rows=0, lines=[])
-    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0)
+    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0, see=paper_only)
     veil.prepare()
     alpha, updates = veil.draw(0.0)
     assert alpha == 1.0 and len(updates) == 1 and updates[0][:4] == (0, 0, W, H) and veil.typed() == 0     # (all of the box's text, at first)
@@ -110,16 +114,21 @@ try:
             break
     assert last is None and veil.typed() == 40, "the veil stayed when the typing had got to the end"
     # ... ended some other way: off at once
-    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0)
+    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0, see=paper_only)
     veil.prepare()
     veil.draw(0.0)
     veil.end("stopped")
     assert veil.draw(0.02) is None
     # ... and never left lying there: the box gets no further, and after a while it goes by itself
     job = types.SimpleNamespace(new="x" * 40, left=510.0, marks=[(6, 0, 580.0, 3)], rows=3, lines=[(l + 500, t + 300, r + 500, b + 300) for l, t, r, b in old_lines])
-    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0)
+    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0, see=paper_only)
     veil.prepare()
     assert veil.draw(0.0) is not None and veil.draw(1.0) is not None and veil.draw(1.0 + veil.STALL + 0.5) is None
+    # ... and once the layer is no more (it went, or came to grief), nobody is kept waiting for its typing: the answer
+    # is not left half in the box
+    assert veil.typed() == 6
+    veil.alive = False
+    assert veil.typed() >= len(job.new)
 finally:
     layered.LayeredAnimation.__init__ = real
 print("5 OK the veil follows the box: never past what is in it, anew when it has grown, gone when the typing is at its end")
@@ -159,7 +168,7 @@ try:
 
     one, two = (0, 0, 0, 1, 510.0), (1, 1, 1, 1, 510.0)
     job = types.SimpleNamespace(new="x" * 40, left=510.0, marks=[(6, 0, 580.0, 3, one)], rows=3, lines=list(on_screen))
-    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0)
+    veil = rise_fx.Veil(area, old, on_screen, job, PAPER, 1.0, see=paper_only)
     veil.prepare()
     alpha, updates = veil.draw(0.0)
     assert updates[0][:4] == (0, 0, W, H) and drawn(updates[0]).crop((0, 121, W, H)).getextrema() == (0, 0), "the lines of the text after the first are covered"
@@ -175,4 +184,83 @@ try:
 finally:
     layered.LayeredAnimation.__init__ = real
 print("6 OK several lines: the veil lies only over the line of the text that is being typed, on the lines of the box it takes up now")
+# 7 ---- the light. Behind the place of the typing the letters that have just come out have a soft light on them that
+# trails off, as a conversion put in the usual way has: on the letters only (the typed text is the box's own, so what
+# is on the screen there is looked at), never on the paper between them, never a band of colour, and never on what
+# is not typed yet
+from typing_fx import LIGHT, LIGHT_ON_DARK
+
+layered.LayeredAnimation.__init__ = no_window
+try:
+    def layer_of(update):
+        return Image.frombuffer("RGBA", (update[2] - update[0], update[3] - update[1]), update[4], "raw", "BGRA", 0, 1)
+
+    glass = {}   # what each layer has on the screen by now: {the layer: its picture, each part as last handed to Windows}
+
+    def lit(veil, when, band):
+        """What the layer shows of a band of it (top, bottom) at a time: its picture, as handed to Windows so far."""
+        shown = glass.setdefault(id(veil), Image.new("RGBA", (W, H), (0, 0, 0, 0)))
+        for update in veil.draw(when)[1]:
+            shown.paste(layer_of(update), (update[0], update[1]))
+        return shown.crop((0, band[0], W, band[1]))
+
+    def colour(pixel):   # (handed over with its colour already taken down by how strong it is: back to the colour itself)
+        return tuple(round(v * 255 / pixel[3]) for v in pixel[:3])
+
+    for paper, ink, light in ((PAPER, NEW, LIGHT), ((32, 33, 36), (225, 225, 225), LIGHT_ON_DARK)):
+        screen = Image.new("RGB", (W, H), paper)                     # the screen beneath the layer: the box, the answer typed on its first two lines
+        ImageDraw.Draw(screen).rectangle((10, 106, 380, 112), fill=ink)
+        ImageDraw.Draw(screen).rectangle((10, 127, 380, 133), fill=ink)
+        asked = []
+
+        def see(box, screen=screen, asked=asked):
+            asked.append(box)
+            assert area[0] <= box[0] < box[2] <= area[2] and area[1] <= box[1] < box[3] <= area[3], ("looked at the screen outside the layer", box)
+            return screen.crop((box[0] - 500, box[1] - 300, box[2] - 500, box[3] - 300))
+
+        before = Image.new("RGB", (W, H), paper)
+        for l, t, r, b in old_lines:
+            ImageDraw.Draw(before).rectangle((l, t + 6, r, t + 12), fill=ink)
+        job = types.SimpleNamespace(new="x" * 60, left=510.0, marks=[(20, 0, 760.0, 3)], rows=3, lines=list(on_screen))
+        veil = rise_fx.Veil(area, before, on_screen, job, paper, 1.0, see=see)
+        veil.prepare()
+        lit(veil, 0.0, (100, 121))
+        band = lit(veil, 1.0, (100, 121))                            # the typing stands on the first line, 260 px into the layer
+        assert veil.typed() == 20
+        alpha = band.getchannel("A")
+        assert alpha.getpixel((250, 9)) > alpha.getpixel((200, 9)) > alpha.getpixel((120, 9)) > 0, [alpha.getpixel((x, 9)) for x in (120, 200, 250)]
+        assert alpha.getpixel((30, 9)) == 0, "the light does not trail off"                         # (further behind than it reaches)
+        assert alpha.crop((0, 0, 235, 5)).getextrema() == (0, 0) and alpha.crop((0, 14, 235, 21)).getextrema() == (0, 0), "there is light on the paper"
+        assert all(abs(a - b) <= 4 for a, b in zip(colour(band.getpixel((230, 9))), light)), (band.getpixel((230, 9)), light)
+        assert alpha.crop((262, 0, W, 21)).getextrema() == (255, 255)                               # (what is not typed yet is as it was: under the veil)
+        assert all(box[2] <= 500 + 261 for box in asked), ("what is not typed yet was looked at for letters to light", asked[-1])
+        # on to the next line: the light on the line before slides out of it, and is gone when the typing has gone on far enough
+        job.marks.append((30, 1, 590.0, 3))
+        first, second = lit(veil, 1.17, (100, 121)).getchannel("A"), None
+        assert veil.typed() == 30 and 0 < first.getpixel((250, 9)) < alpha.getpixel((250, 9)), (first.getpixel((250, 9)), alpha.getpixel((250, 9)))
+        second = lit(veil, 1.18, (121, 142)).getchannel("A")
+        assert second.getpixel((70, 9)) > 0 and second.crop((0, 0, 70, 5)).getextrema() == (0, 0)
+        job.marks.append((60, 1, 880.0, 3))
+        veil.end("done")
+        for n in range(1, 40):
+            lit(veil, 1.2 + n / 60, (100, 121))
+        assert veil.typed() == 60
+        assert lit(veil, 1.9, (100, 121)).getchannel("A").getextrema() == (0, 0), "light was left on a line the typing has long left"
+        # at the end the light goes out softly, and then the layer is gone
+        last = veil.draw(1.92)
+        assert last is not None and max(layer_of(u).getchannel("A").getextrema()[1] for u in last[1]) > 0, "the light went out at a stroke"
+        fading = [veil.draw(1.92 + n / 60) for n in range(1, 60)]
+        assert fading[-1] is None and any(f is not None for f in fading[:5])
+finally:
+    layered.LayeredAnimation.__init__ = real
+# (the look at the screen that the light goes by: a part of the screen as a picture of that size, a bigger part and a
+# smaller one after it. Only its size is looked at here)
+eye = rise_fx.Eye()
+try:
+    assert [eye(box).size for box in ((0, 0, 40, 20), (10, 10, 130, 44), (5, 5, 25, 15))] == [(40, 20), (120, 34), (20, 10)]
+    assert eye((0, 0, 40, 20)).mode == "RGB"
+finally:
+    eye.close()
+eye.close()                                                          # (let go of twice: nothing happens)
+print("7 OK the light: on the letters just typed, trailing off behind the typing; never on the paper or on what is not typed yet; it goes out softly at the end")
 print("ALL OK")
