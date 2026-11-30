@@ -1699,9 +1699,12 @@ class Look:
             lines = [l for l in (state[1] if state else []) if l[2] - l[0] >= 1 and l[3] - l[1] >= 1]
             rect = state[2] if state else None
             if not lines or not rect or rect[3] - rect[1] > MAX_HEIGHT * self.scale:
+                log.info("Convert (rising): the box says %s lines of its text%s", len(lines) if state else "nothing of the",
+                         ", and is %d pixels tall" % (rect[3] - rect[1]) if rect else ", and not where it is")
                 return None
             pitch = lines[1][1] - lines[0][1] if len(lines) > 1 else lines[0][3] - lines[0][1] + 1
             if pitch < 6:
+                log.info("Convert (rising): the box's lines are said to be %.1f pixels apart", pitch)
                 return None
             room = int(pitch * rise.MOST_ROWS) + round(8 * self.scale)  # (the box may grow upwards or downwards, as its program has it)
             area = [int(min(rect[0], min(l[0] for l in lines))) - 2, int(min(rect[1], lines[0][1])) - room,
@@ -1710,6 +1713,7 @@ class Look:
             if inside:
                 area = [max(area[0], inside[0]), max(area[1], inside[1]), min(area[2], inside[2]), min(area[3], inside[3])]
             if area[2] - area[0] < 8 or area[3] - area[1] < 8:
+                log.info("Convert (rising): the box's text is said to be outside the window it is in")
                 return None
             old = grab(tuple(area))
             first = old.crop((0, max(0, int(lines[0][1]) - area[1]), old.width, max(1, int(lines[0][3]) - area[1])))

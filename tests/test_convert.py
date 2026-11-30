@@ -982,6 +982,22 @@ PLAIN = "今天先到这里，明天上午我再把剩下的部分发给你。"
 ANSWER = "Let's stop here for today. I'll send you the rest tomorrow morning."
 # off unless switched on: the usual way (everything selected again, and pasted)
 assert app.rise is False
+# (while the trial is being worked on: whoever restarts the program to bring in a change to it may leave a note in the
+# program's folder that the trial was switched on. It is read once at the start and taken away; one that is older
+# than two minutes was not left for this start and says nothing. With no note the trial is off at every start)
+import os as _os
+import tempfile as _tempfile
+import time as _time
+
+import fanyi as _fanyi
+
+with _tempfile.TemporaryDirectory() as folder:
+    note = _os.path.join(folder, "rise.on")
+    assert _fanyi.rise_left_on(folder) is False
+    open(note, "w").close()
+    assert _fanyi.rise_left_on(folder) is True and not _os.path.exists(note) and _fanyi.rise_left_on(folder) is False
+    open(note, "w").close()
+    assert _fanyi.rise_left_on(folder, now=_time.time() + 600) is False and not _os.path.exists(note)
 reset(selection="", copied=None, whole=PLAIN, answer=ANSWER)
 go(real_whole=PLAIN)
 assert keys == ALL + ["Ctrl+A", "Ctrl+V"] and world["whole"] == ANSWER, keys

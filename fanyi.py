@@ -148,6 +148,20 @@ class Job:
 CONVERT_WAIT = 300.0  # seconds a finished conversion waits for a user who has gone to another program to come back to the box
 
 
+def rise_left_on(folder, now=None):
+    """(Only while the trial of rise.py is being worked on; to go when the trial is settled.) Whoever restarts the
+    program to bring in a change to the trial may leave a note in its folder, a file named rise.on, saying the trial
+    was switched on: it is read here at the start, and taken away. A note older than two minutes was not left for
+    this start and says nothing. With no note the trial is off at every start."""
+    note = os.path.join(str(folder), "rise.on")
+    try:
+        fresh = (time.time() if now is None else now) - os.path.getmtime(note) < 120
+        os.remove(note)
+        return fresh
+    except OSError:
+        return False
+
+
 class ConvertRun:
     """Where one input-box conversion stands. The worker thread and the Esc key both move it, and only one of them
     wins: working -> pasting (the result goes in), or working -> cancelled (Esc came first; nothing goes in)."""
@@ -1039,7 +1053,10 @@ class App:
         self.key_dialog = None
         self.model_dialog = None
         self.converting = False  # a text conversion (input box) is under way
-        self.rise = False  # a trial (rise.py): the answer is put into the box bit by bit. Off until switched on in the tray menu, and off again at the next start
+        # a trial (rise.py): the answer is put into the box bit by bit. Off until switched on in the tray menu, and off again at the next start
+        self.rise = rise_left_on(settings.APP_DIR)
+        if self.rise:
+            log.info("Convert (rising): the trial is on from the start (it was on when the program was restarted to bring in a change)")
         self._rise_plain = set()  # ... the windows whose box was seen to make something else of a piece pasted into it
         self._convert_run = None  # its ConvertRun: Esc cancels it
         self._convert_waiting = None  # the ConvertRun whose result waits for the user to come back to the box, if any
@@ -1913,15 +1930,24 @@ class App:
             # (several lines of it go in line for line, when the answer has the lines the text had); where it cannot
             # be done that way, or does not get to the end, the usual way puts the answer in
             how = None
-            if self.rise and all_of_it and at_box():
+            if self.rise and not all_of_it:
+                log.info("Convert (rising): not put in bit by bit: only a part of what the box holds is converted")
+            elif self.rise and at_box():
                 import rise
                 job = veil = feed = None
+                why = rise.unsuited(text, out)
                 # (a piece of the answer that holds a mark goes in by way of the clipboard: not into a box that was
                 # seen to make something else of such a piece)
-                if rise.suits(text, out) and not (place[0] in self._rise_plain and rise.pastes(text, out)):
+                if not why and place[0] in self._rise_plain and rise.pastes(text, out):
+                    why = "the answer holds marks, and this box makes something else of a piece pasted into it"
+                if why:
+                    log.info("Convert (rising): not put in bit by bit: %s", why)   # (in numbers and kinds: never a word of the text)
+                else:
                     feed = rise.BoxFeed(session, place, owner=owner)
                     job = rise.job(feed, text, out)
                     veil = look.rising(job)
+                    if not veil:
+                        log.info("Convert (rising): not put in bit by bit: nothing could be laid over the box's text meanwhile")
                 if veil:
                     ui(self._convert_note, None)
                     ended = None
@@ -2043,6 +2069,7 @@ class App:
         """The trial of putting a conversion into the box bit by bit (rise.py), switched on or off. Kept only while
         the program runs: it is off again at the next start."""
         self.rise = bool(on)
+        log.info("Convert (rising): the trial was switched %s", "on" if self.rise else "off")
         self.toast(t("试验已打开：转换时，输入框上面的内容会跟着打字一行一行上移") if self.rise else t("试验已关闭：转换效果和原来一样"))
         if self.tray:
             self.tray.update_menu()

@@ -417,6 +417,16 @@ for old, new in (("第一行\n第二行", "Line one"), ("第一行\n第二行", 
                  ("第一行\n第二行", "Line one \nLine two"), ("第一行\n第二行\t表", "Line one\nLine two"), ("第一行\n第二行", "第一行\n第二行"),
                  ("第一行\n第二行", "Line one\nWell done \U0001F600")):
     assert not rise.suits(old, new), (old, new)
+    assert rise.unsuited(old, new), ("no reason is given for what does not go in this way", old, new)
+# why not, for the log: said in numbers and kinds, never with a word of the text
+assert rise.unsuited(ZH, EN) == "" and rise.unsuited("第一行\n第二行", "Line one\nLine two") == "" and rise.unsuited("- 第一条", "- First") == ""
+assert rise.unsuited("第一行\n第二行", "Line one\nLine two\nLine three") == "the text has 2 lines, the answer 3"
+assert rise.unsuited("第一行\n\n第二行", "Line one\nLine two") == "the lines of the answer are not as far apart as those of the text (line ends between them: 2 in the text, 1 in the answer)"
+assert "line 2" in rise.unsuited("第一行\n第二行", "Line one\n- Line two") and "line 1" in rise.unsuited("第一行\n第二行", "Line one \nLine two")
+assert rise.unsuited(ZH, "First line.\nSecond line.") == "the text has 1 line, the answer 2"
+for old, new in ((ZH, "First line.\nSecond line."), ("第一行\n第二行", "Line one \nLine two"), ("第一行\n第二行", "第一行\n第二行"), (ZH, "word " * 400), (ZH, "Well done \U0001F600")):
+    why = rise.unsuited(old, new)
+    assert why and not any(word in why for word in ("First", "Second", "Line", "word", "Well", "第")), why
 print("14 OK several lines go in this way when the answer has the same lines, and no line of it begins as a list or a command would when typed")
 
 # 15 ---- characters a box may take for marks or commands when they are typed one by one (the marks of a markup, the

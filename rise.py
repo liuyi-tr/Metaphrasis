@@ -94,24 +94,46 @@ def _one(old, new):
     return len(new) <= MOST_CHARS and len(words(new)) <= MOST_WORDS
 
 
-def _several(old, new):
-    """(suits: line for line. As many lines in the answer as in the text, with as many line ends between each two;
-    of each line only what does not stay is typed, see kept)"""
+def _why_not(old, new):
+    """Why this is not put in line for line, for the log: in numbers and kinds, never with a word of the text. ""
+    when it is: as many lines in the answer as in the text, with as many line ends between each two; of each line
+    only what does not stay is typed (see kept)."""
     if not old.strip() or not new.strip() or old != old.strip() or new != new.strip():
-        return False
+        return "the text or the answer is empty, or begins with a space or an empty line"
     (olds, old_gaps), (news, new_gaps) = parts(old), parts(new)
-    if len(olds) != len(news) or [len(gap) for gap in old_gaps] != [len(gap) for gap in new_gaps]:
-        return False
+    if len(olds) != len(news):
+        return "the text has %d line%s, the answer %d" % (len(olds), "" if len(olds) == 1 else "s", len(news))
+    if [len(gap) for gap in old_gaps] != [len(gap) for gap in new_gaps]:
+        return ("the lines of the answer are not as far apart as those of the text (line ends between them: %s in the text, %s in the answer)"
+                % (",".join(str(len(gap)) for gap in old_gaps), ",".join(str(len(gap)) for gap in new_gaps)))
     typed = []
-    for was, now in zip(olds, news):
-        if not was or not now or was != was.rstrip() or now != now.rstrip() or _odd(was + now):
-            return False
+    for n, (was, now) in enumerate(zip(olds, news), 1):
+        if not was or not now or was != was.rstrip() or now != now.rstrip():
+            return "line %d of the text or of the answer ends in a space" % n
+        if _odd(was + now):
+            return "line %d holds a character that is two to the keyboard, or one that is no character to be typed" % n
         keep = kept(was, now)
         rest = now[keep:]
         if rest and not now[:keep].strip() and _begins_something(rest):
-            return False
+            return "line %d of the answer begins as a list, a heading, a quotation or a command would" % n
         typed.append(rest)
-    return any(typed) and sum(len(rest) for rest in typed) <= MOST_CHARS and sum(len(words(rest)) for rest in typed if rest) <= MOST_WORDS
+    if not any(typed):
+        return "the answer is the text, letter for letter"
+    chars, count = sum(len(rest) for rest in typed), sum(len(words(rest)) for rest in typed if rest)
+    if chars > MOST_CHARS or count > MOST_WORDS:
+        return "the answer is too long to be typed (%d characters, %d pieces)" % (chars, count)
+    return ""
+
+
+def _several(old, new):
+    """(suits: line for line, see _why_not)"""
+    return not _why_not(old, new)
+
+
+def unsuited(old, new):
+    """Why this conversion is not put in bit by bit (see suits), for the log; "" when it is."""
+    old, new = even(old), even(new)
+    return "" if _one(old, new) else _why_not(old, new)
 
 
 def suits(old, new):
