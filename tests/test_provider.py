@@ -27,6 +27,11 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(b'{"error":{"message":"response_format is not supported"}}'); return
         if m == "auth":
             self.send_response(401); self.end_headers(); self.wfile.write(b'{"error":{"message":"Invalid API key"}}'); return
+        if m == "no_model":   # (as one real service answers a model name it does not have: 400, and the name in the text)
+            self.send_response(400); self.end_headers()
+            self.wfile.write(('{"error":{"message":"The supported API model names are model-a, model-b, but you passed %s.","type":"invalid_request_error"}}' % body["model"]).encode()); return
+        if m == "refused":
+            self.send_response(400); self.end_headers(); self.wfile.write(b'{"error":{"message":"The request body is too large"}}'); return
         text = body["messages"][-1]["content"][-1]["text"]
         ids = [int(x.split(" | ")[0]) for x in text.splitlines() if x[:1].isdigit() and " | " in x]
         answer = json.dumps({"blocks": [{"line_ids": ids, "translation": "你好世界" + ("（带图）" if has_img else "（无图）")}]}, ensure_ascii=False)
@@ -88,6 +93,22 @@ try:
     T.translate(cfg, img, lines); raise SystemExit("应报错")
 except T.TranslateError as e:
     assert "API Key" in str(e) and e.open_config; print("6 OK 401 →", str(e)[:30])
+
+# 6b) 模型名这家接口不认（有的接口回 404，有的回 400，报文里会带上那个名字）→ 说清楚是模型名的事，并给“打开配置文件”
+MODE["m"] = "no_model"
+try:
+    T.translate(cfg, img, lines); raise SystemExit("应报错")
+except T.TranslateError as e:
+    first = str(e).splitlines()[0]
+    assert "fake-model" in first and "model" in first.replace("fake-model", "") and e.open_config, str(e)
+    print("6b OK 模型名不认 →", first[:40])
+# ... 别的原因被拒绝（报文里没有模型名）：照旧原样转述，不乱猜
+MODE["m"] = "refused"
+try:
+    T.translate(cfg, img, lines); raise SystemExit("应报错")
+except T.TranslateError as e:
+    assert "400" in str(e) and "too large" in str(e) and "fake-model" not in str(e) and not e.open_config, str(e)
+T._vision_known.clear(); T._rf_known.clear()
 
 # 7) 缓存键区分接口
 

@@ -229,6 +229,11 @@ STRINGS = {
         "en": "API key invalid or lacks permission ({status}). Check api_key in config.ini.\n{short}",
         "ja": "API キーが無効か権限がありません（{status}）。config.ini の api_key を確認してください。\n{short}",
         "ko": "API 키가 잘못되었거나 권한이 없습니다({status}). config.ini의 api_key를 확인하세요.\n{short}"},
+    "接口不接受模型 {model}（{status}）：名字可能写错了，或这家接口没有这个模型。请检查 config.ini 里的 model，或右键托盘图标在“模型”里重新选一个。\n{short}": {
+        "zh-tw": "介面不接受模型 {model}（{status}）：名稱可能寫錯了，或這家介面沒有這個模型。請檢查 config.ini 裡的 model，或在系統匣圖示上按右鍵，在「模型」裡重新選一個。\n{short}",
+        "en": "The service does not accept the model {model} ({status}): the name may be mistyped, or this service does not have it. Check model in config.ini, or right-click the tray icon and pick one under “Model”.\n{short}",
+        "ja": "このサービスはモデル {model} を受け付けません（{status}）。名前の入力ミスか、このサービスにないモデルです。config.ini の model を確認するか、トレイアイコンを右クリックして「モデル」から選び直してください。\n{short}",
+        "ko": "이 서비스는 모델 {model}을(를) 받지 않습니다({status}). 이름을 잘못 입력했거나 이 서비스에 없는 모델입니다. config.ini의 model을 확인하거나, 트레이 아이콘을 오른쪽 클릭해 “모델”에서 다시 선택하세요.\n{short}"},
     "找不到模型或接口地址不对（404）：请检查 config.ini 里的 base_url 和 model。\n{short}": {
         "zh-tw": "找不到模型或介面位址不對（404）：請檢查 config.ini 裡的 base_url 和 model。\n{short}",
         "en": "Model not found or wrong endpoint (404): check base_url and model in config.ini.\n{short}",

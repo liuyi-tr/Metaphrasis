@@ -275,6 +275,14 @@ def _http_error(status, detail, cfg):
     short = detail.strip()[:200]
     if status in (401, 403):
         return TranslateError(t("API Key 无效或没有权限（{status}），请检查 config.ini 里的 api_key。\n{short}", status=status, short=short), True)
+    # The service names the model it was asked for in its refusal: it does not take that model (a name typed wrongly,
+    # or one this service does not have). Services answer this with different numbers (404 at one, 400 at another), so
+    # it is told by the name. Said in plain words, with the way to put it right; else all the user got was the number
+    # and the service's own text
+    model = (getattr(cfg, "model", "") or "").strip()
+    if status in (400, 404, 422) and len(model) >= 3 and model.lower() in detail.lower():
+        return TranslateError(t("接口不接受模型 {model}（{status}）：名字可能写错了，或这家接口没有这个模型。请检查 config.ini 里的 model，或右键托盘图标在“模型”里重新选一个。\n{short}",
+                                model=model, status=status, short=short), True)
     if status == 404:
         return TranslateError(t("找不到模型或接口地址不对（404）：请检查 config.ini 里的 base_url 和 model。\n{short}", short=short), True)
     if status in (402, 429):
