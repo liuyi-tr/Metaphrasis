@@ -62,6 +62,20 @@ assert len([l for l in kept if on_row(l.box, english_rows)]) == len([l for l in 
 assert [l.id for l in kept] == [l.id for l in seen if l in kept], "the lines that are left are not as they were"
 print("2 OK of a picture with English text and lines in Chinese, the lines in Chinese are left out: %d of %d are to be translated" % (len(kept), len(seen)))
 
+# 2b ---- the engine for Chinese may give a line in pieces: a number in bold by itself, with one character after it
+# ("31.7万"), the last word a little apart. A piece like that is no line of Chinese by itself; on the row of one, it is
+# part of it (a real case: of the three scraps the other engine made of such a line only one was left out, and the
+# number was written over in another weight)
+from ocr_win import OcrLine
+
+zh_row = [OcrLine(0, "下午7:07 · 2026年11月29日 ·", (20, 236, 214, 254)), OcrLine(1, "31.7万", (220, 236, 268, 254)), OcrLine(2, "查看", (274, 236, 304, 254)),
+          OcrLine(3, "Same prompt - big difference", (20, 106, 250, 128)), OcrLine(4, "销量 31.7万", (20, 60, 110, 78)), OcrLine(5, "8万", (300, 108, 322, 126))]
+en_row = [OcrLine(0, "-FtF7:07 •", (20, 237, 86, 252)), OcrLine(1, "IE29E •", (150, 237, 212, 253)), OcrLine(2, "31.7B", (221, 237, 266, 253)),
+          OcrLine(3, "Same prompt", (20, 108, 122, 126)), OcrLine(4, "- big difference", (132, 107, 250, 126)), OcrLine(5, "8B", (301, 109, 321, 125))]
+left = ocr_win.not_chinese_already(en_row, zh_row)
+assert [l.id for l in left] == [3, 4, 5], [(l.id, l.text) for l in left]      # (the number after a line of English is no part of a line of Chinese: it stays)
+print("2b OK a piece of a line of Chinese that the engine gave by itself is left out with the rest of that line")
+
 # 3 ---- in the program: the model is asked for the English lines only; with "skip Chinese" switched off, for all of them
 cfg = settings.load_config()
 
