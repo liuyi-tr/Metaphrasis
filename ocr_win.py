@@ -281,7 +281,19 @@ def not_chinese_already(lines, chinese):
     Chinese right; and what came back, not being what the engine had read, was taken for a translation and written
     over the line, in another size and weight. Such scraps are no text to be translated: they are left out, and the
     line stays as the picture has it."""
-    there = [z.box for z in chinese if is_chinese_line(z.text)]
+    sure = [z for z in chinese if is_chinese_line(z.text)]
+
+    def on_row_of(piece, line):
+        return min(piece.box[3], line.box[3]) - max(piece.box[1], line.box[1]) > 0.5 * min(piece.box[3] - piece.box[1], line.box[3] - line.box[1])
+
+    def part_of_one(piece):
+        """A piece of a line of Chinese that the engine gave by itself: a number in bold with a character after it
+        ("31.7万"), a word a little apart. Not a line of Chinese by itself; on the row of one, with a Chinese
+        character in it and no word of another language, it is part of that line."""
+        hanzi, words, kana, ghosts = _script_stats(piece.text)
+        return hanzi >= 1 and not words and not kana and not ghosts and any(on_row_of(piece, line) for line in sure)
+
+    there = [z.box for z in sure] + [z.box for z in chinese if z not in sure and part_of_one(z)]
 
     def stands_on(box):
         for x0, y0, x1, y1 in there:
