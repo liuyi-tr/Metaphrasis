@@ -263,4 +263,38 @@ finally:
     eye.close()
 eye.close()                                                          # (let go of twice: nothing happens)
 print("7 OK the light: on the letters just typed, trailing off behind the typing; never on the paper or on what is not typed yet; it goes out softly at the end")
+
+# 8 ---- at the end. When the typing has got to the end of the answer nothing of the veil lies over the box any more.
+# Seen on film: the typing got to the end, stood still for as long as the light took to go out, and only then did the
+# last letter, a full stop, come out. It was under the few pixels over which the veil thins out before the place of
+# the typing, and those stayed until the layer went. Right of where the answer ends the box holds no old text by
+# then either. Only the light is still on the letters, going out.
+layered.LayeredAnimation.__init__ = no_window
+try:
+    screen = Image.new("RGB", (W, H), PAPER)                     # the box in the end: the answer on its one line, 250 px of it
+    ImageDraw.Draw(screen).rectangle((10, 106, 260, 112), fill=NEW)
+    before = Image.new("RGB", (W, H), PAPER)                     # ... and as it was: a longer line of old text
+    ImageDraw.Draw(before).rectangle((10, 106, 380, 112), fill=INK)
+    line = [(510, 400, 880, 420)]
+    job = types.SimpleNamespace(new="x" * 20, left=510.0, marks=[(20, 0, 760.0, 1)], rows=1, lines=list(line))
+    veil = rise_fx.Veil(area, before, line, job, PAPER, 1.0, see=lambda box: screen.crop((box[0] - 500, box[1] - 300, box[2] - 500, box[3] - 300)))
+    veil.prepare()
+    lit(veil, 0.0, (100, 121))
+    # (on the way the old text is still shown right of the typing)
+    assert lit(veil, 0.1, (100, 121)).getchannel("A").crop((300, 0, W, 21)).getextrema() == (255, 255) and 0 < veil.typed() < 20
+    veil.end("done")
+    when = 0.1
+    while veil.typed() < 20:
+        when += 1 / 60
+        lit(veil, when, (100, 121))
+    band = lit(veil, when + 1 / 60, (100, 121))                  # the typing is at the end: by the next frame at the latest
+    alpha = band.getchannel("A")
+    assert alpha.crop((236, 0, 262, 5)).getextrema() == (0, 0) and alpha.crop((236, 14, 262, 21)).getextrema() == (0, 0), "the veil still lies over the last letters"
+    assert alpha.crop((262, 0, W, 21)).getextrema() == (0, 0), "something is still shown right of where the answer ends"
+    assert alpha.getpixel((255, 9)) > 0 and all(abs(a - b) <= 4 for a, b in zip(colour(band.getpixel((255, 9))), LIGHT)), band.getpixel((255, 9))   # (the light is on the last letter)
+    for n in range(2, 12):                                       # ... and so it stays while the light goes out
+        assert lit(veil, when + n / 60, (100, 121)).getchannel("A").crop((236, 0, W, 5)).getextrema() == (0, 0)
+finally:
+    layered.LayeredAnimation.__init__ = real
+print("8 OK at the end nothing of the veil is left over the box: the last letter is not held back until the light is out")
 print("ALL OK")

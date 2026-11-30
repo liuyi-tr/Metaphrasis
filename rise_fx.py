@@ -299,19 +299,28 @@ class Veil(layered.LayeredAnimation):
         strength = 1.0 if self.over_at is None else 1.0 - (now - self.over_at) / self.FADE
         if strength <= 0:
             return self._gone()
+        # At the end the veil is off the box, all of it: also the few pixels over which it thins out before the place
+        # of the typing. They would hold the last letter back until the light is out (the typing stood still at the
+        # end, and then the last letter jumped in). Only the light is still on the letters
+        over = self.over_at is not None
         row, x, span = standing(marks, self.out, job.left or min(line[0] for line in self.old_lines))
         mine = [(l - self.area[0], t - self.area[1], r - self.area[0], b - self.area[1]) for l, t, r, b in lines]
-        key = (tuple((round(line[1]), round(line[3])) for line in mine), span)
+        key = (tuple((round(line[1]), round(line[3])) for line in mine), span, over)
         x -= self.area[0]
         tops = [(round(top), round(bottom)) for top, bottom in bands(mine)]
         whole = None
         if key != self.key or row != self.row:
-            whole = self.shade.frame(mine, row, x, span)
+            whole = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0)) if over else self.shade.frame(mine, row, x, span)
             self.key, self.row = key, row
         pieces = {}   # {a line of the box: the layer's picture of its band, to be shown now}
         if row < len(mine):
             top, bottom = tops[row]
-            piece = whole.crop((0, top, self.width, bottom)) if whole is not None else self.shade.band(self.shade.was(row, span), bottom - top, x)
+            if whole is not None:
+                piece = whole.crop((0, top, self.width, bottom))
+            elif over:
+                piece = Image.new("RGBA", (self.width, max(1, bottom - top)), (0, 0, 0, 0))
+            else:
+                piece = self.shade.band(self.shade.was(row, span), bottom - top, x)
             pieces[row] = self._light(piece, top, mine[row][0], x, x, strength)
             # the line the typing was on before this one: the light slides out of it as the typing goes on
             before = next((mark for mark in reversed(marks) if mark[0] <= self.out and mark[1] != row), None)
