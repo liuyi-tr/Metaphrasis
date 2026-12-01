@@ -1669,9 +1669,13 @@ class App:
                 return
             overlay = last = None
             if lines and any(b.line_ids for b in result.blocks):
-                parts = []
-                overlay = render.render_translation(crop, lines, result.blocks, memo, lang=target, parts=parts)
-                last = [p for p in parts if p["key"] not in drawn["keys"]]  # the blocks that have not been typed in yet
+                try:
+                    parts = []
+                    overlay = render.render_translation(crop, lines, result.blocks, memo, lang=target, parts=parts)
+                    last = [p for p in parts if p["key"] not in drawn["keys"]]  # the blocks that have not been typed in yet
+                except Exception:  # the translation has come back whole, and is paid for: it is shown as text, as one without a picture is
+                    log.exception("Job %d: drawing the complete translation failed; it is shown as text", job.id)
+                    overlay = last = None
             if cfg.save_history:
                 try:
                     settings.append_history(label, result.source_text, result.translation_text)
