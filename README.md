@@ -22,7 +22,7 @@ There are plenty of translation extensions for browsers. Outside the browser, in
 
 ## Start in three steps
 
-1. **Download.** Get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases) (the beta is the one marked Pre-release), unzip it anywhere, and double-click `start.bat`. No Python to install, nothing on the system is touched, and deleting the folder uninstalls it. A small icon appears at the bottom right of the screen.
+1. **Download.** Get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases) (1.2.0-beta is this test version; 1.1.2, further down the list, is the last stable one), unzip it anywhere, and double-click `start.bat`. No Python to install, nothing on the system is touched, and deleting the folder uninstalls it. A small icon appears at the bottom right of the screen.
 2. **Enter your key.** Right-click that icon, open **API provider**, click the AI company you use, and paste its key. If you have no key, or do not know what one is, read the next section.
 3. **Use it.** Text you cannot read: press Alt + ~ (~ is the key below Esc) and drag a box round it. Something to send to somebody: type it in your own language in the input box, then press Alt + 1.
 
