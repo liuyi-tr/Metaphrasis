@@ -608,9 +608,19 @@ def _cut_shapes(img, cover, bg, size):
                     shape["runs on"] = True
                 for ddx, ddy in around:
                     qx, qy = px + ddx, py + ddy
-                    if outside(qx, qy) and ink[qy * w + qx] and (qx, qy) not in seen:
-                        seen[(qx, qy)] = len(shapes)
-                        todo.append((qx, qy))
+                    if outside(qx, qy) and ink[qy * w + qx]:
+                        known = seen.get((qx, qy))
+                        if known is None:
+                            seen[(qx, qy)] = len(shapes)
+                            todo.append((qx, qy))
+                        elif known != len(shapes) and shapes[known]["runs on"]:
+                            shape["runs on"] = True  # more of a shape that was found to run on, and left at that (below)
+                if shape["runs on"]:
+                    # It is no small shape, and is left as it is: the rest of it need not be walked through. (On a
+                    # background that is not one colour, a gradient or a photograph, nearly all that lies round the
+                    # cover is one such shape, and walking through it took fifty times as long as the whole search
+                    # takes on a plain page, for every block.) What is left of it is told later by its touching this
+                    break
             shapes.append(shape)
     boxes = []
     for shape in shapes:
