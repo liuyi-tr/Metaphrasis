@@ -655,7 +655,10 @@ def load_config():
     else:  # [options] exists but some keys are missing: append just those
         for key, block in blocks:
             if key not in text:
-                if key == "save_history":  # upgrading users were recording all along: keep it on, they can turn it off
+                # A file from before there was such a switch was recording all along: it stays on, and can be turned
+                # off. Such a file has none of the options that came with it. One that has them was written with
+                # the switch in it: there the line was taken out by the user, and comes back as off
+                if key == "save_history" and "save_images" not in text and "source_language" not in text:
                     block = block.replace("save_history = false", "save_history = true").replace(*_UPGRADE_NOTE[lang])
                 addition += block
     if addition:
@@ -703,7 +706,13 @@ def load_config():
     mode = MODES.get(get("display", "mode", "overlay").lower(), "overlay")
 
     def flag(key, default="true"):
-        return get("options", key, default).lower() not in ("false", "no", "off", "0", "否", "关")
+        """A switch of [options]. One that is on unless it is turned off is off for a plain no only, as it always
+        was. One that is off unless it is turned on (the two that keep things on disk) is on for a plain yes only: a
+        value left empty, misspelt or in words the program does not know never switches it on."""
+        value = get("options", key, default).lower()
+        if default == "false":
+            return value in ("true", "yes", "on", "1", "是", "开")
+        return value not in ("false", "no", "off", "0", "否", "关")
 
     return Config(
         api_key=get(sec, "api_key"),
