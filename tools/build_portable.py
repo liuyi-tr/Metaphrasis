@@ -4,6 +4,11 @@ Run on Windows with a full CPython install of the same minor version as PYVER (i
     python tools\\build_portable.py
 Output: ..\\dist\\Metaphrasis-<version>-win64\\ next to the repository, and the zip of it.
 
+What is seen on opening the unpacked folder is little, so that the file to start it with is found at a glance:
+    start.bat   README.md   README.zh-CN.md   LICENSE   docs (the README's pictures)   app
+Everything else is in app: the program's files and, beside them as before, python. The settings, the log and the
+records are written there too, next to the program.
+
 Nothing from the build machine ends up in the zip: packages are installed without compiling, the smoke test runs with
 bytecode writing off, and any __pycache__ is removed before zipping (.pyc files embed absolute build paths).
 """
@@ -28,9 +33,12 @@ REPO = Path(__file__).resolve().parent.parent
 VERSION = re.search(r'^VERSION = "([^"]+)"', (REPO / "settings.py").read_text(encoding="utf-8"), re.M).group(1)
 DIST = REPO.parent / "dist"
 OUT = DIST / f"Metaphrasis-{VERSION}-win64"
-PY = OUT / "python"
-APP_FILES = sorted(p.name for p in REPO.glob("*.py")) + ["guard.pyw", "LICENSE", "README.md", "README.zh-CN.md", "requirements.txt"]
-START_BAT = "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\nstart \"\" \"%~dp0python\\pythonw.exe\" \"%~dp0guard.pyw\"\r\n"
+APP = OUT / "app"  # the program and its Python; one level up there is only what a person opening the folder needs to see
+PY = APP / "python"
+APP_FILES = sorted(p.name for p in REPO.glob("*.py")) + ["guard.pyw", "requirements.txt"]
+TOP_FILES = ["LICENSE", "README.md", "README.zh-CN.md"]
+TOP_LEVEL = sorted(TOP_FILES + ["app", "docs", "start.bat"])
+START_BAT = "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\nstart \"\" \"%~dp0app\\python\\pythonw.exe\" \"%~dp0app\\guard.pyw\"\r\n"
 
 
 def log(*a):
@@ -104,6 +112,8 @@ def main():
 
     # 4. the app, plus the images the README shows
     for name in APP_FILES:
+        shutil.copy2(REPO / name, APP / name)
+    for name in TOP_FILES:
         shutil.copy2(REPO / name, OUT / name)
     shutil.copytree(REPO / "docs", OUT / "docs")
     (OUT / "start.bat").write_bytes(START_BAT.encode("utf-8"))
@@ -113,12 +123,14 @@ def main():
     check = ("import tkinter, fanyi, translator, ocr_win, render, settings, i18n; "
              "r = tkinter.Tk(); r.withdraw(); r.destroy(); "
              "from winrt.windows.media.ocr import OcrEngine; import anthropic, PIL, pystray; print('embedded python ok', tkinter.TkVersion)")
-    subprocess.run([str(PY / "python.exe"), "-B", "-c", check], cwd=str(OUT), check=True,
+    subprocess.run([str(PY / "python.exe"), "-B", "-c", check], cwd=str(APP), check=True,
                    env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
     for cache_dir in list(OUT.rglob("__pycache__")):
         shutil.rmtree(cache_dir, ignore_errors=True)
     leftovers = [p for p in OUT.rglob("*") if p.name in ("config.ini", "icon.ico") or p.suffix in (".pyc", ".log")]
     assert not leftovers, leftovers
+    seen = sorted(p.name for p in OUT.iterdir())
+    assert seen == TOP_LEVEL, seen  # nothing else to look through for the file that starts it
 
     # 6. zip
     zip_path = DIST / f"{OUT.name}.zip"

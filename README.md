@@ -119,14 +119,14 @@ How to pick a provider, enter its key, choose a model and set the effort is unde
 
 Two ways, pick one.
 
-**A. Download and run, no Python needed**: get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases), unzip it anywhere, double-click `start.bat`. The zip carries a trimmed Python and every dependency; nothing on the system is touched, and deleting the folder uninstalls it. The first run may show "Windows protected your PC": click "More info", then "Run anyway".
+**A. Download and run, no Python needed**: get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases), unzip it anywhere, double-click `start.bat`. There is little else in the folder to look through: this README, its pictures in `docs`, and a folder `app` with the program itself. The zip carries a trimmed Python and every dependency; nothing on the system is touched, and deleting the folder uninstalls it. The first run may show "Windows protected your PC": click "More info", then "Run anyway".
 
 **B. You already have Python**:
 1. Python 3.11 or newer (I use 3.14). Tick "Add Python to PATH" in the installer.
 2. Download the source (Code → Download ZIP), unzip, double-click `install.bat`. It sets up the dependencies, about a minute.
 3. Double-click `start.bat`.
 
-Either way, the next step is the key. Right-click the tray icon, open **API provider**, click your provider and paste the key into the box that comes up. It is written to `config.ini` in the program folder and takes effect right away, no restart. Editing `config.ini` in Notepad works too: paste the key after `api_key =`.
+Either way, the next step is the key. Right-click the tray icon, open **API provider**, click your provider and paste the key into the box that comes up. It is written to `config.ini` in the program folder (in the downloaded package that is the `app` folder) and takes effect right away, no restart. Editing `config.ini` in Notepad works too: paste the key after `api_key =`.
 
 The default provider is Claude; the others are in the same menu.
 
@@ -278,6 +278,8 @@ tools/          script that builds the portable zip
 tests/          the checks the program was developed against: python tests\run_all.py (no key needed, nothing is sent); while the computer is in use, run tests\run_quiet.py, which takes the keyboard from nobody
 other .py       small helpers
 ```
+
+In the downloaded zip these are in the `app` folder, with the bundled Python beside them; your `config.ini`, the log and any records are written there too. Outside it there is only `start.bat`, the README and its pictures.
 
 MIT license, change whatever you like. Issues and PRs are welcome, replies may be slow.
 

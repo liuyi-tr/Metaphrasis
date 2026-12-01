@@ -119,14 +119,14 @@ Windows 上的小工具。什么语言翻成什么语言都行，用你自己的
 
 两种装法，选一种。
 
-**A. 下载即用，不用装 Python**：到 [Releases](../../releases) 下载 `Metaphrasis-版本号-win64.zip`，解压到随便哪个文件夹，双击 `start.bat`。压缩包里自带精简版 Python 和全部依赖，不改系统任何东西，删掉文件夹就算卸载。Windows 第一次运行可能弹出"Windows 已保护你的电脑"，点"更多信息"再点"仍要运行"。
+**A. 下载即用，不用装 Python**：到 [Releases](../../releases) 下载 `Metaphrasis-版本号-win64.zip`，解压到随便哪个文件夹，双击 `start.bat`。文件夹里别的东西很少：这份说明、放说明图片的 `docs`，还有装着程序本身的 `app` 文件夹。压缩包里自带精简版 Python 和全部依赖，不改系统任何东西，删掉文件夹就算卸载。Windows 第一次运行可能弹出"Windows 已保护你的电脑"，点"更多信息"再点"仍要运行"。
 
 **B. 自己有 Python 的**：
 1. Python 3.11 以上都行，我用的 3.14。安装的时候把 Add Python to PATH 勾上。
 2. 下载源码（Code → Download ZIP）解压，双击 `install.bat`，装依赖，大概一分钟。
 3. 双击 `start.bat`。
 
-装好之后先填 Key：右键托盘图标，点「接口公司」，点你用的那家，把 Key 粘贴到弹出的小窗口里。它会写进程序文件夹里的 `config.ini`，保存就生效，不用重启。用记事本直接改 `config.ini` 也行，填在 `api_key =` 后面。
+装好之后先填 Key：右键托盘图标，点「接口公司」，点你用的那家，把 Key 粘贴到弹出的小窗口里。它会写进程序文件夹里的 `config.ini`（下载的压缩包里，就是 `app` 那个文件夹），保存就生效，不用重启。用记事本直接改 `config.ini` 也行，填在 `api_key =` 后面。
 
 默认公司是 Claude，别的公司在同一个菜单里换。
 
@@ -278,6 +278,8 @@ tools/          打包便携版的脚本
 tests/          开发时用的检查脚本：python tests\run_all.py（不需要 Key，不联网）；电脑正在用的时候跑 tests\run_quiet.py，它不抢键盘
 其它 .py        小工具
 ```
+
+下载的压缩包里，这些文件都在 `app` 文件夹里，自带的 Python 也在旁边；你的 `config.ini`、运行日志和各种记录也写在那里。`app` 外面只有 `start.bat`、说明和说明用的图片。
 
 MIT 协议，随便改。Issue 和 PR 都欢迎，回得慢请见谅。
 
