@@ -400,6 +400,11 @@ STRINGS = {
         "en": "The company's server cannot be reached. Check the network, then try once more.",
         "ja": "この会社のサーバーに接続できません。ネットワークを確認して、もう一度お試しください。",
         "ko": "이 회사의 서버에 연결할 수 없습니다. 네트워크를 확인한 뒤 다시 시도하세요."},
+    "没连上你电脑上的那个模型程序。看看它是不是开着，然后再试一次。": {
+        "zh-tw": "沒連上你電腦上的那個模型程式。看看它是不是開著，然後再試一次。",
+        "en": "The model program on your computer did not answer. See that it is running, then try once more.",
+        "ja": "このパソコンのモデル用プログラムに接続できません。起動しているか確認して、もう一度お試しください。",
+        "ko": "이 컴퓨터의 모델 프로그램에 연결할 수 없습니다. 실행 중인지 확인한 뒤 다시 시도하세요."},
     "这家公司没有列出能用的模型。看看这个 Key 的账户是不是已经开通了服务。": {
         "zh-tw": "這家公司沒有列出能用的模型。看看這個 Key 的帳戶是不是已經開通了服務。",
         "en": "The company listed no model that can be used. Check that the account this key belongs to has the service switched on.",

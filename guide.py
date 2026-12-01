@@ -43,6 +43,7 @@ WHICH_MODEL = "用哪个模型"
 ASKING = "正在向这家公司确认这个 Key…"
 NOT_TAKEN = "这家公司不认这个 Key。看看是不是复制全了，公司有没有选对。"
 NO_ANSWER = "连不上这家公司的服务器。看看网络通不通，然后再试一次。"
+NO_ANSWER_LOCAL = "没连上你电脑上的那个模型程序。看看它是不是开着，然后再试一次。"
 NO_MODELS = "这家公司没有列出能用的模型。看看这个 Key 的账户是不是已经开通了服务。"
 NO_KEY = "还没有粘贴 API Key。"
 BAD_KEY = "API Key 里有空格或中文字符，请检查是否粘贴完整。"
@@ -66,7 +67,7 @@ KEY_CONVERT = "输入框转换　{hotkey}"
 RIGHT_CLICK = "右键那个小图标可以换语言、换 Key。"
 KEY_LATER = "还没填 Key 的话，按快捷键时会请你填。右键那个小图标也可以填。"
 WORDS = (SKIP, START, NEXT, FINISH, GOT_IT, SAVE, CANCEL, INTRO, INTRO_SMALL, KEY_TITLE, KEY_WHAT, WHICH_COMPANY, PICK, OPEN_PAGE, ADDRESS,
-         PASTE_KEY, NO_KEY_NEEDED, SHOW, ONLY_HERE, WHICH_MODEL, ASKING, NOT_TAKEN, NO_ANSWER, NO_MODELS, NO_KEY, BAD_KEY, NO_ADDRESS, KEY_SAVED,
+         PASTE_KEY, NO_KEY_NEEDED, SHOW, ONLY_HERE, WHICH_MODEL, ASKING, NOT_TAKEN, NO_ANSWER, NO_ANSWER_LOCAL, NO_MODELS, NO_KEY, BAD_KEY, NO_ADDRESS, KEY_SAVED,
          TRY_TRANSLATE, SELECT_THIS, BELOW_ESC, COSTS, TRANSLATED, NOT_TRANSLATED, TRY_CONVERT, CLICK_BOX, INTO, SENTENCE, ALL_SET,
          THIS_FAR, WHERE, KEY_CAPTURE, KEY_CONVERT, RIGHT_CLICK, KEY_LATER)
 
@@ -379,7 +380,10 @@ class Guide:
             return
         self.busy = False
         if isinstance(answer, Exception):
-            self._say(t(NOT_TAKEN) if getattr(answer, "open_config", False) else t(NO_ANSWER))
+            if company in KEYLESS:   # no company, no server of one, no key: what does not answer is a program on this computer
+                self._say(t(NO_ANSWER_LOCAL))
+            else:
+                self._say(t(NOT_TAKEN) if getattr(answer, "open_config", False) else t(NO_ANSWER))
             return self._refresh()
         self.app.models[company] = list(answer)   # the tray's list of models, without asking a second time
         if not answer:

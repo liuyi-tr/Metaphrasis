@@ -240,6 +240,22 @@ g.pick_company("ollama")
 g.pick_company("kimi")
 assert g.key_shown and not g.can_next()
 g.close()
+# ... when nothing answers there, it is the program on the user's computer that is not running: the card says to see to
+# that, not to the network or to a company's server
+g = fresh()
+g.next()
+g.pick_company("ollama")
+asked["models"] = translator.TranslateError("连接接口超时，请检查网络（必要时在 config.ini 里设置 proxy）。")
+g.next()
+settle()
+assert g.step == "key" and "是不是开着" in g.note and not errors, (g.step, g.note, errors)
+assert not any(word in g.note for word in ("公司", "网络", "config.ini")), "worded for a company and its server: %r" % g.note
+names_nobody(g, "the card for the key, when the model on this computer does not answer")
+asked["models"] = ["local-a"]           # started after all: asked again, and the one model there is needs no picking
+g.next()
+settle()
+assert g.step == "translate" and settings.load_config().model == "local-a", (g.step, g.note)
+g.close()
 asked["models"] = ["m-a", "m-b"]
 print("3c OK a model on the user's own computer: no key is asked for, none typed for another company is taken, and the way on is open")
 
