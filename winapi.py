@@ -33,6 +33,10 @@ user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wi
 user32.RegisterHotKey.restype = wintypes.BOOL
 user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.UnregisterHotKey.restype = wintypes.BOOL
+user32.GetKeyboardLayout.argtypes = [wintypes.DWORD]
+user32.GetKeyboardLayout.restype = wintypes.HKL
+user32.MapVirtualKeyExW.argtypes = [wintypes.UINT, wintypes.UINT, wintypes.HKL]
+user32.MapVirtualKeyExW.restype = wintypes.UINT
 user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
 user32.GetMessageW.restype = wintypes.BOOL
 user32.PeekMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT,
@@ -157,8 +161,19 @@ _MOD_NAMES = {"ctrl": MOD_CONTROL, "control": MOD_CONTROL, "alt": MOD_ALT,
 _KEY_NAMES = {"space": 0x20, "tab": 0x09, "enter": 0x0D, "insert": 0x2D, "delete": 0x2E,
               "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
               "printscreen": 0x2C, "pause": 0x13, "-": 0xBD, "=": 0xBB,
-              "`": 0xC0, "~": 0xC0, "～": 0xC0, "·": 0xC0,  # the key left of 1
+              "`": 0xC0, "~": 0xC0, "～": 0xC0, "·": 0xC0,  # the key below Esc: 0xC0 on a US keyboard, see _key_below_esc
               "[": 0xDB, "]": 0xDD, ";": 0xBA, "'": 0xDE, ",": 0xBC, ".": 0xBE, "/": 0xBF}
+
+
+def _key_below_esc():
+    """The virtual key that the key below Esc (scan code 0x29) has in this thread's keyboard layout.
+
+    0xC0 on a US, Chinese, Korean or Russian layout. Many others have another key there (German, French, Spanish,
+    British ...) and a letter on 0xC0. A Japanese keyboard has the key that switches the input method below Esc,
+    which is no key for a hotkey: where the layout's answer is not a plain key, 0xC0 stays.
+    """
+    vk = user32.MapVirtualKeyExW(0x29, 1, user32.GetKeyboardLayout(0))  # 1: from a scan code to a virtual key
+    return vk if 0x30 <= vk <= 0x5A or 0xBA <= vk <= 0xC0 or 0xDB <= vk <= 0xDF or vk == 0xE2 else 0xC0
 
 
 def parse_hotkey(text):
@@ -176,6 +191,8 @@ def parse_hotkey(text):
         vk = ord(key.upper())
     elif key in _KEY_NAMES:
         vk = _KEY_NAMES[key]
+        if vk == 0xC0:
+            vk = _key_below_esc()
     elif key.startswith("f") and key[1:].isdigit() and 1 <= int(key[1:]) <= 24:
         vk = 0x70 + int(key[1:]) - 1
     else:
