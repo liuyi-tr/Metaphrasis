@@ -626,8 +626,9 @@ def _restore_blocks(blocks, table, masked):
     return out
 
 
-def _chunked_fallback(cfg, image, lines, masked, table, text_params, on_progress):
-    """Last resort after three refusals: translate in small chunks, mark only the blocked chunk, the rest comes through."""
+def _chunked_fallback(cfg, image, lines, masked, table, text_params, on_progress, alive=None):
+    """Last resort after three refusals: translate in small chunks, mark only the blocked chunk, the rest comes through.
+    alive(): as in _call; once it raises Cancelled, no further chunk is asked for."""
     blocks, used = [], set()
     for i in range(0, len(lines), CHUNK_LINES):
         group = lines[i:i + CHUNK_LINES]
@@ -638,7 +639,7 @@ def _chunked_fallback(cfg, image, lines, masked, table, text_params, on_progress
         }])
         items = []
         try:
-            resp = _call(cfg, params, lambda t: None)
+            resp = _call(cfg, params, lambda t: None, alive=alive)
             if resp.stop_reason != "refusal":
                 texts = [b.text for b in resp.content if b.type == "text"]
                 data = json.loads(_strip_fences(texts[-1]) if texts else "")
@@ -662,8 +663,13 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
     """Translate a screenshot.
 
     on_progress(done blocks, blocks being generated): called while streaming for incremental display.
-    cancelled(): when it returns True the request is aborted and Cancelled is raised.
+    cancelled(): when it returns True the request is dropped and Cancelled is raised: before a request is sent, and
+    as each piece of the answer arrives (a piece of the model's thinking counts). No further request is made either.
     """
+    def alive():
+        if cancelled and cancelled():
+            raise Cancelled()
+
     masked, table = (list(lines), {}) if unreliable else _mask_lines(lines)  # misread Japanese text isn't worth masking
     note = MASK_NOTE if table else ""
     params = {
@@ -699,7 +705,7 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
             done = _blocks_from(items[:-1], lines, used)
             on_progress(_restore_blocks(done, table, masked), _restore_blocks(_blocks_from(items[-1:], lines, used), table, masked))
 
-    resp = _call(cfg, params, on_text)
+    resp = _call(cfg, params, on_text, alive=alive)
     if resp.stop_reason == "refusal":
         # safety-filter false positive (common with keys, passwords, permissions): retry on a model with a looser filter;
         # then without the screenshot, text only; then in small chunks, marking only the blocked one
@@ -707,7 +713,7 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
         alt = _other_model(cfg)
         log.warning("Safety filter refused (%s)%s; %d OCR lines", cfg.model, f", retrying on {alt}" if alt else "", len(lines))
         if alt:
-            again = _again_on(cfg, params, alt, on_text)
+            again = _again_on(cfg, params, alt, on_text, alive=alive)
             if again is None:
                 alt = None  # the steps below go on with the model that was chosen
             else:
@@ -719,10 +725,10 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
                 "content": [{"type": "text", "text": _user_text(image.size, masked)
                              + "\n（这次没有附截图，请只根据上面的文字翻译。）" + note}],
             }])
-            resp = _call(cfg, text_only, on_text)
+            resp = _call(cfg, text_only, on_text, alive=alive)
             if resp.stop_reason == "refusal":
                 log.warning("Refused three times; translating in chunks and marking the blocked ones")
-                blocks = _chunked_fallback(cfg, image, lines, masked, table, text_only, on_progress)
+                blocks = _chunked_fallback(cfg, image, lines, masked, table, text_only, on_progress, alive)
                 return make_result(lines, blocks, first_text_seconds=state["first"] or 0.0, usage=resp.usage)
     blocks = _restore_blocks(_parse(resp, lines), table, masked)
     if not blocks:
