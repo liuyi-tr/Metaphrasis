@@ -1,7 +1,8 @@
 """While a translation is awaited the screen is left alone (for 1.2): once the selection is made, the grey round it
 and its frame fade away, and nothing is drawn round the selection while the model works; only a light passing over
-the text says that something is under way (test_waiting_light.py). The thin border of the result comes in when the
-translation is complete.
+the text says that something is under way (test_waiting_light.py). When the translation is complete there is the
+translation and nothing else: no border comes back round it. (A thin white border used to fade in then. Nobody had
+asked for it; on a white page it could not be seen, on a grey or a dark one it stood round every result.)
 No API. A window is opened for a moment, far off the screen.
 usage: test_waiting_look.py [app dir]"""
 import sys, tempfile, time, types
@@ -50,8 +51,11 @@ def wait(seconds):
         time.sleep(0.01)
 
 
-def border_states(overlay):
-    return {overlay.canvas.itemcget(i, "state") for i in overlay.border_items}
+def drawn_round(overlay):
+    """What the result window shows besides its picture: everything on it that is not hidden, less the picture itself
+    and less the corners (which follow the fading grey for a moment after a selection, and are asked for by name)."""
+    c = overlay.canvas
+    return [i for i in c.find_all() if i != overlay.item and i not in overlay.corner_items and c.itemcget(i, "state") != "hidden"]
 
 
 # ---------- 0) the selection's layer really fades: gently, not held and then gone ----------
@@ -83,30 +87,31 @@ done()                                    # the selection window has closed
 assert calls == ["fade away"], calls      # the grey and the frame of the selection go, instead of staying as the waiting look
 assert made == [], made
 assert job.light.alive, "the light that passes over the text is what says that it is working"
-assert border_states(job.overlay) == {"hidden"}, "no border round the selection while waiting"
+assert drawn_round(job.overlay) == [], "no border round the selection while waiting"
 assert job.overlay.corner_items, "the corners follow the grey outside while it fades"
 wait(fanyi.ResultOverlay.DIM_FADE + 0.25)
 assert not job.overlay.corner_items, "... and are gone with it"
-assert border_states(job.overlay) == {"hidden"}
+assert drawn_round(job.overlay) == []
 print("1 OK after the selection its grey and frame fade away; while waiting nothing is drawn round the selection")
 
-# ---------- 2) the translation is complete: the thin border of the result comes in ----------
+# ---------- 2) the translation is complete: the translation is there, and nothing round it ----------
 picture = Image.new("RGB", crop.size, (240, 240, 240))
 app._job_done(job.id, fanyi.Rendered(picture, "译文", "", parts=[]))
 assert job.overlay.image is picture and not job.overlay.translating, "with no glow to wait for, the result is finished at once"
 assert toasts and "Esc" in toasts[-1]
-wait(0.5)
-assert border_states(job.overlay) == {"normal"}, "the finished translation has its thin border"
+for moment in (0.05, 0.5, 1.0):  # at once, when a border would have come in, and well after
+    wait(moment)
+    assert drawn_round(job.overlay) == [], "a border is drawn round the finished translation (%d pieces of it, %.2f s after it was complete)" % (len(drawn_round(job.overlay)), moment)
 job.overlay.close()
 app.root.update()
-print("2 OK when the translation is complete, its thin border fades in")
+print("2 OK when the translation is complete, nothing is drawn round it: no border comes back")
 
 # ---------- 3) translating again from the result's menu: no selection before it, and nothing round it either ----------
 del calls[:]
 app.retranslate((FAR[0], FAR[1], 320, 120), crop)
 job = next(iter(app.jobs.values()))
 assert made == [] and job.dim is None and job.light.alive
-assert not job.overlay.corner_items and border_states(job.overlay) == {"hidden"}
+assert not job.overlay.corner_items and drawn_round(job.overlay) == []
 app.cancel_job(job.id)                    # Esc
 app.root.update()
 assert not job.overlay.alive and not app.jobs

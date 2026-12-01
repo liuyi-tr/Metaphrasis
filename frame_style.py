@@ -144,23 +144,6 @@ def hint_label(text, scale):
     return img.reduce(ss)
 
 
-def border_pieces(w, h, scale):
-    """Border-only pieces (drawn inside the selection) for the result window: relative to the selection's top-left, all within the selection."""
-    st = style(scale)
-    m = st.margin
-    alpha = assemble(0, w, h, scale).crop((m, m, m + w, m + h))
-    k = min(st.inner_corner, w // 2, h // 2)
-    boxes = [(0, 0, k, k), (w - k, 0, w, k), (0, h - k, k, h), (w - k, h - k, w, h),
-             (k, 0, w - k, k), (k, h - k, w - k, h), (0, k, k, h - k), (w - k, k, w, h - k)]
-    pieces = []
-    for box in boxes:
-        if box[2] > box[0] and box[3] > box[1]:
-            a = alpha.crop(box)
-            white = Image.new("L", a.size, 255)
-            pieces.append((box[0], box[1], Image.merge("RGBA", (white, white, white, a))))
-    return pieces
-
-
 def corner_masks(w, h, scale):
     """Rounded-corner masks for the four corners: [(x, y, L mask)] relative to the selection's top-left; 255 = inside the rounded corner."""
     st = style(scale)

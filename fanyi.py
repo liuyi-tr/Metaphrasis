@@ -362,13 +362,13 @@ class ResultOverlay:
     The translation is typed in block by block as it arrives (typing_fx): self.image is what is copied and saved, and
     what the window shows may be a step behind it while the last characters come out.
 
-    Once the translation is complete the window has a rounded, thin translucent white border, drawn inside the
-    selection; it moves with the window.
+    Nothing is drawn round the translation either: the frame of the selection fades away when the selection is made,
+    and no border comes back. (A thin white one used to fade in when the translation was complete. It was never
+    asked for: on a white page it could not be seen, on a grey or a dark one it stood round every result.)
     """
 
     DIM = 0.6          # how bright the grey round a selection leaves the screen (as selection_fx draws it)
     DIM_FADE = selection_fx.SelectionFx.FADE_OUT  # seconds in which that grey fades away once the selection is made
-    BORDER_IN = 0.25   # seconds in which the thin border comes in when the translation is complete
 
     def __init__(self, app, screen_box, original, on_close=None, dimmed=False):
         self.app, self.on_close = app, on_close
@@ -401,10 +401,6 @@ class ResultOverlay:
                 part = original.crop((cx, cy, cx + mask.width, cy + mask.height))
                 self._corners.append((c.create_image(cx, cy, anchor="nw"), part, mask))
             self._paint_corners(self.DIM)
-        # the thin border: not there while the translation is awaited, it comes in when the translation is complete
-        self._border, self._border_photos = [], []  # (canvas item, the piece as it is drawn)
-        for bx, by, img in frame_style.border_pieces(w, h, app.scale):
-            self._border.append((c.create_image(bx, by, anchor="nw", state="hidden"), img))
         self._drag_from = None
         menu = self.menu = tk.Menu(win, tearoff=0, font=(UI_FONT, 9))
         menu.add_command(label=t("复制图片"), accelerator="Ctrl+C", command=self.copy_image)
@@ -478,10 +474,6 @@ class ResultOverlay:
     def corner_items(self):
         return [item for item, _, _ in self._corners]
 
-    @property
-    def border_items(self):
-        return [item for item, _ in self._border]
-
     def _paint_corners(self, level):
         self._corner_photos = []
         for item, part, mask in self._corners:
@@ -501,26 +493,13 @@ class ResultOverlay:
         self._paint_corners(self.DIM + (1 - self.DIM) * selection_fx.gentle(p))  # at the pace of the grey itself
         self.win.after(30, lambda: self.fade_dim(started))
 
-    def _border_in(self, started):
-        if not self.alive:
-            return
-        p = min(1.0, (time.perf_counter() - started) / self.BORDER_IN)
-        self._border_photos = []
-        for item, img in self._border:
-            piece = img if p >= 1 else Image.merge("RGBA", (*img.split()[:3], img.getchannel("A").point(lambda v: int(v * p))))
-            self._border_photos.append(ImageTk.PhotoImage(piece, master=self.win))
-            self.canvas.itemconfigure(item, image=self._border_photos[-1], state="normal")
-        if p < 1:
-            self.win.after(30, lambda: self._border_in(started))
-
     def finish(self, info=""):
-        """Translation complete: the thin border comes in, dragging is enabled, the usage hint shows."""
+        """Translation complete: dragging is enabled, the usage hint shows."""
         self.on_close = None
         self.translating = False
         if self.alive:
             self.canvas.configure(cursor="fleur")
             self.undim()
-            self._border_in(time.perf_counter())
             hint = t("Esc 关闭 · 空格看原文 · Ctrl+C 复制图片 · 右键更多")
             self.app.toast((info + " · " if info else "") + hint, anchor=self.screen_box)
 
@@ -1735,7 +1714,7 @@ class App:
         if job is None:  # already cancelled
             return
         if job.mode == "overlay" and res.overlay is not None:
-            # the last blocks are typed in, and the thin border comes in. The light over the original was ended by
+            # the last blocks are typed in. The light over the original was ended by
             # the typing, when the first character came out; when nothing is typed it is ended here
             job.overlay.text = res.text
             job.overlay.type_in(res.overlay, res.parts, final=True)
