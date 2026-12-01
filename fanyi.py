@@ -289,6 +289,7 @@ class SelectionWindow:
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.geometry(f"{w}x{h}+{origin[0]}+{origin[1]}")
+        win.protocol("WM_DELETE_WINDOW", lambda: self.close(None))  # Alt+F4 calls the selection off, as Esc does (unsaid, the window was just taken away and the program left selecting)
         self.bright = ImageTk.PhotoImage(shot, master=win)
         c = self.canvas = tk.Canvas(win, width=w, height=h, highlightthickness=0, bd=0, cursor="crosshair")
         c.pack()
@@ -386,6 +387,7 @@ class ResultOverlay:
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.geometry(f"{w}x{h}+{x}+{y}")
+        win.protocol("WM_DELETE_WINDOW", self.close)  # Alt+F4 closes it the program's own way, as Esc does (unsaid, the window was just taken away and the program took it for open)
         self.photo_tr = self.photo_src = ImageTk.PhotoImage(original, master=win)
         # no dragging while translating (what is laid over the window stays where it is); draggable once the translation shows
         c = self.canvas = tk.Canvas(win, width=w, height=h, highlightthickness=0, bd=0, cursor="arrow")
