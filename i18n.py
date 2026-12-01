@@ -370,6 +370,11 @@ STRINGS = {
         "en": "Paste the key here",
         "ja": "Key をここに貼り付け",
         "ko": "Key를 여기에 붙여넣기"},
+    "这一项是装在你自己电脑上的模型，不用 Key。": {
+        "zh-tw": "這一項是裝在你自己電腦上的模型，不用 Key。",
+        "en": "This one is a model running on your own computer: it needs no key.",
+        "ja": "これは自分のパソコンで動かすモデルです。Key は要りません。",
+        "ko": "이것은 내 컴퓨터에서 실행하는 모델입니다. Key가 필요 없습니다."},
     "只保存在这台电脑上。": {
         "zh-tw": "只保存在這台電腦上。",
         "en": "It is kept on this computer only.",

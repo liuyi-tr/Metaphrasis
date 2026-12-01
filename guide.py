@@ -36,6 +36,7 @@ PICK = "请选择"
 OPEN_PAGE = "打开这家公司开 Key 的网页"
 ADDRESS = "接口地址（以 https:// 开头，一般以 /v1 结尾）"
 PASTE_KEY = "把 Key 粘贴到这里"
+NO_KEY_NEEDED = "这一项是装在你自己电脑上的模型，不用 Key。"
 SHOW = "显示"
 ONLY_HERE = "只保存在这台电脑上。"
 WHICH_MODEL = "用哪个模型"
@@ -65,7 +66,7 @@ KEY_CONVERT = "输入框转换　{hotkey}"
 RIGHT_CLICK = "右键那个小图标可以换语言、换 Key。"
 KEY_LATER = "还没填 Key 的话，按快捷键时会请你填。右键那个小图标也可以填。"
 WORDS = (SKIP, START, NEXT, FINISH, GOT_IT, SAVE, CANCEL, INTRO, INTRO_SMALL, KEY_TITLE, KEY_WHAT, WHICH_COMPANY, PICK, OPEN_PAGE, ADDRESS,
-         PASTE_KEY, SHOW, ONLY_HERE, WHICH_MODEL, ASKING, NOT_TAKEN, NO_ANSWER, NO_MODELS, NO_KEY, BAD_KEY, NO_ADDRESS, KEY_SAVED,
+         PASTE_KEY, NO_KEY_NEEDED, SHOW, ONLY_HERE, WHICH_MODEL, ASKING, NOT_TAKEN, NO_ANSWER, NO_MODELS, NO_KEY, BAD_KEY, NO_ADDRESS, KEY_SAVED,
          TRY_TRANSLATE, SELECT_THIS, BELOW_ESC, COSTS, TRANSLATED, NOT_TRANSLATED, TRY_CONVERT, CLICK_BOX, INTO, SENTENCE, ALL_SET,
          THIS_FAR, WHERE, KEY_CAPTURE, KEY_CONVERT, RIGHT_CLICK, KEY_LATER)
 
@@ -77,6 +78,10 @@ SAMPLES = {
     "es": "La biblioteca abre a las nueve y cierra a las seis. Trae tu tarjeta si quieres llevarte libros.",
     "fr": "La librairie ouvre le matin et ferme le soir. Prenez votre carte pour emprunter des livres.",
 }
+# Of the tray's list of companies, the entries that ask for no key: a model run on the user's own computer. The tray
+# switches to it without asking for one, and the card asks for none either. (It takes any key; the settings want one
+# written all the same, and LOCAL_KEY is the one the tray's switch writes)
+KEYLESS, LOCAL_KEY = ("ollama",), "ollama"
 WIDTH = 430          # of what the card says, in pixels at 100 %
 GREY, DARK, SMALL, GREEN, LINE = "#374151", "#111827", "#6B7280", "#15803D", "#D1D5DB"
 
@@ -124,7 +129,7 @@ class Guide:
         self.step = None
         self.company = self.models = self.model = None   # what the user has picked: a company's id; its models once it has been asked; one of them
         self.note, self._note_colour = "", kit.error
-        self.link_shown = self.url_shown = False
+        self.link_shown = self.url_shown = self.key_shown = False
         self.sample, self.box, self.language = "", None, None
         self._font = self._check = self._note_label = self._next_button = self._models_frame = None
         self._drag = None
@@ -262,15 +267,19 @@ class Guide:
         if self.url_shown:
             self._text(t(ADDRESS), SMALL, 9, pady=(0, 2))
             self._entry(self.url)
-        self._text(t(PASTE_KEY), SMALL, 9, pady=(0, 2))
-        entry = self._entry(self.key, show="" if self.show.get() else "•")
-        row = tk.Frame(self._body, bg="white")
-        row.pack(fill="x")
-        style = ttk.Style(self.win)
-        style.configure("Guide.TCheckbutton", background="white", font=(self.kit.font, 9))
-        ttk.Checkbutton(row, text=t(SHOW), variable=self.show, style="Guide.TCheckbutton", takefocus=False,
-                        command=lambda: entry.configure(show="" if self.show.get() else "•")).pack(side="left")
-        tk.Label(row, text=t(ONLY_HERE), bg="white", fg=SMALL, font=(self.kit.font, 9)).pack(side="left", padx=(10, 0))
+        self.key_shown = self.company not in KEYLESS
+        if self.key_shown:
+            self._text(t(PASTE_KEY), SMALL, 9, pady=(0, 2))
+            entry = self._entry(self.key, show="" if self.show.get() else "•")
+            row = tk.Frame(self._body, bg="white")
+            row.pack(fill="x")
+            style = ttk.Style(self.win)
+            style.configure("Guide.TCheckbutton", background="white", font=(self.kit.font, 9))
+            ttk.Checkbutton(row, text=t(SHOW), variable=self.show, style="Guide.TCheckbutton", takefocus=False,
+                            command=lambda: entry.configure(show="" if self.show.get() else "•")).pack(side="left")
+            tk.Label(row, text=t(ONLY_HERE), bg="white", fg=SMALL, font=(self.kit.font, 9)).pack(side="left", padx=(10, 0))
+        else:   # nothing to paste: said in a line, where the field for the key would be
+            self._text(t(NO_KEY_NEEDED), SMALL, 9, pady=(0, 2))
         self._models_frame = tk.Frame(self._body, bg="white")
         self._models_frame.pack(fill="x")
         self._model_picker()
@@ -328,6 +337,8 @@ class Guide:
 
     def _key_next(self):
         company, key, url = self.company, self.key.get().strip(), self.url.get().strip().rstrip("/")
+        if company in KEYLESS:   # (whatever was typed for another company before this one was picked is not its key)
+            key = LOCAL_KEY
         problem = None
         if company == "custom":
             problem = settings.url_problem(url) if url else t(NO_ADDRESS)
@@ -504,7 +515,7 @@ class Guide:
             return False
         if self.step != "key":
             return True
-        return bool(self.company and self.key.get().strip() and (self.company != "custom" or self.url.get().strip())
+        return bool(self.company and (self.company in KEYLESS or self.key.get().strip()) and (self.company != "custom" or self.url.get().strip())
                     and (not self.models or self.model))
 
     def next(self):

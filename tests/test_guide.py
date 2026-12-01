@@ -209,6 +209,40 @@ settle()
 assert g.step == "translate" and asked["calls"] == calls and settings.load_config().model == settings.DEFAULT_MODEL
 print("3b OK a key that is not taken, a company that cannot be reached: said in plain words on the card, without a word of config.ini")
 
+# 3c ---- a model run on the user's own computer (the tray's entry for a local Ollama) asks for no key. The tray
+# switches to it without asking for one; the card held the way on shut until something was typed into its key field
+g = fresh()
+g.next()
+g.pick_company("ollama")
+assert g.can_next(), "a model on this computer needs no key, and the way on is shut without one"
+g.pick_company("deepseek")
+g.key.set(KEY)                          # typed for one company; then the local one is picked after all
+g.pick_company("ollama")
+assert not g.key_shown and "不用 Key" in " ".join(g.says()), "the card still asks for a key: %r" % g.says()
+names_nobody(g, "the card for the key, with the model on this computer picked")
+g.key.set("")
+assert g.can_next()
+asked["models"] = ["local-a", "local-b"]
+g.next()
+settle()
+saved = settings.load_config()
+assert saved.company == "ollama" and saved.api_key and saved.api_key != KEY and not settings.api_key_problem(saved), \
+    "the local one is not set up, or has been given the key typed for another company"
+assert g.step == "key" and g.models == ["local-a", "local-b"] and not errors, (g.step, g.models, g.note, errors)
+g.pick_model("local-b")
+g.next()
+settle()
+assert g.step == "translate" and settings.load_config().model == "local-b" and not errors, (g.step, errors)
+g.close()
+g = fresh()                             # ... and a company that does ask for a key still shows the field for it
+g.next()
+g.pick_company("ollama")
+g.pick_company("kimi")
+assert g.key_shown and not g.can_next()
+g.close()
+asked["models"] = ["m-a", "m-b"]
+print("3c OK a model on the user's own computer: no key is asked for, none typed for another company is taken, and the way on is open")
+
 # 4 ---- every step can be skipped, by its button or by the cross: the last card comes first, then it is over for good
 for upto in (0, 1, 2, 3):
     for how in ("skip", "cross"):
