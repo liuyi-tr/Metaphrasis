@@ -466,8 +466,186 @@ def where_text_is(img, lines):
     return [OcrLine(i, "", box) for i, box in enumerate(ink)]
 
 
+# Common English words: the words of everyday text, of buttons and of menus. They tell English from the other languages
+# that are written in the same plain letters (German, Spanish, French, Italian, Portuguese, Dutch, Indonesian without
+# an accent in sight), which "nearly all letters are plain ones" could not. Endings are taken off before a word is
+# looked up (see _english_word), so "changes", "saved" and "running" need no entry of their own.
+_ENGLISH = frozenset("""
+a able about above accept access account across act action active activity actual add address admin advanced after
+again against age ago agree ahead air album alert all allow almost alone along already also although always am among
+amount an and animal another answer any anyone anything app appear apple application apply approve april are area arm
+around arrive arrow art article as ask at attach attention audio august author auto automatic available average avoid
+away baby back background backup bad bag balance ball bank bar base basic battery be beautiful became because become
+bed been before began begin behind being believe below best better between beyond big bill billing bit black block
+blog blue board boat body bold book bookmark border both bottom box boy branch brand break bring broken brother
+brought brown browse browser budget bug build built business busy but button buy by cache calendar call came camera
+can cancel cannot car card care carry cart case cat catch category cause cell center central century certain chance
+change channel chapter character charge chart chat cheap check child children choice choose circle city class clean
+clear click client clipboard clock close cloud code coffee cold collect color column come comment common community
+company compare complete computer condition confirm connect connection consider contact contain content continue
+control cookie cool copy copyright corner correct cost could count country couple course cover create credit cross
+current cursor custom customer cut daily dark dashboard data database date day dead deal dear december decide deep
+default delay delete deliver delivery demo describe description design desk desktop detail develop developer device
+dialog did die difference different difficult digital direct direction disable disconnect discount discover disk
+display distance do document does dog done door double down download draft drag draw dream drink drive driver drop
+dry due during each ear early earth east easy eat edge edit editor education effect eight either else email empty
+enable end energy engine english enjoy enough enter entire entry equal error escape even evening event ever every
+everyone everything exact example except exchange exist exit expand expect experience expire explain explore export
+extra eye face fact fail failure fall false family far fast father favorite feature february fee feed feedback feel
+feet few field file fill filter final find fine finish fire first fish fit five fix flag flat floor flow fly focus
+folder follow font food foot for force forget form format forward found four fox frame free fresh friday friend from
+front full fun function future gallery game garden gave general get gift girl give glass go goal gold gone good got
+government grant great green grid ground group grow guess guest guide had hair half hand handle happen happy hard has
+have he head header health hear heard heart heat heavy height held hello help her here hi hidden hide high him his
+history hit hold home hope horse host hot hour house how however huge human hundred icon idea if ignore image import
+important improve in include increase index info information input inside insert install instead interest internet
+into invalid invite is island issue it item its january job join jump june july just keep kept key keyboard kid kind
+king knew know known label land language laptop large last late later latest launch law lay lazy lead learn least
+leave left leg legal length less let letter level library license life light like limit line link list listen little
+live load local location lock log login logout long look lose loss lost lot loud love low machine made mail main
+make man manage manager manual many map march mark market master match material matter may maybe me mean measure
+media meet member memory menu merge message method middle might mile million mind mine minute miss missing mobile
+mode model modern modify moment monday money monitor month moon more morning most mother mountain mouse move movie
+much music must mute my name near need network never new news next nice night nine no none nor normal north not note
+nothing notice notification november now number object ocean october of off offer office offline often oh oil ok
+okay old on once one online only open operation option or orange order organize original other our out output outside
+over overview own owner pack package page paid paint pair panel paper parent part partner party pass password past
+paste path pause pay payment people per percent perfect perhaps period permission person phone photo pick picture
+piece pin place plain plan plant play player please plugin plus point policy pool poor popular popup position
+possible post power practice prefer preference premium present press preview previous price print printer privacy
+private probably problem process produce product profile program progress project promise protect provide public
+publish pull purchase purple push put quality question queue quick quiet quit quite quote race radio rain random
+range rate rather reach read reader ready real really reason receive recent recommend record red redo reduce refresh
+region register regular reject release reload remain remember remind remote remove rename repair repeat replace
+reply report repository request require reset resize resolve resource rest restart restore result resume retry return
+review rich right ring rise river road rock role room root round row rule run sad safe said sale same sample saturday
+save saw say scale scan schedule school science score screen screenshot script scroll sea search season second secret
+section secure security see seem seen select sell send sense sentence separate september series serious server
+service session set setting setup seven several shadow shall shape share she sheet ship shop short shortcut should
+show shut side sign signal silver similar simple since sing single sister sit site six size skip sky sleep slide
+slow small smart snow so social soft software sold solid solution some someone something sometimes son song soon
+sorry sort sound source south space speak special speed spell spend split sport spring square stand standard star
+start state statement station status stay step still stock stop storage store story street strong student study
+style subject submit subscribe success successful such suggest summary summer sun sunday support sure surface
+surprise switch symbol sync system tab table tablet tag take talk target task tax teach teacher team tell template
+ten term test text than thank thanks that the their them theme then there these they thing think third this those
+though thought thousand three through throw thursday ticket time tip title to today together told tomorrow too took
+tool top topic total touch toward town track trade train transfer translate translation translator trash travel tree
+trend trial trip trouble true trust try tuesday turn tutorial two type under undo unit unknown unless unlock until up
+update upgrade upload upon us use used useful user username usual valid value various verify version very video view
+viewer visible visit voice volume wait walk wall want warm warning was watch water wave way we weather web website
+wednesday week weight welcome well went were west what wheel when where whether which while white who whole whose
+why wide width wife wild will win wind window windows winter wish with within without woman women wonder wood word
+work world worry worse worst would write writer written wrong year yellow yes yesterday yet you young your zero zone
+zoom
+ability absolute academic accident according achieve actually adapt addition adjust adult advantage advice affect
+afraid afternoon agency agent agreement aid aim airport alarm alive alphabet alternative amazing ancient angle angry
+announce annual anybody anyway anywhere apart apartment apologize appearance appointment appreciate approach
+appropriate architecture argue argument army arrange arrest arrival aside asleep aspect assign assist assistant assume
+attack attempt attend attitude attract audience authority awake award aware awful bake band bath bathroom beach bear
+beat beauty bedroom beer bell belong belt bench bend benefit beside bet bicycle bike bin bird birth birthday bite
+bitter blame blank blind blood blow boil bomb bone bonus boot bore born borrow boss bother bottle bowl brain brave
+bread breakfast breath breathe brick bridge brief bright broad brush bubble bucket bunch burn bus bush butter cabinet
+cable cake calculate calm camp campaign candidate candy cap capable capacity capital captain capture career careful
+carpet cash castle celebrate cent ceremony chain chair challenge champion cheese chemical chest chicken chief chip
+chocolate church cinema citizen claim classic classroom clever climate climb clothes club clue coach coast coat coin
+collection college combine comfort comfortable command commercial commit committee communicate communication compete
+competition complain complex component concept concern concert conclusion conference confidence configuration conflict
+confuse congratulations consequence constant construction contest context contract contribute convert conversation
+cook corn corporate council counter county courage court cousin cow crash crazy cream creative crime crisis critical
+crop crowd cry culture cup curious currency curve cycle damage dance danger dangerous daughter debate debt decade
+decision declare decline decrease define definitely definition degree demand department depend deposit depth desert
+deserve desire destroy determine diagram diet dig dinner dirty disappear disaster discuss discussion disease dish
+dismiss distribute district divide doctor dollar domain doubt dozen drama dress dust duty earn economy educate
+efficient effort egg election electric electronic element elevator emergency emotion emphasis employ employee
+encourage enemy engineer enormous ensure entertainment environment episode equipment essay essential establish
+estimate evaluate evidence evil exam examine excellent exciting excuse executive exercise exhibition expense expensive
+experiment expert explanation express extend extension extreme fabric factor factory fair faith familiar famous fan
+fancy farm farmer fashion fat fault fear feeling fellow female fence festival fiction fight figure film finance
+financial finger firm flash flight float flood flour flower fold foreign forest forever forgive fork formal fortune
+foundation freedom freeze frequent fridge frog fruit fuel fund funny furniture gain gap garage gas gate gather
+generate generation gentle giant global glove goat god golf grade grain grand grandfather grandmother grass grateful
+gray grey grocery growth guarantee guard guilty guitar gun guy habit hall hammer hang happiness harm hat hate headline
+heaven hell hero highlight highway hill hire hole holiday honest honor hospital hotel household housing humor hungry
+hunt hurry hurt husband ice ideal identify identity ill illegal illustrate imagine immediate impact impossible impress
+impression incident income independent indicate individual industry infant inform initial injury innocent insect
+insist inspect instance institution instruction instrument insurance intelligent intend intention internal
+international interview introduce introduction invent invest investigate investment iron jacket jail jam jeans jewelry
+joke journal journey joy judge juice junior jury justice kick kill kiss kitchen knee knife knock knowledge lab lack
+lady lake lamp landscape lane laugh layer leader leaf league lean leather lecture lemon lend lesson liberty lie lift
+lip liquid literature loan logic lonely loose lord lover luck lucky lunch lung magazine magic maintain major majority
+male mall manner manufacture margin marriage marry mass massive math mayor meal meaning meat mechanic medical medicine
+medium mental mention mess metal meter midnight military milk mineral minimum minister minor minority mirror mistake
+mix mixture moral mostly motion motor mouth mud muscle museum mystery nail narrow nation national native natural
+nature navigate nearby nearly neat necessary neck negative neighbor neither nerve nervous net nobody nod noise noon
+nose novel nowhere nuclear nurse nut obey obtain obvious occasion occur odd officer official onion opinion opponent
+opportunity oppose opposite ordinary organization origin otherwise ought ourselves oven overall owe pace pain palace
+pale pan pants parallel park parking participate particular passage passenger passion patient pattern peace pen pencil
+pension pepper perform performance permanent permit personal persuade pet philosophy phrase physical piano pie pig
+pile pilot pink pipe pitch pizza planet plastic plate platform pleasant pleasure plenty pocket poem poet poetry poison
+pole police polite political politics pollution pop population port portion positive possess possibility pot potato
+pound pour poverty powder powerful prayer predict pregnant prepare presence president pressure pretend pretty prevent
+pride priest primary prince princess principle prior priority prison prize procedure profession professional professor
+profit promote proof proper property proposal propose prospect protection protest proud prove psychology pump punish
+pupil pure purpose pursue qualify quantity quarter quarterly queen rabbit rail rainforest raise rank rapid rare raw
+react reaction reality realize receipt recipe recognize recover recycle refer reference reflect reform refuse regard
+regret relate relation relationship relative relax relief religion rely rent represent representative reputation
+rescue research reserve resident resist resolution respect respond response responsibility responsible restaurant
+restrict retire reveal revenue reward rhythm rice ride rid risk rival roll roof rope rough route routine royal rub
+rubber ruin rural rush sack sacrifice sail salad salary salt sand satisfy sauce saver scared scene scheme scholar
+scientist scissors scream seat secretary seed seek seldom self senior sensitive sequence servant settle severe sew
+shade shake shame sharp shave sheep shelf shell shelter shift shine shirt shock shoe shoot shoulder shout shower sick
+sight silence silent silk silly sink sir skill skin skirt slave slice slight slip slope smell smile smoke smooth snake
+soap society sock soil soldier solve somebody somehow somewhat somewhere soul soup sour spare species specific speech
+spirit spite spoon spot spread spreadsheet staff stage stair stamp stare steal steam steel stick stomach stone storm
+straight strange stranger strategy stream strength stress stretch strict strike string strip stroke structure struggle
+stuff stupid substance succeed sudden suffer sugar suit suitable sum sunlight super supply suppose supreme surround
+survey survive suspect swear sweep sweet swim swing sword tail tale talent tall tank tap tape taste tea tear technical
+technique technology teenager telephone television temperature temple temporary tend tension tent terrible territory
+theater theory therefore thick thin threat throat thumb thus tie tight tiny tire tired tissue toe toilet tomato tone
+tongue tonight tooth tough tour tourist towel tower toy tradition traffic transform transport trap treasure treat
+treatment trick troop truck truth tube tune tunnel twice twin typical ugly uncle understand uniform union unique
+universe university unusual upper upset urban urge usually vacation valley valuable variety vast vegetable vehicle
+victim victory village violence virus vision vital vote wage wake wander war warn wash waste weak wealth weapon wear
+wedding weekend weird wet wheat whisper widow willing wine wing wire wise witness wolf wool worth wound wrap yard yell
+youth
+ain aren couldn didn doesn don hadn hasn haven isn shouldn wasn weren won wouldn
+""".split())
+# Words that other languages written in plain letters use all the time, and English does not: with one of them in
+# it a text is not English, whatever else it holds (French and Spanish share much of their vocabulary with English:
+# "Messages et notifications", "Options de configuration")
+_NOT_ENGLISH = frozenset("""
+de le les et une dans avec vous nous sur los las una por para que der das und ist nicht ein eine auf sich auch nach
+wir ich oder gli della delle nel nella sono questo anche uma nao voce isso mais het een niet voor zijn ook naar maar
+deze yang untuk dengan tidak akan pada juga saya anda atau itu
+""".split())
+
+
+def _english_word(word):
+    """Is this word (in small letters) a common English one, as it stands or with a common ending taken off?"""
+    if word in _ENGLISH:
+        return True
+    for ending, put in (("ies", ("y",)), ("es", ("", "e")), ("s", ("",)), ("ed", ("", "e")), ("ing", ("", "e")), ("ly", ("",))):
+        stem = word[:-len(ending)]
+        if word.endswith(ending) and len(stem) >= 3:
+            if any(stem + more in _ENGLISH for more in put):
+                return True
+            if ending in ("ed", "ing") and len(stem) >= 4 and stem[-1] == stem[-2] and stem[:-1] in _ENGLISH:
+                return True  # stopped, running
+    return False
+
+
 def is_english(lines):
-    """The English engine's output looks like plain English: at least two words and almost all letters ASCII (French or German accents make it return False)."""
+    """The English engine's output looks like English: at least two words, almost all letters plain ones (French or
+    German accents make it return False), none of the words that other languages in plain letters use all the time,
+    and more of its words common English ones than not. Words of two letters are counted only when there are no
+    longer ones: "no", "me", "is", "in" are words of many languages."""
     text = " ".join(l.text for l in lines)
     letters = [c for c in text if c.isalpha()]
-    return len(re.findall(r"[A-Za-z]{2,}", text)) >= 2 and sum(c.isascii() for c in letters) >= 0.97 * max(1, len(letters))
+    words = [w.lower() for w in re.findall(r"[A-Za-z]{2,}", text)]
+    if len(words) < 2 or sum(c.isascii() for c in letters) < 0.97 * max(1, len(letters)):
+        return False
+    if any(w in _NOT_ENGLISH for w in words):
+        return False
+    weighed = [w for w in words if len(w) >= 3] or words
+    return sum(_english_word(w) for w in weighed) > len(weighed) / 2
