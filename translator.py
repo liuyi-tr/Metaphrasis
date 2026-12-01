@@ -574,7 +574,10 @@ MASK_PATTERNS = [
     re.compile(r"\b[A-Z0-9]+(?:_[A-Z0-9]+)+\b"),                                   # ANTHROPIC_API_KEY
     re.compile(r"\$[A-Z_][A-Z0-9_]{2,}|%[A-Z_][A-Z0-9_]{2,}%"),                      # $HOME  %APPDATA%
     re.compile(r"\b(?:Bash|Read|Write|Edit|Glob|Grep|WebFetch|WebSearch|Agent)\([^)\n]*\)"),  # Bash(curl *)
-    re.compile(r"(?:~|\.{1,2}|[A-Za-z]:)(?:[/\\][\w.\-*]+)+[/\\]?|(?:/[\w.\-*]+){2,}/?"),  # ../x/keys.json  ~/.ssh/**  /etc/passwd
+    # a path begins with ~ . .. or a drive, or with a slash that no letter or digit stands before. A slash between
+    # words joins words that are to be translated ("yes/no/maybe", "東京/大阪/京都"); and what follows a path that
+    # begins with a slash, in other letters than these, is no part of it ("打开/etc/passwd文件")
+    re.compile(r"(?:~|\.{1,2}|[A-Za-z]:)(?:[/\\][\w.\-*]+)+[/\\]?|(?<![A-Za-z0-9_])(?:/[A-Za-z0-9_.\-*]+){2,}/?"),  # ../x/keys.json  ~/.ssh/**  /etc/passwd
     re.compile(r"\b[\w-]+\.(?:json|yaml|yml|env|pem|key|ini|cfg|conf|toml|p12|pfx)\b"),  # config and key file names
     re.compile(r"\b[a-z]+(?:[A-Z][a-z0-9]+){2,}\b"),                                # allowManagedPermissionRulesOnly
     re.compile(r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}\b"),  # long random strings (tokens)
