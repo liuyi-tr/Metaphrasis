@@ -100,6 +100,21 @@ COMPANIES = (
     ("ollama", "Ollama", "http://localhost:11434/v1"),
     ("custom", "", ""),
 )
+# Where each company gives out its keys. The first-run guide opens the page of the company the user has picked, when
+# they ask for it: nothing is opened, and no company is named, before they have picked one. Not for a local Ollama,
+# which asks nobody for a key, nor for a custom endpoint, which is the user's own. (Looked up 2026-12: each of
+# these answers; what is behind the sign-in could not be seen.)
+KEY_PAGES = {
+    "claude": "https://platform.claude.com/settings/keys",
+    "chatgpt": "https://platform.openai.com/api-keys",
+    "deepseek": "https://platform.deepseek.com/api_keys",
+    "qwen": "https://bailian.console.aliyun.com/?tab=model#/api-key",
+    "kimi": "https://platform.kimi.com/console/api-keys",
+    "glm": "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys",
+    "hunyuan": "https://cloud.tencent.com/product/tokenhub",
+    "gemini": "https://aistudio.google.com/apikey",
+    "grok": "https://console.x.ai/",
+}
 # Companies that got an entry of their own in 1.1. To the versions before, their addresses were "custom" endpoints, to
 # which no thinking setting was ever sent (see _forget_stale_effort)
 NAMED_SINCE_1_1 = ("hunyuan", "grok")
@@ -561,6 +576,7 @@ class Config:
     convert_hotkey: str = "Alt+1"
     convert_language: str = "English"  # what the text selected in an input box is turned into
     convert_typing: bool = True        # ... and put into the box line by line, with the typing (rise.py); False: all of it at once
+    guide_done: bool = False           # the first-run guide has been gone through or skipped (see mark_guide_done)
 
 
 def scrub_anthropic_env():
@@ -735,6 +751,7 @@ def load_config():
         ui_language=(get("options", "ui_language", "auto") or "auto"),
         save_history=flag("save_history", "false"),
         save_images=flag("save_images", "false"),
+        guide_done=get("options", "guide").lower() == "done",
     )
 
 
@@ -936,6 +953,19 @@ def switch_company(target, api_key=None, base_url=None):
         if base_url is not None and target == "custom":
             text = _set_in(text, "api", "base_url", base_url, nl)
     _write_config(text, bom)
+
+
+def key_page(company):
+    """The page on which a company gives out its keys, or None where there is none (see KEY_PAGES)."""
+    return KEY_PAGES.get(company)
+
+
+def mark_guide_done():
+    """The first-run guide has been gone through or skipped: that is noted in config.ini (guide = done, at the end
+    of [options], which is the last section), and the guide does not come again. Nothing else in the file changes."""
+    text, bom, nl = _read_config()
+    if (_get_in(text, "options", "guide") or "").lower() != "done":
+        _write_config(_set_in(text, "options", "guide", "done", nl), bom)
 
 
 def set_option(key, value):
