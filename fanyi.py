@@ -1,6 +1,6 @@
 """Screen translation: lives in the tray; press Alt+~ to select a screen region and have an LLM translate it.
 
-Launch with 启动截图翻译.bat (through the watchdog); right-click the tray icon for the menu.
+Launch with start.bat (through the watchdog); right-click the tray icon for the menu.
 """
 import re
 import ctypes
@@ -45,7 +45,7 @@ TOAST_BG = "#1F2937"
 TOAST_FG = "#F3F4F6"
 TOAST_BORDER = "#374151"
 TOAST_ALPHA = 0.86
-INSTALL_BAT = "安装依赖.bat"
+INSTALL_BAT = next((name for name in ("install.bat", "安装依赖.bat") if (settings.APP_DIR / name).exists()), "install.bat")  # (in the repository, in the author's own copy)
 
 
 def setup_logging():

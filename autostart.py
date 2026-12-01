@@ -10,6 +10,7 @@ STARTUP_DIR = Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Me
 LINK_PATH = STARTUP_DIR / "Metaphrasis.lnk"
 OLD_LINK_PATH = STARTUP_DIR / "截图翻译.lnk"  # the shortcut's name before the program was called Metaphrasis
 CREATE_NO_WINDOW = 0x08000000
+WATCHDOG = next((APP_DIR / name for name in ("guard.pyw", "守护.pyw") if (APP_DIR / name).exists()), APP_DIR / "guard.pyw")  # (its name in the repository, and in the author's own copy)
 
 _PS_SCRIPT = (
     "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:FANYI_LNK);"
@@ -44,7 +45,7 @@ def enable():
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     env = dict(os.environ,
                FANYI_LNK=str(LINK_PATH), FANYI_TARGET=str(pythonw),
-               FANYI_SCRIPT=str(APP_DIR / "守护.pyw"), FANYI_DIR=str(APP_DIR),  # launched through the watchdog so it comes back if killed
+               FANYI_SCRIPT=str(WATCHDOG), FANYI_DIR=str(APP_DIR),  # launched through the watchdog so it comes back if killed
                FANYI_ICON=str(ICON_PATH), FANYI_DESC="Metaphrasis")
     STARTUP_DIR.mkdir(parents=True, exist_ok=True)
     subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
