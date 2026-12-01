@@ -12,6 +12,7 @@ Everything outside this process is stood in for; the windows are far off the scr
 import tempfile
 import threading
 import time
+from ctypes import wintypes
 from pathlib import Path
 from _app import APP
 
@@ -312,10 +313,15 @@ def ask_box(window=g.box):
     session = inputbox.Session()
     if session.box_is(window):
         box = session.box()
-        found.update(kind=box.kind, whole=box.whole)
+        found.update(kind=box.kind, whole=box.whole, selected=box.selection)
+        inputbox.user32.SendMessageW(window, 0x00B1, 0, -1)   # (all of it is selected, as the program selects it to take it)
+        time.sleep(0.2)
+        found.update(all=session.box().selection, lines=session.box_lines(), where=session.box_rect())
+        inputbox.user32.SendMessageW(window, 0x00B1, 0, 0)
     session.close()
 
 
+inputbox.user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 worker = threading.Thread(target=ask_box, daemon=True)   # asked from another thread, as the program asks; the window answers on this one
 worker.start()
 end = time.monotonic() + 20
@@ -323,6 +329,13 @@ while worker.is_alive() and time.monotonic() < end:
     app.root.update()
     time.sleep(0.01)
 assert found.get("kind") == inputbox.EDITABLE and found.get("whole") == g.box_text() and "明天" in found["whole"], found
+# Seen at the first trial on the screen: the sentence stayed selected for as long as the answer took, no light passed
+# over it, and it was not typed in line by line. The program takes a selection it made away again only from a box
+# that says what is selected in it, and lays its light and its typing only over a box that says where its lines are
+assert found["selected"] == "" and found["all"] == g.box_text(), "the box does not say what is selected in it: %r, %r" % (found["selected"], found["all"])
+left, top, right, bottom = found["where"]
+assert found["lines"] and all(left - 2 <= a and top - 2 <= b and c <= right + 2 and d <= bottom + 2 for a, b, c, d in found["lines"]), \
+    "the box does not say where the lines of its text are: %r in %r" % (found["lines"], found["where"])
 g.pick_language("ja")
 assert settings.load_config().convert_language == i18n.NAMES["ja"] and g.language == "ja"
 g.close()

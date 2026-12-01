@@ -91,8 +91,19 @@ user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 gdi32.CreateFontW.restype = wintypes.HANDLE
 gdi32.CreateFontW.argtypes = [ctypes.c_int] * 5 + [wintypes.DWORD] * 8 + [wintypes.LPCWSTR]
 gdi32.DeleteObject.argtypes = [wintypes.HANDLE]
+user32.SetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
 _EDIT_STYLE = 0x40000000 | 0x10000000 | 0x0004 | 0x0040   # a child, shown, of several lines, scrolling down as they are typed
 _WM_SETFONT = 0x0030
+_EM_SETTEXTMODE, _PLAIN_TEXT = 0x0459, 1
+# The input box of step 4. Windows has two kinds. The plain one ("EDIT") does not say what is selected in it, nor
+# where the lines of its text are: the program then leaves the selection it made to take the text standing for as
+# long as the answer takes (it takes away only a selection it can see is its own), and lays neither its light nor
+# its typing over the text. The richer one says both, as the boxes of chat programs and browsers do
+try:
+    ctypes.WinDLL("msftedit.dll")   # (the richer kind is this library's; loading it makes the kind known to Windows)
+    _BOX = "RICHEDIT50W"
+except OSError:
+    _BOX = "EDIT"
 
 
 def keys(label):
@@ -437,15 +448,22 @@ class Guide:
         frame.pack(fill="x", pady=(0, 4))
         frame.pack_propagate(False)
         self.win.update_idletasks()
-        # A plain edit control of Windows, not the interface library's own text widget: the program takes only the
-        # first for a place where text can be typed (as it does in any other program), and the rules by which it tells
-        # are not loosened for its own card
+        # An input box of Windows' own, not the interface library's text widget: the program takes only the first for
+        # a place where text can be typed (as it does in any other program), and the rules by which it tells are not
+        # loosened for its own card. (Which of Windows' two kinds, and why: see _BOX)
         pad = round(8 * self.app.scale)
-        self.box = user32.CreateWindowExW(0, "EDIT", t(SENTENCE), _EDIT_STYLE, pad, pad, max(10, frame.winfo_width() - 2 * pad - 2),
+        self.box = user32.CreateWindowExW(0, _BOX, "", _EDIT_STYLE, pad, pad, max(10, frame.winfo_width() - 2 * pad - 2),
                                           max(10, frame.winfo_height() - 2 * pad - 2), frame.winfo_id(), None, None, None)
         self._font = gdi32.CreateFontW(-round(15 * self.app.scale), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, self.kit.font)
-        if self.box and self._font:
-            user32.SendMessageW(self.box, _WM_SETFONT, self._font, 1)
+        if self.box:
+            if _BOX != "EDIT":
+                # plain text only, to be said while the box is empty: every script is then shown at one size (left
+                # to itself this kind of box makes some scripts bigger and some smaller), and nothing pasted brings
+                # a look of its own along
+                user32.SendMessageW(self.box, _EM_SETTEXTMODE, _PLAIN_TEXT, 0)
+            if self._font:
+                user32.SendMessageW(self.box, _WM_SETFONT, self._font, 1)
+            user32.SetWindowTextW(self.box, t(SENTENCE))
         return t(TRY_CONVERT), NEXT
 
     def pick_language(self, code):
