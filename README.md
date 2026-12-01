@@ -16,13 +16,13 @@ A small tool for Windows. From any language into any language, on your own AI AP
 
 **Languages.** The source can be any language, and so can the target. Nine can be picked from the menu with a click: 简体中文, 繁體中文, English, 日本語, 한국어, Français, Español, Deutsch, Português; any other is written by name in the config file. The interface comes in English, Simplified Chinese, Traditional Chinese, Japanese and Korean. Windows 10 / 11 only.
 
-> This page describes the **1.2.0 beta**. Compared with the last stable release, 1.1.2, it types a conversion in line by line, and much has changed in how a translation is laid back over the original; few people have used it so far. If something goes wrong, please open an issue. If you would rather be safe, use 1.1.2.
+> This page describes **1.2.0**. Compared with 1.1.2 it types a conversion in line by line, takes a new user through the key and a first try of each feature with a small card at the first start, and much has changed in how a translation is laid back over the original. If something goes wrong, please open an issue.
 
 There are plenty of translation extensions for browsers. Outside the browser, in desktop apps, chat windows, PDF readers, a paused video, I never found one I liked, and machine translation is hard to read. This fills that gap.
 
 ## Start in three steps
 
-1. **Download.** Get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases) (1.2.0-beta is this test version; 1.1.2, further down the list, is the last stable one), unzip it anywhere, and double-click `start.bat`. No Python to install, nothing on the system is touched, and deleting the folder uninstalls it. A small icon appears at the bottom right of the screen.
+1. **Download.** Get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases) (the newest is at the top of the list), unzip it anywhere, and double-click `start.bat`. No Python to install, nothing on the system is touched, and deleting the folder uninstalls it. A small icon appears at the bottom right of the screen.
 2. **Enter your key.** The first time it starts, a small card takes you through it: pick the AI company you use and paste its key, then try one translation and one conversion. Every step can be skipped. If you skipped it, or want to change the key later: right-click that icon, open **API provider**, click your company, and paste the key. If you have no key, or do not know what one is, read the next section.
 3. **Use it.** Text you cannot read: press Alt + ~ (~ is the key below Esc) and drag a box round it. Something to send to somebody: type it in your own language in the input box, then press Alt + 1.
 
