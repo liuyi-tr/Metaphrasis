@@ -407,7 +407,7 @@ overlay = types.SimpleNamespace(alive=True, text="", typing=True, type_in=lambda
                                 finish=lambda info="": calls.append(("finish",)), update=lambda *a: calls.append(("update",)))
 job = types.SimpleNamespace(id=7, mode="overlay", overlay=overlay, popup=None, screen_box=(0, 0, 10, 10), dim=None,
                             light=types.SimpleNamespace(close=lambda: calls.append(("light off",)), alive=True))
-app = types.SimpleNamespace(jobs={7: job}, _close_quietly=fanyi.App._close_quietly, windows=[])
+app = types.SimpleNamespace(jobs={7: job}, _close_quietly=fanyi.App._close_quietly, windows=[], guide=None)  # (guide: the first-run guide is not up)
 fanyi.App._job_progress(app, 7, fanyi.Rendered(None, "半句"))
 assert overlay.text == "半句" and calls == [], calls
 fanyi.App._job_progress(app, 7, fanyi.Rendered(one, "一句", parts=first))

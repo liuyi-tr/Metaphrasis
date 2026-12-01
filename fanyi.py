@@ -14,6 +14,7 @@ import queue
 import sys
 import threading
 import time
+import types
 import tkinter as tk
 from tkinter import font as tkfont
 from concurrent.futures import ThreadPoolExecutor
@@ -27,6 +28,7 @@ from PIL import Image, ImageEnhance, ImageGrab, ImageTk
 import appicon
 import autostart
 import frame_style
+import guide
 import i18n
 import layered
 import selection_fx
@@ -104,8 +106,12 @@ def reading_seconds(text):
     return min(6.0, max(2.0, 1.0 + units))
 
 
-def flat_button(parent, text, command, primary=False):
-    """Flat button: primary is blue with white text, otherwise white with a light border. Hover and press feedback."""
+def flat_button(parent, text, command, primary=False, enabled=None):
+    """Flat button: primary is blue with white text, otherwise white with a light border. Hover and press feedback.
+
+    enabled(): asked each time the button is painted or pressed; while it says no, the button is grey and does
+    nothing. button.refresh() paints it again when the answer may have changed."""
+    off = ("#E5E7EB", "#9CA3AF", "#E5E7EB")
     if primary:
         colors = {"normal": (ACCENT, "white", ACCENT), "hover": (ACCENT_HOVER, "white", ACCENT_HOVER),
                   "down": ("#1E40AF", "white", "#1E40AF")}
@@ -115,13 +121,15 @@ def flat_button(parent, text, command, primary=False):
     button = tk.Label(parent, text=text, font=(UI_FONT, 10), cursor="hand2", padx=14, pady=4, bd=0, highlightthickness=1)
 
     def paint(state):
-        bg, fg, border = colors[state]
-        button.configure(bg=bg, fg=fg, highlightbackground=border, highlightcolor=border)
+        on = enabled is None or enabled()
+        bg, fg, border = colors[state] if on else off
+        button.configure(bg=bg, fg=fg, highlightbackground=border, highlightcolor=border, cursor="hand2" if on else "arrow")
 
     def release(e):
         paint("hover")
-        if 0 <= e.x < button.winfo_width() and 0 <= e.y < button.winfo_height():
+        if 0 <= e.x < button.winfo_width() and 0 <= e.y < button.winfo_height() and (enabled is None or enabled()):
             command()
+    button.refresh = lambda: paint("normal")
     paint("normal")
     button.bind("<Enter>", lambda e: paint("hover"))
     button.bind("<Leave>", lambda e: paint("normal"))
@@ -1019,6 +1027,7 @@ class App:
         self.models = {}  # company -> model names fetched from its API, or "loading" / "failed"
         self.key_dialog = None
         self.model_dialog = None
+        self.guide = None  # the first-run guide, or its card for the key alone, while one is up (guide.py)
         self.converting = False  # a text conversion (input box) is under way
         # (where the answer is put into the box line by line, rise.py:) the windows whose box was seen to make something else of a piece pasted into it
         self._rise_plain = set()
@@ -1031,10 +1040,7 @@ class App:
         self._start_hotkeys()
         self._start_tray()
         threading.Thread(target=self._warm_up, name="warmup", daemon=True).start()
-        problem = settings.api_key_problem(self.cfg)
-        if problem:
-            self.root.after(800, lambda: self.show_error(problem, open_config=True,
-                                                         title=t("Metaphrasis · 需要设置 API Key")))
+        self.root.after(800, self._first_look)
         self.root.after(30, self._poll)
         log.info("Started: version %s, model %s, mode %s, hotkeys %s", settings.VERSION, self.cfg.model, self.mode, self.labels)
         self.root.mainloop()
@@ -1081,6 +1087,39 @@ class App:
 
     def _has_key(self):
         return bool(self.cfg.api_key)
+
+    def _first_look(self):
+        """Right after the start. A copy of the program that has no usable key and has not been through the guide
+        gets the guide (it used to get a window in the look of an error that sent the user to edit config.ini). One
+        that has a key is not taken through it, now or later: that is noted. One that skipped the guide is shown
+        nothing here; it is asked for the key when a hotkey is pressed (ask_for_key)."""
+        if self.cfg.guide_done:
+            return
+        if settings.api_key_problem(self.cfg):
+            return self.start_guide()
+        try:
+            settings.mark_guide_done()
+            self.cfg = dataclasses.replace(self.cfg, guide_done=True)
+        except OSError:
+            log.exception("Noting that the guide is not needed failed")
+
+    def start_guide(self, only_key=False):
+        if self.guide and self.guide.alive:
+            return self.guide
+        kit = types.SimpleNamespace(button=flat_button, font=UI_FONT, accent=ACCENT, border=POPUP_BORDER, error=ERROR_FG, round=_round_corners,
+                                    wrap=lambda text, font, width: "\n".join(line for line, _ in wrap_lines(text, font, width)))
+        self.guide = guide.Guide(self, kit, only_key=only_key)
+        return self.guide
+
+    def ask_for_key(self):
+        """There is no usable key and one is needed now (a hotkey was pressed): the card on which it is filled in.
+        With the guide up, the guide goes on to that card; nothing in the look of an error is shown."""
+        if self.guide and self.guide.alive:
+            self.guide.need_key()
+        elif self.cfg.guide_done:
+            self.start_guide(only_key=True)
+        else:
+            self.start_guide()
 
     def _company_items(self):
         """The companies; one that has no key on file yet ends in … because picking it asks for the key first."""
@@ -1422,9 +1461,8 @@ class App:
         self._apply_ui_language(i18n.resolve(cfg.ui_language))
         if changed and self.tray:
             self.tray.update_menu()
-        problem = settings.api_key_problem(cfg)
-        if problem:
-            self.show_error(problem, open_config=True, title=t("Metaphrasis · 需要设置 API Key"))
+        if settings.api_key_problem(cfg):
+            self.ask_for_key()
             return None
         problem = settings.model_problem(cfg)
         if problem:
@@ -1713,6 +1751,8 @@ class App:
         job = self.jobs.pop(job_id, None)
         if job is None:  # already cancelled
             return
+        if self.guide and self.guide.alive:
+            self.guide.translated()  # (the guide's step for a first translation says how to go on)
         if job.mode == "overlay" and res.overlay is not None:
             # the last blocks are typed in. The light over the original was ended by
             # the typing, when the first character came out; when nothing is typed it is ended here
@@ -1747,6 +1787,8 @@ class App:
         if job is None:
             return
         self._close_job_windows(job)
+        if self.guide and self.guide.alive and self.guide.failed(open_config):
+            return  # the guide's step for a first translation says so itself, in plain words; a key that was not taken leads back to the key
         self.show_error(message, open_config=open_config, box=job.screen_box)
 
     def cancel_job(self, job_id):

@@ -309,4 +309,180 @@ STRINGS = {
         "en": "(the OCR found no text: the translation was read from the screenshot by the model)",
         "ja": "（OCR で原文を認識できませんでした：訳文はモデルがスクリーンショットから直接読み取り）",
         "ko": "(OCR이 원문을 인식하지 못함: 번역문은 모델이 스크린샷에서 직접 읽음)"},
+    # ---------- the first-run guide (guide.py) ----------
+    "跳过": {
+        "zh-tw": "跳過",
+        "en": "Skip",
+        "ja": "スキップ",
+        "ko": "건너뛰기"},
+    "开始": {
+        "zh-tw": "開始",
+        "en": "Start",
+        "ja": "はじめる",
+        "ko": "시작"},
+    "下一步": {
+        "zh-tw": "下一步",
+        "en": "Next",
+        "ja": "次へ",
+        "ko": "다음"},
+    "完成": {
+        "zh-tw": "完成",
+        "en": "Done",
+        "ja": "完了",
+        "ko": "완료"},
+    "框一块屏幕，原地翻译。\n在输入框里打完字，按一下换成另一种语言。": {
+        "zh-tw": "框一塊螢幕，原地翻譯。\n在輸入框裡打完字，按一下換成另一種語言。",
+        "en": "Select part of the screen, and it is translated in place.\nType in any input box, press a key, and it turns into another language.",
+        "ja": "画面の一部を選ぶと、その場で翻訳されます。\n入力欄に打った文字を、キーひとつで別の言語に変えられます。",
+        "ko": "화면의 한 부분을 선택하면 그 자리에서 번역됩니다.\n입력창에 쓴 글을 키 하나로 다른 언어로 바꿉니다."},
+    "花一分钟带你走一遍。": {
+        "zh-tw": "花一分鐘帶你走一遍。",
+        "en": "A one-minute walk through it.",
+        "ja": "1分ほどでひととおりご案内します。",
+        "ko": "1분이면 한 번 둘러볼 수 있습니다."},
+    "先填一个 Key": {
+        "zh-tw": "先填一個 Key",
+        "en": "First, a key",
+        "ja": "まず Key を入力",
+        "ko": "먼저 Key 입력"},
+    "Key 是 AI 公司给你的一串密码，程序用它替你请 AI 翻译。要到那家公司的网站上自己开一个，费用付给那家公司，不经过本程序。": {
+        "zh-tw": "Key 是 AI 公司給你的一串密碼，程式用它替你請 AI 翻譯。要到那家公司的網站上自己開一個，費用付給那家公司，不經過本程式。",
+        "en": "A key is a password an AI company gives you; the program uses it to have the AI translate for you. You get one yourself on that company's website. What it costs is paid to that company, not through this program.",
+        "ja": "Key は AI 企業が発行する合言葉のような文字列で、このプログラムはそれを使って AI に翻訳を頼みます。その企業のサイトで自分で発行します。料金はその企業に支払い、このプログラムは経由しません。",
+        "ko": "Key는 AI 회사가 발급하는 암호 같은 문자열로, 프로그램은 이것으로 AI에게 번역을 맡깁니다. 해당 회사 웹사이트에서 직접 발급받습니다. 요금은 그 회사에 내며, 이 프로그램을 거치지 않습니다."},
+    "用哪一家的": {
+        "zh-tw": "用哪一家的",
+        "en": "Whose key",
+        "ja": "どの会社の Key ですか",
+        "ko": "어느 회사의 Key인가요"},
+    "请选择": {
+        "zh-tw": "請選擇",
+        "en": "Choose",
+        "ja": "選択してください",
+        "ko": "선택하세요"},
+    "打开这家公司开 Key 的网页": {
+        "zh-tw": "打開這家公司開 Key 的網頁",
+        "en": "Open this company's page for keys",
+        "ja": "この会社の Key 発行ページを開く",
+        "ko": "이 회사의 Key 발급 페이지 열기"},
+    "把 Key 粘贴到这里": {
+        "zh-tw": "把 Key 貼到這裡",
+        "en": "Paste the key here",
+        "ja": "Key をここに貼り付け",
+        "ko": "Key를 여기에 붙여넣기"},
+    "只保存在这台电脑上。": {
+        "zh-tw": "只保存在這台電腦上。",
+        "en": "It is kept on this computer only.",
+        "ja": "このパソコンにだけ保存されます。",
+        "ko": "이 컴퓨터에만 저장됩니다."},
+    "用哪个模型": {
+        "zh-tw": "用哪個模型",
+        "en": "Which model",
+        "ja": "どのモデルを使いますか",
+        "ko": "어떤 모델을 쓸까요"},
+    "正在向这家公司确认这个 Key…": {
+        "zh-tw": "正在向這家公司確認這個 Key…",
+        "en": "Asking the company about this key…",
+        "ja": "この Key を会社に確認しています…",
+        "ko": "이 Key를 회사에 확인하는 중…"},
+    "这家公司不认这个 Key。看看是不是复制全了，公司有没有选对。": {
+        "zh-tw": "這家公司不認這個 Key。看看是不是複製全了，公司有沒有選對。",
+        "en": "The company does not accept this key. Check that all of it was copied and that the right company is chosen.",
+        "ja": "この会社はこの Key を受け付けません。全部コピーできているか、会社の選択が合っているか確認してください。",
+        "ko": "이 회사가 이 Key를 받아들이지 않습니다. 전부 복사했는지, 회사를 맞게 골랐는지 확인하세요."},
+    "连不上这家公司的服务器。看看网络通不通，然后再试一次。": {
+        "zh-tw": "連不上這家公司的伺服器。看看網路通不通，然後再試一次。",
+        "en": "The company's server cannot be reached. Check the network, then try once more.",
+        "ja": "この会社のサーバーに接続できません。ネットワークを確認して、もう一度お試しください。",
+        "ko": "이 회사의 서버에 연결할 수 없습니다. 네트워크를 확인한 뒤 다시 시도하세요."},
+    "这家公司没有列出能用的模型。看看这个 Key 的账户是不是已经开通了服务。": {
+        "zh-tw": "這家公司沒有列出能用的模型。看看這個 Key 的帳戶是不是已經開通了服務。",
+        "en": "The company listed no model that can be used. Check that the account this key belongs to has the service switched on.",
+        "ja": "この会社から使えるモデルの一覧が返ってきませんでした。この Key のアカウントでサービスが有効になっているか確認してください。",
+        "ko": "이 회사가 사용할 수 있는 모델을 알려주지 않았습니다. 이 Key의 계정에서 서비스가 개통되어 있는지 확인하세요."},
+    "试一次截图翻译": {
+        "zh-tw": "試一次截圖翻譯",
+        "en": "Try a translation",
+        "ja": "翻訳を試す",
+        "ko": "번역 한 번 해 보기"},
+    "按 {hotkey}，用鼠标把下面这段话框起来。": {
+        "zh-tw": "按 {hotkey}，用滑鼠把下面這段話框起來。",
+        "en": "Press {hotkey}, then drag a box round the text below with the mouse.",
+        "ja": "{hotkey} を押して、下の文章をマウスで囲んでください。",
+        "ko": "{hotkey}를 누른 다음, 아래 글을 마우스로 드래그해 선택하세요."},
+    "（Esc 下面那个键）": {
+        "zh-tw": "（Esc 下面那個鍵）",
+        "en": " (the key below Esc)",
+        "ja": "（Esc の下のキー）",
+        "ko": " (Esc 아래 키)"},
+    "这一步会真的翻译一次，用掉 Key 里极少的一点额度。译文出来后按 Esc 关掉它。": {
+        "zh-tw": "這一步會真的翻譯一次，用掉 Key 裡極少的一點額度。譯文出來後按 Esc 關掉它。",
+        "en": "This step makes one real translation, which uses a very small amount of what your key pays for. When the translation is there, press Esc to close it.",
+        "ja": "この手順では実際に1回翻訳するので、Key の利用枠をごくわずかに使います。訳文が出たら Esc で閉じてください。",
+        "ko": "이 단계에서는 실제로 한 번 번역하므로 Key의 사용량이 아주 조금 쓰입니다. 번역문이 나오면 Esc로 닫으세요."},
+    "译文出来了。按 Esc 关掉它，再点“下一步”。": {
+        "zh-tw": "譯文出來了。按 Esc 關掉它，再點「下一步」。",
+        "en": "The translation is there. Press Esc to close it, then press Next.",
+        "ja": "訳文が出ました。Esc で閉じて、「次へ」を押してください。",
+        "ko": "번역문이 나왔습니다. Esc로 닫은 뒤 '다음'을 누르세요."},
+    "这次没翻成。看看网络通不通，再框一次；还是不行就先点“跳过”。": {
+        "zh-tw": "這次沒翻成。看看網路通不通，再框一次；還是不行就先點「跳過」。",
+        "en": "That did not work. Check the network and select the text once more; if it still fails, press Skip for now.",
+        "ja": "今回は翻訳できませんでした。ネットワークを確認して、もう一度囲んでください。それでもだめなら、ひとまず「スキップ」を押してください。",
+        "ko": "이번에는 번역하지 못했습니다. 네트워크를 확인하고 다시 선택해 보세요. 그래도 안 되면 우선 '건너뛰기'를 누르세요."},
+    "试一次输入框转换": {
+        "zh-tw": "試一次輸入框轉換",
+        "en": "Try a conversion",
+        "ja": "入力欄の変換を試す",
+        "ko": "입력창 변환 한 번 해 보기"},
+    "在下面的框里点一下，再按 {hotkey}。里面的话可以改成你自己的。": {
+        "zh-tw": "在下面的框裡點一下，再按 {hotkey}。裡面的話可以改成你自己的。",
+        "en": "Click in the box below, then press {hotkey}. You can change the sentence to one of your own.",
+        "ja": "下の欄をクリックしてから {hotkey} を押してください。中の文は自分の言葉に書き換えてもかまいません。",
+        "ko": "아래 칸을 클릭한 다음 {hotkey}를 누르세요. 안의 문장은 원하는 대로 바꿔도 됩니다."},
+    "换成哪种语言": {
+        "zh-tw": "換成哪種語言",
+        "en": "Convert into",
+        "ja": "どの言語に変えますか",
+        "ko": "어떤 언어로 바꿀까요"},
+    "明天下午三点开会，别忘了带上周的报告。": {
+        "zh-tw": "明天下午三點開會，別忘了帶上週的報告。",
+        "en": "The meeting is at three tomorrow afternoon. Don't forget to bring last week's report.",
+        "ja": "明日の午後3時に会議があります。先週のレポートを忘れずに持ってきてください。",
+        "ko": "내일 오후 3시에 회의가 있습니다. 지난주 보고서를 잊지 말고 가져오세요."},
+    "都好了": {
+        "zh-tw": "都好了",
+        "en": "All set",
+        "ja": "準備ができました",
+        "ko": "준비가 끝났습니다"},
+    "引导先到这里": {
+        "zh-tw": "引導先到這裡",
+        "en": "That's it for now",
+        "ja": "案内はここまでにします",
+        "ko": "안내는 여기까지입니다"},
+    "程序以后待在屏幕右下角、时间旁边的小图标里。看不到就点那个 ^ 小箭头。": {
+        "zh-tw": "程式以後待在螢幕右下角、時間旁邊的小圖示裡。看不到就點那個 ^ 小箭頭。",
+        "en": "From now on the program stays in the small icon next to the clock, at the bottom right of the screen. If you cannot see it, click the small ^ arrow there.",
+        "ja": "これからは、画面右下の時計の横にある小さなアイコンの中にいます。見えないときは、そこの ^ の矢印をクリックしてください。",
+        "ko": "이제 프로그램은 화면 오른쪽 아래, 시계 옆의 작은 아이콘에 머뭅니다. 보이지 않으면 거기 있는 ^ 화살표를 누르세요."},
+    "截图翻译　{hotkey}": {
+        "zh-tw": "截圖翻譯　{hotkey}",
+        "en": "Translate a selection   {hotkey}",
+        "ja": "範囲を選んで翻訳　{hotkey}",
+        "ko": "영역 선택 번역   {hotkey}"},
+    "输入框转换　{hotkey}": {
+        "zh-tw": "輸入框轉換　{hotkey}",
+        "en": "Convert an input box   {hotkey}",
+        "ja": "入力欄の変換　{hotkey}",
+        "ko": "입력창 변환   {hotkey}"},
+    "右键那个小图标可以换语言、换 Key。": {
+        "zh-tw": "右鍵那個小圖示可以換語言、換 Key。",
+        "en": "Right-click that icon to change the languages or the key.",
+        "ja": "そのアイコンを右クリックすると、言語や Key を変えられます。",
+        "ko": "그 아이콘을 마우스 오른쪽 버튼으로 누르면 언어와 Key를 바꿀 수 있습니다."},
+    "还没填 Key 的话，按快捷键时会请你填。右键那个小图标也可以填。": {
+        "zh-tw": "還沒填 Key 的話，按快捷鍵時會請你填。右鍵那個小圖示也可以填。",
+        "en": "If no key is filled in yet, you are asked for one when you press a hotkey. You can also fill it in by right-clicking that icon.",
+        "ja": "Key がまだなら、ショートカットキーを押したときに入力を求められます。そのアイコンを右クリックして入力することもできます。",
+        "ko": "아직 Key를 넣지 않았다면 단축키를 누를 때 입력하라는 창이 나옵니다. 그 아이콘을 마우스 오른쪽 버튼으로 눌러 넣을 수도 있습니다."},
 }
