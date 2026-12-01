@@ -435,6 +435,8 @@ def fake_convert(cfg, text, language, cancelled=None):
         # (otherwise: the whole answer had already arrived; it is handed back as usual)
     if move == "copies something":   # the user copies something of their own while the API works
         world["clipboard"], world["seq"] = "用户刚复制的", world["seq"] + 1
+    if move == "copies what cannot be kept":  # ... something of a kind that could not be put back (only its own program knows it)
+        world["clipboard"], world["keepable"], world["seq"] = "<只有原软件才认的东西>", False, world["seq"] + 1
     if move == "window":            # clicks into another program; the selection stays in the box
         world["window"], world["on"] = ELSEWHERE, "theirs"
     elif move == "field":           # clicks into another field of the same window; the box hides its selection meanwhile
@@ -752,6 +754,12 @@ assert world["pasted"] == ENGLISH and world["clipboard"] == "用户刚复制的"
 reset(move="copies right after")
 go()
 assert world["pasted"] == ENGLISH and world["clipboard"] == "粘贴之后复制的" and not toasts, world
+# ... and what they copied while the API worked is of a kind that could not be put back afterwards: it is not
+# overwritten. Nothing is pasted; the result is shown in a window, as when the clipboard cannot be had at all
+reset(move="copies what cannot be kept")
+go()
+assert world["clipboard"] == "<只有原软件才认的东西>", "what the user copied meanwhile was overwritten, and is gone: the clipboard holds %r" % world["clipboard"]
+assert "Ctrl+V" not in keys and world["pasted"] is None and shown == [ENGLISH] and not errors and not toasts, (keys, world["pasted"], shown, errors, toasts)
 # the keyboard leaves the box, or Ctrl goes down, in the last moment before the paste: no Ctrl+V; the result is handed over on the clipboard
 for move in ("leaves at the end", "holds ctrl at the end"):
     reset(move=move)

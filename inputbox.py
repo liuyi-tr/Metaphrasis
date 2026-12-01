@@ -1064,7 +1064,9 @@ def put_in_place(session, place, selection, text, owner, whole=None, everything=
     """Replace the box's selection with text. Returns "direct", or "back" (the box had to be given the keyboard back
     from another field of its window), when the text went in; "elsewhere" when the user is in another program
     (nothing was done: see below); "" when nothing was typed, or the box did not take it. After "" the caller still
-    has the text to hand over some other way, and the clipboard may or may not hold it.
+    has the text to hand over some other way, and the clipboard may or may not hold it. "spared" when nothing was
+    typed because the clipboard holds something of the user's that could not be put back: it has been left alone,
+    and the caller is to hand the text over without it.
 
     place / selection / whole: where the keyboard was, what the box said was selected, and all the text it held, when
     the text was taken (None: it is a box that cannot say). everything: the conversion is of all the text in the box
@@ -1083,9 +1085,9 @@ def put_in_place(session, place, selection, text, owner, whole=None, everything=
 
     The clipboard carries the text into the box. What it holds at that moment (the user may have copied something
     while the API worked) is taken first, and put back once the box has taken the paste, unless something else has
-    been copied in the meantime."""
+    been copied in the meantime. When it cannot be taken, the clipboard is not written to at all ("spared")."""
     away = kept = mine = landed = None
-    done = False
+    done = spared = False
     why = ""  # at which step it did not go in, for the log (never any of the text)
     try:
         if focus_place() != place or not session.box_focused():
@@ -1134,6 +1136,12 @@ def put_in_place(session, place, selection, text, owner, whole=None, everything=
                 select_all(session)
         if ok:
             kept = snapshot(owner)
+        if ok and kept is None:
+            # what the clipboard holds now cannot be put back afterwards (the user copied it while the API worked:
+            # before anything was sent, the clipboard held something that could be). It is theirs, and is left alone
+            spared = True
+            why = "what the clipboard holds now could not be put back afterwards"
+        elif ok:
             set_clipboard_text(text, owner, passing=True)
             mine = sequence()
             # the last look before the key goes: nothing held down that would join it, and the keyboard still in the box
@@ -1153,7 +1161,7 @@ def put_in_place(session, place, selection, text, owner, whole=None, everything=
             session.focus_away()
     if not done:
         log.info("Convert: not put in place%s: %s", " (from another field of the window)" if away is not None else "", why or "no reason noted")
-        return ""
+        return "spared" if spared else ""
     if pasted:
         pasted()
     if landed is None:

@@ -2000,6 +2000,9 @@ class App:
                 log.info("Convert: the user is back at the box")
             if how == "back":
                 log.info("Convert: the keyboard was in another field of the window; the box got it back, the text went in, the field has it again")
+            elif how == "spared":  # the clipboard holds something of the user's that could not be put back: it is not written to
+                log.info("Convert: what the clipboard holds now could not be put back afterwards; it is left alone, and the result is shown in a window")
+                ui(self._show_converted, out)
             elif not how:
                 log.info("Convert: the box changed, could not be reached or did not take the text; copied instead of replacing")
                 try:
