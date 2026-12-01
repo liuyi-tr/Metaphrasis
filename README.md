@@ -2,11 +2,11 @@
 
 # Metaphrasis
 
-[中文说明](README.zh-CN.md)
-
 **Text on your screen that you cannot read: drag a box round it, and it turns into your language where it stands. Something you typed: press a key, and it turns into the other person's language where it stands.**
 
 A small tool for Windows. From any language into any language, on your own AI API key.
+
+**English** · [简体中文](README.zh-CN.md) · Quick start: [繁體中文](docs/quickstart.zh-TW.md) · [日本語](docs/quickstart.ja.md) · [한국어](docs/quickstart.ko.md) · [Français](docs/quickstart.fr.md) · [Español](docs/quickstart.es.md) · [Deutsch](docs/quickstart.de.md) · [Português](docs/quickstart.pt-BR.md)
 
 <p align="center"><img src="docs/translate.webp" width="838"></p>
 

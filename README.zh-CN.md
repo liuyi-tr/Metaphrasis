@@ -2,11 +2,11 @@
 
 # Metaphrasis
 
-[English](README.md)
-
 **屏幕上看不懂的字，框一下，就地变成你看得懂的语言。自己打的字，按一下，就地变成对方看得懂的语言。**
 
 Windows 上的小工具。什么语言翻成什么语言都行，用你自己的 AI Key。
+
+[English](README.md) · **简体中文** · 快速上手：[繁體中文](docs/quickstart.zh-TW.md) · [日本語](docs/quickstart.ja.md) · [한국어](docs/quickstart.ko.md) · [Français](docs/quickstart.fr.md) · [Español](docs/quickstart.es.md) · [Deutsch](docs/quickstart.de.md) · [Português](docs/quickstart.pt-BR.md)
 
 <p align="center"><img src="docs/translate.webp" width="838"></p>
 
