@@ -405,6 +405,16 @@ STRINGS = {
         "en": "The model program on your computer did not answer. See that it is running, then try once more.",
         "ja": "このパソコンのモデル用プログラムに接続できません。起動しているか確認して、もう一度お試しください。",
         "ko": "이 컴퓨터의 모델 프로그램에 연결할 수 없습니다. 실행 중인지 확인한 뒤 다시 시도하세요."},
+    "正在看你电脑上装了哪些模型…": {
+        "zh-tw": "正在看你電腦上裝了哪些模型…",
+        "en": "Looking at which models are on your computer…",
+        "ja": "このパソコンにあるモデルを確認しています…",
+        "ko": "이 컴퓨터에 있는 모델을 확인하는 중…"},
+    "你电脑上的那个模型程序里还没有模型。先在它里面装一个，然后再试一次。": {
+        "zh-tw": "你電腦上的那個模型程式裡還沒有模型。先在它裡面裝一個，然後再試一次。",
+        "en": "The model program on your computer has no model in it yet. Get one into it first, then try once more.",
+        "ja": "このパソコンのモデル用プログラムには、まだモデルが入っていません。先にモデルを入れてから、もう一度お試しください。",
+        "ko": "이 컴퓨터의 모델 프로그램에 아직 모델이 없습니다. 먼저 모델을 하나 받은 뒤 다시 시도하세요."},
     "这家公司没有列出能用的模型。看看这个 Key 的账户是不是已经开通了服务。": {
         "zh-tw": "這家公司沒有列出能用的模型。看看這個 Key 的帳戶是不是已經開通了服務。",
         "en": "The company listed no model that can be used. Check that the account this key belongs to has the service switched on.",

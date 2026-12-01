@@ -247,11 +247,20 @@ g.next()
 g.pick_company("ollama")
 asked["models"] = translator.TranslateError("连接接口超时，请检查网络（必要时在 config.ini 里设置 proxy）。")
 g.next()
+# (while it is asked which models there are: no company is being asked, and there is no key to ask about)
+assert g.busy and "模型" in g.note and not any(word in g.note for word in ("公司", "Key")), "worded for a company and a key: %r" % g.note
+names_nobody(g, "the card for the key, while the model on this computer is asked")
 settle()
 assert g.step == "key" and "是不是开着" in g.note and not errors, (g.step, g.note, errors)
 assert not any(word in g.note for word in ("公司", "网络", "config.ini")), "worded for a company and its server: %r" % g.note
 names_nobody(g, "the card for the key, when the model on this computer does not answer")
-asked["models"] = ["local-a"]           # started after all: asked again, and the one model there is needs no picking
+asked["models"] = []                    # it is running, and no model has been put into it yet: that is what is said
+g.next()
+settle()
+assert g.step == "key" and "还没有模型" in g.note and not errors, (g.step, g.note, errors)
+assert not any(word in g.note for word in ("公司", "Key", "账户")), "worded for a company and an account: %r" % g.note
+names_nobody(g, "the card for the key, when the model program on this computer has no model")
+asked["models"] = ["local-a"]           # one put in after all: asked again, and the one model there is needs no picking
 g.next()
 settle()
 assert g.step == "translate" and settings.load_config().model == "local-a", (g.step, g.note)
