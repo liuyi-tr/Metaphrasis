@@ -1619,6 +1619,14 @@ class App:
                 if len(kept) < len(lines):
                     log.info("Job %d: %d of the %d lines are in Chinese already and are left as they are", job.id, len(lines) - len(kept), len(lines))
                 lines, nothing_left = kept, not kept
+            # Into Chinese, a picture that is Chinese as a whole may still have lines in another language (a sentence
+            # above a picture of a Chinese window, the buttons of a card): those are translated, the rest is left as
+            # it is (see ocr_win.foreign_among_chinese). With none of them, it is Chinese already, as before
+            if target == "zh" and cfg.skip_chinese and chinese and lines:
+                apart = ocr_win.foreign_among_chinese(lines, insp.lines)
+                if apart:
+                    log.info("Job %d: Chinese but for %d lines in another language; only those are translated", job.id, len(apart))
+                    lines, chinese = apart, False
             t1 = time.perf_counter()
             # already in the target language: skip (only decided for Chinese, Japanese and English targets; other targets always translate)
             already = (chinese and target == "zh") or (japanese and target == "ja") or nothing_left \

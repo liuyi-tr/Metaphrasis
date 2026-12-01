@@ -306,6 +306,44 @@ def not_chinese_already(lines, chinese):
     return [line for line in lines if not stands_on(line.box)]
 
 
+def foreign_among_chinese(lines, chinese):
+    """Of a picture that is Chinese as a whole, the lines (as the engine for English read them) that are in another
+    language all the same: a sentence above a picture of a Chinese window, the heading and the buttons of a card in
+    Chinese. chinese: the lines of the engine for Chinese (Inspection.lines).
+
+    Such a picture was Chinese already whatever else stood in it, and nothing of it was translated: whether a line of
+    English was, hung on how much Chinese happened to stand beside it. Most of what the engine for English reads in
+    such a picture is no text to be translated, though: scraps of the Chinese, a number; a word of another language
+    inside a line of Chinese (the name of a program, a term in brackets) is part of that line; and a page in Chinese
+    is full of names and values that stand apart on the row of what they belong to (the name of the computer after
+    "设备名称"). A line is in another language only where both engines read words, and its row has no Chinese on it."""
+    words_there, chinese_there = [], []
+    for z in chinese:
+        hanzi, words, kana, ghosts = _script_stats(z.text)
+        if hanzi >= 2:  # (one character alone may be a sign beside a word, read as a character)
+            chinese_there.append(z.box)
+        elif words and not kana:
+            words_there.append(z.box)
+
+    def on_row_of(a, b):
+        return min(a[3], b[3]) - max(a[1], b[1]) > 0.5 * min(a[3] - a[1], b[3] - b[1])
+
+    def shared(a, b):  # how much of the row both stand on
+        return min(a[2], b[2]) - max(a[0], b[0])
+
+    kept = []
+    for line in lines:
+        box = line.box
+        if not _script_stats(line.text)[1]:
+            continue  # a number, a sign: no words
+        if not any(on_row_of(box, z) and shared(box, z) > 0.5 * min(box[2] - box[0], z[2] - z[0]) for z in words_there):
+            continue  # the engine for Chinese reads no words here: a scrap of something else
+        if any(on_row_of(box, z) for z in chinese_there):
+            continue  # a word inside a line of Chinese, or a name or a value on the row of one
+        kept.append(line)
+    return kept
+
+
 def is_japanese_text(text):
     """From the Chinese engine's output: the content looks Japanese.
 
