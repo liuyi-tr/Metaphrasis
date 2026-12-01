@@ -23,7 +23,7 @@ There are plenty of translation extensions for browsers. Outside the browser, in
 ## Start in three steps
 
 1. **Download.** Get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases) (1.2.0-beta is this test version; 1.1.2, further down the list, is the last stable one), unzip it anywhere, and double-click `start.bat`. No Python to install, nothing on the system is touched, and deleting the folder uninstalls it. A small icon appears at the bottom right of the screen.
-2. **Enter your key.** Right-click that icon, open **API provider**, click the AI company you use, and paste its key. If you have no key, or do not know what one is, read the next section.
+2. **Enter your key.** The first time it starts, a small card takes you through it: pick the AI company you use and paste its key, then try one translation and one conversion. Every step can be skipped. If you skipped it, or want to change the key later: right-click that icon, open **API provider**, click your company, and paste the key. If you have no key, or do not know what one is, read the next section.
 3. **Use it.** Text you cannot read: press Alt + ~ (~ is the key below Esc) and drag a box round it. Something to send to somebody: type it in your own language in the input box, then press Alt + 1.
 
 ## What a key is, and where to get one
@@ -126,7 +126,9 @@ Two ways, pick one.
 2. Download the source (Code → Download ZIP), unzip, double-click `install.bat`. It sets up the dependencies, about a minute.
 3. Double-click `start.bat`.
 
-Either way, the next step is the key. Right-click the tray icon, open **API provider**, click your provider and paste the key into the box that comes up. It is written to `config.ini` in the program folder (in the downloaded package that is the `app` folder) and takes effect right away, no restart. Editing `config.ini` in Notepad works too: paste the key after `api_key =`.
+Either way, the next step is the key. At the first start, while no key is filled in, a small card comes up with five steps: what the program is; picking your provider and pasting its key (most providers then list their models for you to pick one); one screen translation to try; one conversion to try; and where to find the program from then on. Every step can be skipped; once the card has been gone through or skipped it does not come again, and a hotkey pressed with no key filled in then brings up only the card for the key.
+
+The card is not needed, and changing the key later goes the same way: right-click the tray icon, open **API provider**, click your provider and paste the key into the box that comes up. Either way the key is written to `config.ini` in the program folder (in the downloaded package that is the `app` folder) and takes effect right away, no restart. Editing `config.ini` in Notepad works too: paste the key after `api_key =`.
 
 The default provider is Claude; the others are in the same menu.
 
@@ -271,6 +273,7 @@ gdi_text.py     draws the text with Windows' own renderer, as sharp as the text 
 ocr_win.py      Windows OCR
 inputbox.py     converting what you typed: finds the input box, takes the text, puts the result back
 rise.py         typing a conversion in line by line: the result put into the box a word at a time
+guide.py        the guide at the first start: one small card, five steps
 settings.py     config, history
 i18n.py         interface strings in five languages
 appicon.py      the icon, drawn in code (there is no picture file)
