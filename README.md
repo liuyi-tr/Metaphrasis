@@ -16,7 +16,7 @@ A small tool for Windows. From any language into any language, on your own AI AP
 
 **Languages.** The source can be any language, and so can the target. Nine can be picked from the menu with a click: 简体中文, 繁體中文, English, 日本語, 한국어, Français, Español, Deutsch, Português; any other is written by name in the config file. The interface comes in English, Simplified Chinese, Traditional Chinese, Japanese and Korean. Windows 10 / 11 only.
 
-> This page describes **1.2.0**. Compared with 1.1.2 it types a conversion in line by line, takes a new user through the key and a first try of each feature with a small card at the first start, and much has changed in how a translation is laid back over the original. If something goes wrong, please open an issue.
+> This page describes **1.2.1**. Compared with 1.1.2 it types a conversion in line by line, takes a new user through the key and a first try of each feature with a small card at the first start, and much has changed in how a translation is laid back over the original. If something goes wrong, please open an issue.
 
 There are plenty of translation extensions for browsers. Outside the browser, in desktop apps, chat windows, PDF readers, a paused video, I never found one I liked, and machine translation is hard to read. This fills that gap.
 
