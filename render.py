@@ -1022,7 +1022,6 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
     _current_lang = lang if lang in FONT_CANDIDATES else "latin"
     img = img.convert("RGB")
     out = img.copy() if onto is None else onto.convert("RGB").copy()
-    draw = ImageDraw.Draw(out)
     px = img.load()
     width, height = img.size
     by_id = {l.id: l for l in lines}
@@ -1239,7 +1238,16 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
                     memo["carried"][tag.id] = (at[0] - fx0, at[1] - fy0)
                     x += fx1 - fx0 + 2 * gap
         plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
+    return _paint(img, out, plans, parts)
 
+
+def _paint(img, out, plans, parts):
+    """The last step: what was planned for each block is painted onto `out`, and `parts` (when asked for) is filled
+    with where each block was drawn. A plan is (the area covered, background, text colour, the block's line ids, what
+    else is covered, the pieces of text as (x, baseline, text, font), the pictures carried in the text as `parts`
+    names them, the same as (where it is cut from, where it is put), whether the block went along with its frame,
+    {the number of a piece: its own colour})."""
+    draw = ImageDraw.Draw(out)
     # cover all originals first, then write, so neighbouring blocks don't overwrite each other's text
     for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints in plans:
         for box in ([] if late else [cover]) + more:
