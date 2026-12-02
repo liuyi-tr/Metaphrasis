@@ -82,9 +82,9 @@ print("1 OK _what")
 # 2 ---- _where: the room for the translation
 memo = begun()
 fair = render._what(img, block([FAIR1, FAIR2], "书展三天均为上午九点至晚上七点开放。"), by_id, framed, memo)
-cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra = render._where(
+cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra, right_x = render._where(
     img, px, lines, memo, fair[0], fair[1], fair[2], fair[7])
-assert not label and not centered and left_of is None and extra is None, "a paragraph is taken for a label"
+assert not label and not centered and left_of is None and extra is None and right_x is None, "a paragraph is taken for a label"
 assert area == (cover[0] + 1, cover[2] - 1), "running text is written within what is covered: %r in %r" % (area, cover)
 assert len(rows) == 2 and 150 < rows[0] < 170 < rows[1] < 195, rows
 assert bg == WHITE and sum(fg) < 200 and not bold and 16 <= source_size <= 24, (bg, fg, bold, source_size)
@@ -160,18 +160,18 @@ for b in [each for b in blocks for each in render._kinds_apart(b, by_id, memo["s
     if what is None:
         continue
     key, members, beside, alone, moved, source, translation, tags = what
-    cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra = render._where(
+    cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra, right_x = render._where(
         img, px, lines, memo, key, members, beside, tags)
     translation, text_lines, size, bases, fits, cover, area, full = render._fit_in(
         lines, img.height, memo, key, b.line_ids, source, translation, rows, cover, pad, bold, source_size, area, label, left_of, before,
         centered, span, extra)
     put = render._put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more, area, center_x, centered, size, bold, extra,
-                      label, fits, full)
+                      label, fits, full, right_x)
     if put is None:
         continue
     left, middle_x, cover, bases, more = put
     drawn, stamps, pictures, tints = render._pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold,
-                                                    extra, bg, fg)
+                                                    extra, bg, fg, right_x)
     plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
 by_hand_parts = []
 by_hand = render._paint(img, img.copy(), plans, by_hand_parts)

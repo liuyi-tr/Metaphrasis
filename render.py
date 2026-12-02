@@ -1089,19 +1089,19 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         if what is None:
             continue
         key, members, beside, alone, moved, source, translation, tags = what
-        cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra = _where(
+        cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra, right_x = _where(
             img, px, lines, memo, key, members, beside, tags)
 
         translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
             lines, height, memo, key, block.line_ids, source, translation, rows, cover, pad, bold, source_size, area, label,
             left_of, before, centered, span, extra)
         put = _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more, area, center_x, centered, size, bold,
-                   extra, label, fits, full)
+                   extra, label, fits, full, right_x)
         if put is None:
             continue
         left, middle_x, cover, bases, more = put
         drawn, stamps, pictures, tints = _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x,
-                                                 size, bold, extra, bg, fg)
+                                                 size, bold, extra, bg, fg, right_x)
         plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
     return _paint(img, out, plans, parts)
 
@@ -1220,7 +1220,8 @@ def _where(img, px, lines, memo, key, members, beside, tags):
         from where to where across a line of the translation may run,
         whether it is a label (a line with room of its own: in the middle of a button, an item of a bar),
         the stretch of text just before it on its row if there is one, the space kept to that,
-        the x it is centred about, {a mark in the translation: the room its picture takes in the line} or None)."""
+        the x it is centred about, {a mark in the translation: the room its picture takes in the line} or None,
+        the x its lines end at when it is set at the right, else None)."""
     if key not in memo:
         memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
     (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
@@ -1250,8 +1251,15 @@ def _where(img, px, lines, memo, key, members, beside, tags):
             if middle is not None:
                 half = max((x1 - x0) / 2, min(middle - span[0] - before, upto - after - middle))
                 area, centered, label = (round(middle - half), round(middle + half)), True, True
+        end = None
+        if not centered and left_of is None and right_of is None and not beside and not getattr(members[0], "frame", None):
+            # A line that is set at the right with other lines of the picture (see _shared_end): its translation
+            # ends where it ended, and may run back to the left for as far as its row is free
+            end = _shared_end(lines, key, (x0, y0, x1, y1), source_size, img.width)
+            if end is not None:
+                area = (min(cover[0] + 1, span[0] + before), cover[2] - 1)
     else:
-        area, label, left_of, before, middle = (cover[0] + 1, cover[2] - 1), False, None, None, None
+        area, label, left_of, before, middle, end = (cover[0] + 1, cover[2] - 1), False, None, None, None, None
     center_x = middle if middle is not None else (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
     extra = None
     if tags:  # what is carried along takes room in the line, and the room it stood in is free
@@ -1262,7 +1270,7 @@ def _where(img, px, lines, memo, key, members, beside, tags):
         if len(members) == 1:  # (a single line: the empty space beyond where the tag stood is its to use as well)
             reach = max(reach, _free_span(px, img.size, (cover[0], cover[1], max(cover[2], reach), cover[3]), bg)[1] - margin)
         area = (area[0], max(area[1], reach))
-    return cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra
+    return cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra, end
 
 
 def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover, pad, bold, source_size, area, label, left_of, before,
@@ -1349,10 +1357,11 @@ def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover
 
 
 def _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more, area, center_x, centered, size, bold, extra,
-         label, fits, full):
+         label, fits, full, right_x=None):
     """The fourth step for a block: where its lines begin, and what is noted of it for the blocks after it.
 
-    A line begins at the left end of its room, or is set about the middle. A framed tag that was carried along with
+    A line begins at the left end of its room, or is set about the middle, or ends at right_x when that is given
+    (a line set at the right: see _shared_end). A framed tag that was carried along with
     the text beside it (see _carried) is written into its frame where that now stands, if it fits there. Noted for
     what comes after: where the text of a single line now ends and begins (memo["ends"], memo["begins"]: the item
     after it on its row goes by that), and the size running text of this size had to be made (memo["caps"]).
@@ -1373,7 +1382,7 @@ def _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more,
         memo["drawn"].add(alone.id)
     if len(members) == 1 and text_lines:
         widest = max(_length(_font(size, bold), text, extra) for text in text_lines)
-        begins = left if middle_x is None else middle_x - widest / 2
+        begins = right_x - widest if right_x is not None else left if middle_x is None else middle_x - widest / 2
         for i in key:
             memo["ends"][i] = begins + widest
             if begins < cover[0]:
@@ -1399,7 +1408,47 @@ def _shared_middle(lines, key, box, size):
     key: the line ids of the block the line is; box: where it stands; size: of its text."""
     x0, y0, x1, y1 = box
     middle, little = (x0 + x1) / 2, max(3, 0.15 * size)
-    by_id, taken, others = {l.id: l for l in lines}, set(key), []   # others: every other line of the picture, as (left, top, right, bottom)
+    others = _other_lines(lines, key, box)
+    if any(abs(a - x0) <= little for a, _, _, _ in others):
+        return None
+    same = [o for o in others if abs((o[0] + o[2]) / 2 - middle) <= little and abs(o[0] - x0) > 2 * little]
+    return middle if len(same) >= 2 else None
+
+
+def _shared_end(lines, key, box, size, width):
+    """The x at which a single line ends together with other lines of the picture, when it is set at the right; None
+    when it is not.
+
+    It is, when two other lines end where it ends, within a little, and begin elsewhere than it does. And it is,
+    when the text of the picture begins at a margin (two lines or more begin at the leftmost place where any line
+    begins, and that is not the edge of the picture), and this line ends as far from the right edge of the picture
+    as that margin is from the left edge, while it begins far to the right of the margin and is no longer than
+    half of what lies between the two margins: a note at the right margin of a page. (A long line ends near the
+    right margin whatever it is: an indented sentence that fills its row is text at the left.) A line that begins
+    where another line begins is text at the left, wherever it ends (so are the lines of a block that is flush on
+    both sides).
+
+    key: the line ids of the block the line is; box: where it stands; size: of its text; width: of the picture."""
+    x0, y0, x1, y1 = box
+    little = max(3, 0.15 * size)
+    others = _other_lines(lines, key, box)
+    if any(abs(a - x0) <= little for a, _, _, _ in others):
+        return None
+    if sum(abs(o[2] - x1) <= little and abs(o[0] - x0) > 2 * little for o in others) >= 2:
+        return x1
+    margin = min((o[0] for o in others), default=0)
+    if (margin >= 4 and sum(abs(o[0] - margin) <= little for o in others) >= 2
+            and abs((width - x1) - margin) <= max(4, 0.25 * size) and x0 - margin > 3 * size
+            and 2 * (x1 - x0) <= width - 2 * margin):
+        return x1
+    return None
+
+
+def _other_lines(lines, key, box):
+    """Every line of the picture that stands above or below the line at `box` (not on its row), as (left, top, right,
+    bottom). Stretches of one row (ocr_win._stretches) are the one line they were. key: the ids of the line itself."""
+    _, y0, _, y1 = box
+    by_id, taken, others = {l.id: l for l in lines}, set(key), []
     for l in lines:
         if l.id in taken:
             continue
@@ -1414,16 +1463,13 @@ def _shared_middle(lines, key, box, size):
         a, b, c, d = min(m.box[0] for m in run), min(m.box[1] for m in run), max(m.box[2] for m in run), max(m.box[3] for m in run)
         if min(d, y1) - max(b, y0) <= 0:   # (what stands on this line's own row is beside it, not above or below)
             others.append((a, b, c, d))
-    if any(abs(a - x0) <= little for a, _, _, _ in others):
-        return None
-    same = [o for o in others if abs((o[0] + o[2]) / 2 - middle) <= little and abs(o[0] - x0) > 2 * little]
-    return middle if len(same) >= 2 else None
+    return others
 
 
-def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold, extra, bg, fg):
+def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold, extra, bg, fg, right_x=None):
     """The step before painting: the lines of a block's translation (text_lines, one on each of bases) as the pieces
     that are written, each with where it begins. A line begins at `left`, or is set about middle_x when that is
-    given. A line is in several pieces when it holds a picture that is carried along (tags: {the mark that stands
+    given, or ends at right_x when that is given. A line is in several pieces when it holds a picture that is carried along (tags: {the mark that stands
     for it in the text: the framed stretch}) or a word in a colour of its own.
 
     -> (the pieces as (x, baseline, text, font),
@@ -1436,7 +1482,7 @@ def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left
     tinted, tints, taken = _tints(img, members, translation, bg, fg), {}, [0]  # (tints: {the number of a piece in drawn: its own colour})
     gap = max(2, round(size * 0.25)) if tags else 0
     for base, text in zip(bases, text_lines):
-        x = left if middle_x is None else middle_x - _length(font, text, extra) / 2
+        x = right_x - _length(font, text, extra) if right_x is not None else left if middle_x is None else middle_x - _length(font, text, extra) / 2
         piece = ""
         for c in text + "\0":  # (the end of the line closes the last piece of text)
             if c != "\0" and c not in tags:
