@@ -1054,37 +1054,8 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         if what is None:
             continue
         key, members, beside, alone, moved, source, translation, tags = what
-        if key not in memo:
-            memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
-        (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
-        if ("most", key) not in memo:
-            memo["most", key] = _most_of(img, members, bg, fg)
-        fg = memo["most", key]  # (the colour of most of the block's text: see _most_of)
-        margin = max(2, pad)
-        if len(members) == 1:
-            # single line: may use the same-coloured empty space to the right (both sides when centred). Where that
-            # space ends at other text on its row (the next item of a bar), a space is kept to it: run right up to
-            # it, the two would read as one word
-            apart = max(margin, round(0.45 * source_size))
-            near = [l for l in lines if l.id not in key and min(y1, l.box[3]) - max(y0, l.box[1]) > 0.5 * min(y1 - y0, l.box[3] - l.box[1])]
-            left_of, right_of = (next((l for l in near if abs(l.box[side] - end) <= 4), None) for side, end in ((2, span[0]), (0, span[1])))
-            before, after = apart if left_of else margin, apart if right_of else margin
-            # (the item after it may begin further left by now than it did, to have room: see below)
-            upto = min(span[1], memo["begins"].get(right_of.id, span[1])) if right_of else span[1]
-            area = (span[0] + before if centered else cover[0] + 1, max(cover[2] - 1, upto - after))
-            label = centered or right_of is not None
-        else:
-            area, label, left_of = (cover[0] + 1, cover[2] - 1), False, None
-        center_x = (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
-        extra = None
-        if tags:  # what is carried along takes room in the line, and the room it stood in is free
-            gap = max(2, round(source_size * 0.25))
-            extra = {mark: tag.frame[2] - tag.frame[0] + 2 * gap for mark, tag in tags.items()}
-            more = more + [tuple(tag.frame) for tag in tags.values()]
-            reach = max(tag.frame[2] for tag in tags.values())
-            if len(members) == 1:  # (a single line: the empty space beyond where the tag stood is its to use as well)
-                reach = max(reach, _free_span(px, img.size, (cover[0], cover[1], max(cover[2], reach), cover[3]), bg)[1] - margin)
-            area = (area[0], max(area[1], reach))
+        cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra = _where(
+            img, px, lines, memo, key, members, beside, tags)
 
         full = max_size = max(10, round(source_size))
         if not label:
@@ -1236,6 +1207,52 @@ def _what(img, block, by_id, framed, memo):
     if not any(c.isalpha() for c in translation):
         return None
     return key, members, beside, alone, moved, source, translation, tags
+
+
+def _where(img, px, lines, memo, key, members, beside, tags):
+    """The second step for a block: where its text stands in the picture and how it looks there (see _analyze; kept
+    in memo, so that a picture drawn again is not measured again), and the room its translation may be written in.
+
+    -> (the area that is covered, background, the colour of most of its text, whether it is bold,
+        the empty stretch of its row (for a single line), whether it stands in the middle of that,
+        what else is covered with it (see _cut_shapes; with the places of the pictures carried along),
+        the baselines of its rows, the size of its text, the padding of the cover,
+        from where to where across a line of the translation may run,
+        whether it is a label (a line with room of its own: in the middle of a button, an item of a bar),
+        the stretch of text just before it on its row if there is one, the space kept to that,
+        the x it is centred about, {a mark in the translation: the room its picture takes in the line} or None)."""
+    if key not in memo:
+        memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
+    (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
+    if ("most", key) not in memo:
+        memo["most", key] = _most_of(img, members, bg, fg)
+    fg = memo["most", key]  # (the colour of most of the block's text: see _most_of)
+    margin = max(2, pad)
+    if len(members) == 1:
+        # single line: may use the same-coloured empty space to the right (both sides when centred). Where that
+        # space ends at other text on its row (the next item of a bar), a space is kept to it: run right up to
+        # it, the two would read as one word
+        apart = max(margin, round(0.45 * source_size))
+        near = [l for l in lines if l.id not in key and min(y1, l.box[3]) - max(y0, l.box[1]) > 0.5 * min(y1 - y0, l.box[3] - l.box[1])]
+        left_of, right_of = (next((l for l in near if abs(l.box[side] - end) <= 4), None) for side, end in ((2, span[0]), (0, span[1])))
+        before, after = apart if left_of else margin, apart if right_of else margin
+        # (the item after it may begin further left by now than it did, to have room: see _render)
+        upto = min(span[1], memo["begins"].get(right_of.id, span[1])) if right_of else span[1]
+        area = (span[0] + before if centered else cover[0] + 1, max(cover[2] - 1, upto - after))
+        label = centered or right_of is not None
+    else:
+        area, label, left_of, before = (cover[0] + 1, cover[2] - 1), False, None, None
+    center_x = (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
+    extra = None
+    if tags:  # what is carried along takes room in the line, and the room it stood in is free
+        gap = max(2, round(source_size * 0.25))
+        extra = {mark: tag.frame[2] - tag.frame[0] + 2 * gap for mark, tag in tags.items()}
+        more = more + [tuple(tag.frame) for tag in tags.values()]
+        reach = max(tag.frame[2] for tag in tags.values())
+        if len(members) == 1:  # (a single line: the empty space beyond where the tag stood is its to use as well)
+            reach = max(reach, _free_span(px, img.size, (cover[0], cover[1], max(cover[2], reach), cover[3]), bg)[1] - margin)
+        area = (area[0], max(area[1], reach))
+    return cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra
 
 
 def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold, extra, bg, fg):
