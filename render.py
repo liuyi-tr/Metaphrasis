@@ -1057,73 +1057,9 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra = _where(
             img, px, lines, memo, key, members, beside, tags)
 
-        full = max_size = max(10, round(source_size))
-        if not label:
-            if key not in memo["capped"]:
-                memo["capped"][key] = memo["caps"].get((full, bold), full)  # (no bigger than the text of its size before it)
-            max_size = min(max_size, memo["capped"][key])
-        min_size = min(max_size, max(10, round(source_size * 0.5)))
-        inner_w = max(8, area[1] - area[0])
-        font = _font(max_size, bold)
-        text_lines = wrap(translation, font, inner_w, extra)
-        fits = True
-        if len(text_lines) <= len(rows):
-            # the usual case: same size as the source, one translated line on each source baseline
-            size, bases = max_size, rows[:len(text_lines)]
-        else:
-            # needs more lines than the source has: shrink until it fits the height the source occupies.
-            # The OCR box hugs the glyphs and can be shorter than a real line: reserve at least the height the original size needs
-            inner_h = max(8, cover[3] - cover[1], len(rows) * _line_height(max_size))
-            fitted = _fit(translation, inner_w, inner_h, max_size, min_size, bold, extra)
-            if fitted is None and left_of is not None and not centered:
-                # One of the items of a row (of a navigation bar), and its translation does not fit between where it
-                # begins and the next item, however small: it begins further left, as far as it has to, in the empty
-                # room after the item before it. A space is kept to that item: to where its text now ends if it has
-                # been written already (a translation shorter than its word leaves more room), else to where it
-                # ended in the picture. Else it would be broken into two tiny lines, one under the other
-                room, whole = memo["ends"].get(left_of.id, span[0]) + before, translation.strip()
-                for trial in range(max_size, min_size - 1, -1) if room < area[0] and "\n" not in whole else ():
-                    need = math.ceil(_length(_font(trial, bold), whole, extra)) + 1
-                    if need <= area[1] - room:  # (one line, all of it: nothing hangs over into the space before the next item)
-                        area, fitted, inner_w = (area[1] - need, area[1]), (trial, [whole]), need
-                        break
-            if fitted is None and _without_gloss(source, translation):
-                # What does not fit its place at all, and ends with its own source in brackets (a term, and how the
-                # page calls it: "动态工作流（Dynamic workflow）"): without the brackets, then. They only say what
-                # stood there before; in two tiny lines, one under the other, nobody reads them
-                translation = _without_gloss(source, translation)
-                text_lines = wrap(translation, font, inner_w, extra)
-                fitted = (max_size, text_lines) if len(text_lines) <= len(rows) else _fit(translation, inner_w, inner_h, max_size, min_size, bold, extra)
-            if fitted is None:
-                # doesn't fit at all: minimum size, extend the background downwards, but never over another text block below
-                fits = False
-                limit = height
-                for l in lines:
-                    if l.id not in block.line_ids and l.box[1] >= cover[3] - 1 and l.box[2] > cover[0] and l.box[0] < cover[2]:
-                        limit = min(limit, max(cover[3], l.box[1] - pad))
-                size = min_size
-                text_lines = wrap(translation, _font(size, bold), inner_w, extra)
-                need = len(text_lines) * _line_height(size)
-                if cover[1] + need + 2 > limit:  # would touch the block below: shrink further, down to 8 px
-                    smaller = _fit(translation, inner_w, limit - cover[1] - 2, min_size, 8, bold, extra)
-                    if smaller is not None:
-                        size, text_lines = smaller
-                        need = len(text_lines) * _line_height(size)
-                cover = (cover[0], cover[1], cover[2], min(height, cover[1] + need + 2))
-                pitch = _line_height(size)
-                middle = cover[1] + 1 + need / 2
-            else:
-                size, text_lines = fitted
-                # spread the lines over the height that is there, no wider than the source's own spacing
-                source_pitch = (rows[-1] - rows[0]) / (len(rows) - 1) if len(rows) > 1 else 0
-                pitch = max(_line_height(size), min(source_pitch, inner_h / len(text_lines)))
-                middle = (rows[0] + rows[-1]) / 2 - _mid(font)  # where the middle of the source text is
-            if len(text_lines) <= len(rows):  # fits the source's rows after shrinking: keep each line's middle where it was
-                shift = _mid(font) - _mid(_font(size, bold))
-                bases = [r - shift for r in rows[:len(text_lines)]]
-            else:
-                first = middle - pitch * (len(text_lines) - 1) / 2 + _mid(_font(size, bold))
-                bases = [first + pitch * i for i in range(len(text_lines))]
+        translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
+            lines, height, memo, key, block.line_ids, source, translation, rows, cover, pad, bold, source_size, area, label,
+            left_of, before, centered, span, extra)
         left, middle_x = area[0], center_x if centered else None
         if alone and moved:
             # its picture was carried along with the text beside it (see _carried): its translation goes into the
@@ -1253,6 +1189,89 @@ def _where(img, px, lines, memo, key, members, beside, tags):
             reach = max(reach, _free_span(px, img.size, (cover[0], cover[1], max(cover[2], reach), cover[3]), bg)[1] - margin)
         area = (area[0], max(area[1], reach))
     return cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra
+
+
+def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover, pad, bold, source_size, area, label, left_of, before,
+            centered, span, extra):
+    """The third step for a block: how big its translation is written, in which lines, and on which baselines.
+
+    As big as the source and one line on each of the source's rows, when that fits. Running text is no bigger than
+    text of its size before it had to be made (memo["caps"], memo["capped"]); a label has room of its own. What
+    needs more lines than the source has is made smaller until it fits the height that is there. What does not fit
+    however small: one of the items of a row begins further left, in the empty room after the item before it; a
+    translation that ends with its own source in brackets goes without the brackets; and last, it is written at
+    its smallest and the cover is let down below it, never over other text.
+
+    -> (the translation as it is written, its lines, the size, a baseline for each line, whether it fitted its
+        place, the area that is covered, from where to where across a line runs, the size of the source rounded)."""
+    full = max_size = max(10, round(source_size))
+    if not label:
+        if key not in memo["capped"]:
+            memo["capped"][key] = memo["caps"].get((full, bold), full)  # (no bigger than the text of its size before it)
+        max_size = min(max_size, memo["capped"][key])
+    min_size = min(max_size, max(10, round(source_size * 0.5)))
+    inner_w = max(8, area[1] - area[0])
+    font = _font(max_size, bold)
+    text_lines = wrap(translation, font, inner_w, extra)
+    fits = True
+    if len(text_lines) <= len(rows):
+        # the usual case: same size as the source, one translated line on each source baseline
+        size, bases = max_size, rows[:len(text_lines)]
+    else:
+        # needs more lines than the source has: shrink until it fits the height the source occupies.
+        # The OCR box hugs the glyphs and can be shorter than a real line: reserve at least the height the original size needs
+        inner_h = max(8, cover[3] - cover[1], len(rows) * _line_height(max_size))
+        fitted = _fit(translation, inner_w, inner_h, max_size, min_size, bold, extra)
+        if fitted is None and left_of is not None and not centered:
+            # One of the items of a row (of a navigation bar), and its translation does not fit between where it
+            # begins and the next item, however small: it begins further left, as far as it has to, in the empty
+            # room after the item before it. A space is kept to that item: to where its text now ends if it has
+            # been written already (a translation shorter than its word leaves more room), else to where it
+            # ended in the picture. Else it would be broken into two tiny lines, one under the other
+            room, whole = memo["ends"].get(left_of.id, span[0]) + before, translation.strip()
+            for trial in range(max_size, min_size - 1, -1) if room < area[0] and "\n" not in whole else ():
+                need = math.ceil(_length(_font(trial, bold), whole, extra)) + 1
+                if need <= area[1] - room:  # (one line, all of it: nothing hangs over into the space before the next item)
+                    area, fitted, inner_w = (area[1] - need, area[1]), (trial, [whole]), need
+                    break
+        if fitted is None and _without_gloss(source, translation):
+            # What does not fit its place at all, and ends with its own source in brackets (a term, and how the
+            # page calls it: "动态工作流（Dynamic workflow）"): without the brackets, then. They only say what
+            # stood there before; in two tiny lines, one under the other, nobody reads them
+            translation = _without_gloss(source, translation)
+            text_lines = wrap(translation, font, inner_w, extra)
+            fitted = (max_size, text_lines) if len(text_lines) <= len(rows) else _fit(translation, inner_w, inner_h, max_size, min_size, bold, extra)
+        if fitted is None:
+            # doesn't fit at all: minimum size, extend the background downwards, but never over another text block below
+            fits = False
+            limit = height
+            for l in lines:
+                if l.id not in line_ids and l.box[1] >= cover[3] - 1 and l.box[2] > cover[0] and l.box[0] < cover[2]:
+                    limit = min(limit, max(cover[3], l.box[1] - pad))
+            size = min_size
+            text_lines = wrap(translation, _font(size, bold), inner_w, extra)
+            need = len(text_lines) * _line_height(size)
+            if cover[1] + need + 2 > limit:  # would touch the block below: shrink further, down to 8 px
+                smaller = _fit(translation, inner_w, limit - cover[1] - 2, min_size, 8, bold, extra)
+                if smaller is not None:
+                    size, text_lines = smaller
+                    need = len(text_lines) * _line_height(size)
+            cover = (cover[0], cover[1], cover[2], min(height, cover[1] + need + 2))
+            pitch = _line_height(size)
+            middle = cover[1] + 1 + need / 2
+        else:
+            size, text_lines = fitted
+            # spread the lines over the height that is there, no wider than the source's own spacing
+            source_pitch = (rows[-1] - rows[0]) / (len(rows) - 1) if len(rows) > 1 else 0
+            pitch = max(_line_height(size), min(source_pitch, inner_h / len(text_lines)))
+            middle = (rows[0] + rows[-1]) / 2 - _mid(font)  # where the middle of the source text is
+        if len(text_lines) <= len(rows):  # fits the source's rows after shrinking: keep each line's middle where it was
+            shift = _mid(font) - _mid(_font(size, bold))
+            bases = [r - shift for r in rows[:len(text_lines)]]
+        else:
+            first = middle - pitch * (len(text_lines) - 1) / 2 + _mid(_font(size, bold))
+            bases = [first + pitch * i for i in range(len(text_lines))]
+    return translation, text_lines, size, bases, fits, cover, area, full
 
 
 def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold, extra, bg, fg):
