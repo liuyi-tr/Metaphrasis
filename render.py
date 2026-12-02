@@ -731,7 +731,9 @@ def _text_start(img, line):
     lines of one list come out alike, a line is always laid out from where its text begins, and the mark is left
     standing as the picture has it."""
     text = line.text.lstrip()
-    if not (text[:1] in _BULLETS and text[1:2].isspace() and text[2:].strip()):
+    listed = text[:1] in _BULLETS and text[1:2].isspace() and bool(text[2:].strip())
+    sign = not listed and _sign_before(text) is not None
+    if not (listed or sign):
         return None
     x0, y0, x1, y1 = line.box
     height = y1 - y0
@@ -757,10 +759,47 @@ def _text_start(img, line):
     while x < w and not inked[x]:
         x += 1
     # the mark is small and begins the box; the gap after it is wide enough for it to stay clear of what is covered
-    clear = max(2, round(height * 0.15)) + 2
-    if x >= w or mark > 0.5 * height or not 0 < gap - mark <= 0.8 * height or x - gap < clear:
+    clear, widest = max(2, round(height * 0.15)) + 2, 0.8 * height
+    if sign and x < w:
+        # A sign the OCR read as a character ("O Reply") may be as wide as the line is high. The picture tells it
+        # from a first word of one letter and from a count ("O Canada", "3 of 12"): a sign stands out above the
+        # tallest letters of the text after it, which neither a letter nor a digit does. (Not below them: the
+        # figures of some typefaces hang under the line.) Where the text after it has no tall letter to go by, only
+        # a gap far wider than a space between words tells it
+        rest = text.split(None, 1)[1]
+        whole = img.crop(line.box)   # (the letters after it are looked at to the end of the line: the tallest may come late)
+        r, g, b = ImageChops.difference(whole, Image.new("RGB", whole.size, background)).split()
+        marked, across = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > strongest * 0.35 else 0).tobytes(), whole.width
+
+        def rows(first, last):
+            inked = [row for row in range(whole.height) if any(marked[row * across + first:row * across + last])]
+            return (inked[0], inked[-1]) if inked else (0, whole.height - 1)
+
+        tall = any(c in _ASCENDERS or c in _BRACKETS or c.isupper() for c in rest)
+        stands_out = tall and rows(mark, gap)[0] <= rows(x, across)[0] - 2
+        widest, clear = 1.3 * height, max(clear, math.ceil((0.3 if stands_out else 0.7) * height))
+    if x >= w or mark > 0.5 * height or not 0 < gap - mark <= widest or x - gap < clear:
         return None
     return x0 + x - 1  # (the OCR's own boxes begin a pixel before the ink: the same here, so the lines of a list agree)
+
+
+_NO_SIGN = "([{<\"'“‘（【《「" + ";,.:!?)]}”’。，；：、！？）》」』】…"   # what opens a stretch of text, and what the end of the one before it left
+
+
+def _sign_before(text):
+    """The first stretch of a line's text, when it may be a small sign that the OCR read as a character or two
+    ("O Reply", "C) Search", "0 Like"): three characters at most, with one letter or digit among them at most, and
+    text after it. Not a list mark (see _text_start), not a word of one letter ("A", "I"), not punctuation that
+    opens a stretch of text or was left over from the one before it. None when the line does not begin like that.
+    Whether it is a sign, the picture says."""
+    parts = text.split(None, 1)
+    if len(parts) < 2 or not parts[1].strip():
+        return None
+    token = parts[0]
+    if (token[:1] in _BULLETS or len(token) > 3 or sum(c.isalnum() for c in token) > 1 or token in ("A", "I", "a")
+            or all(c in _NO_SIGN for c in token)):
+        return None
+    return token
 
 
 def _past_marks(img, members, memo):
@@ -776,9 +815,12 @@ def _past_marks(img, members, memo):
     left = min(m.box[0] if starts[m.id] is None else starts[m.id] for m in members)
     if any(starts[m.id] is not None and starts[m.id] - left > 2 for m in members):
         return members
-    return [m if starts[m.id] is None else
-            types.SimpleNamespace(id=m.id, text=m.text.lstrip()[1:].lstrip(), box=(starts[m.id],) + tuple(m.box[1:]))
-            for m in members]
+    return [m if starts[m.id] is None else _from_its_text(m, starts[m.id]) for m in members]
+
+
+def _from_its_text(line, start):
+    """A line that begins with a mark or a sign (see _text_start), from where its own text begins."""
+    return types.SimpleNamespace(id=line.id, text=line.text.split(None, 1)[1], box=(start,) + tuple(line.box[1:]))
 
 
 _TAILS = ">\u203a\u00bb<\u2039\u00ab\u2228\u2304^\u00d7\u2192\u2197\u2193\u2191"  # what the OCR makes of a small arrow or a cross standing after a line
@@ -1075,6 +1117,18 @@ def _begin(img, lines, memo, afresh):
         ink = {l.id: _ink_rows(img, l.box) for l in lines}
         memo["sizes"] = _row_sizes(lines, ink)
         memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
+        # A line that begins with a sign the OCR read into it ("O Reply") is measured from where its own text begins:
+        # the sign may stand taller than the letters, and the text would come out a size bigger than the text
+        # beside it. Only such a line takes what is measured that way; every other line is measured as before
+        signed = {l.id: start for l, start in ((l, _text_start(img, l) if _sign_before(l.text.lstrip()) is not None else None) for l in lines)
+                  if start is not None}
+        if signed:
+            measured = [_from_its_text(l, signed[l.id]) if l.id in signed else l for l in lines]
+            ink = {l.id: _ink_rows(img, l.box) for l in measured}
+            sizes = _row_sizes(measured, ink)
+            baselines = _row_baselines(measured, ink, sizes)
+            for i in signed:
+                memo["sizes"][i], memo["baselines"][i] = sizes[i], baselines[i]
     if afresh or "carried" not in memo:  # a picture begun afresh: nothing has been carried or written in it yet
         memo["carried"] = {}  # framed tags carried along with a block as pictures: {line id: how far it was moved}
         memo["drawn"] = set()  # ... and those written out as text where they stand
@@ -1126,7 +1180,14 @@ def _what(img, block, by_id, framed, memo):
     alone = members[0] if len(members) == 1 and getattr(members[0], "frame", None) else None  # a framed tag in a block of its own
     moved = memo["carried"].get(alone.id) if alone else None
     members, translation, tags = _carried(members, block.translation, framed, memo)
-    members = _past_marks(img, _as_one_line(members, memo["sizes"], memo["baselines"]), memo)
+    whole = _as_one_line(members, memo["sizes"], memo["baselines"])
+    members = _past_marks(img, whole, memo)
+    if len(members) == 1 and members[0] is not whole[0] and _sign_before(whole[0].text.lstrip()) is not None:
+        # (a sign before the text stays as the picture has it: where the model put a sign of its own before the
+        # translation, "♡ 回复", that is not written out as well)
+        first = translation.lstrip().split(None, 1)
+        if len(first) == 2 and len(first[0]) <= 2 and not any(c.isalnum() for c in first[0]):
+            translation = first[1]
     members, sign, goes_along = _before_sign(img, members, memo)
     source = " ".join(m.text for m in members)
     translation = _strip_dup_bullets(members, translation)
