@@ -1240,9 +1240,19 @@ def _where(img, px, lines, memo, key, members, beside, tags):
         upto = min(span[1], memo["begins"].get(right_of.id, span[1])) if right_of else span[1]
         area = (span[0] + before if centered else cover[0] + 1, max(cover[2] - 1, upto - after))
         label = centered or right_of is not None
+        middle = None
+        if not centered and left_of is None and right_of is None and not beside:
+            # A line that is centred with other lines of the picture (see _shared_middle) is set about the middle
+            # it shares with them, in the room there is on both sides of that middle alike. (The picture alone says
+            # "centred" only of a line with as much empty room before it as after it: a line in the middle of a
+            # selection that has the text in its own middle, which a box drawn by hand seldom has.)
+            middle = _shared_middle(lines, key, (x0, y0, x1, y1), source_size)
+            if middle is not None:
+                half = max((x1 - x0) / 2, min(middle - span[0] - before, upto - after - middle))
+                area, centered, label = (round(middle - half), round(middle + half)), True, True
     else:
-        area, label, left_of, before = (cover[0] + 1, cover[2] - 1), False, None, None
-    center_x = (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
+        area, label, left_of, before, middle = (cover[0] + 1, cover[2] - 1), False, None, None, None
+    center_x = middle if middle is not None else (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
     extra = None
     if tags:  # what is carried along takes room in the line, and the room it stood in is free
         gap = max(2, round(source_size * 0.25))
@@ -1374,6 +1384,40 @@ def _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more,
     if not label and fits and 2 * full <= 3 * size and size < memo["caps"].get((full, bold), full):
         memo["caps"][full, bold] = size
     return left, middle_x, cover, bases, more
+
+
+def _shared_middle(lines, key, box, size):
+    """The x about which a single line is centred together with other lines of the picture; None when it is not.
+
+    Another line counts when its middle is this line's middle, within a little, and it begins elsewhere than this
+    line does (two lines that begin at one place and are of one length are text at the left). Stretches of one row
+    (ocr_win._stretches) are the one line they were. Two such lines are asked for: one line with the same middle
+    is often chance, most of all a short one just above or below (a heading over a small button: set about a
+    middle they do not share, a long translation is squeezed into the little room there is on both sides of it).
+    And a line that begins where another line begins is text at the left, whatever its middle.
+
+    key: the line ids of the block the line is; box: where it stands; size: of its text."""
+    x0, y0, x1, y1 = box
+    middle, little = (x0 + x1) / 2, max(3, 0.15 * size)
+    by_id, taken, others = {l.id: l for l in lines}, set(key), []   # others: every other line of the picture, as (left, top, right, bottom)
+    for l in lines:
+        if l.id in taken:
+            continue
+        run, todo = [], [l]
+        while todo:
+            m = todo.pop()
+            if m.id in taken:
+                continue
+            taken.add(m.id)
+            run.append(m)
+            todo += [by_id[i] for i in (getattr(m, "after", None), getattr(m, "before", None)) if i is not None and i in by_id]
+        a, b, c, d = min(m.box[0] for m in run), min(m.box[1] for m in run), max(m.box[2] for m in run), max(m.box[3] for m in run)
+        if min(d, y1) - max(b, y0) <= 0:   # (what stands on this line's own row is beside it, not above or below)
+            others.append((a, b, c, d))
+    if any(abs(a - x0) <= little for a, _, _, _ in others):
+        return None
+    same = [o for o in others if abs((o[0] + o[2]) / 2 - middle) <= little and abs(o[0] - x0) > 2 * little]
+    return middle if len(same) >= 2 else None
 
 
 def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold, extra, bg, fg):
