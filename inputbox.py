@@ -47,6 +47,11 @@ _ARRAY_LENGTH, _ARRAY_ELEMENT = 3, 4                       # IUIAutomationTextRa
 _RANGE_ATTRIBUTE, _RANGE_RECTANGLES, _RANGE_TEXT = 9, 10, 12  # IUIAutomationTextRange
 _RANGE_MOVE_END_BY_UNIT, _RANGE_MOVE_END_BY_RANGE = 14, 15    # ... (an end of the range moved by characters; put where an end of another range is)
 _ELEMENT_FROM_HANDLE = 6                                   # IUIAutomation
+# A web page kept inside a shell of the WinUI kind (WhatsApp for Windows is one): asked what has the keyboard, Windows
+# names the shell, a pane of this class, and not the box in the page. The box is found by asking what inside the pane
+# has the keyboard.
+_SHELL_PANE, _PANE, _HAS_KEYBOARD_FOCUS = "Microsoft.UI.Content.DesktopChildSiteBridge", 50033, 30008
+_ADD_REF, _PROPERTY_CONDITION, _FIND_FIRST, _DESCENDANTS = 1, 23, 5, 4  # IUnknown; IUIAutomation; IUIAutomationElement; how far down to look
 
 
 class GUID(ctypes.Structure):
@@ -92,6 +97,13 @@ def _release(obj):
     if obj:
         ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(
             ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents[_RELEASE])(obj)
+
+
+def _another(obj):
+    """One more hold on a COM object, to be let go of with _release() like the first."""
+    ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(
+        ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents[_ADD_REF])(obj)
+    return ctypes.c_void_p(obj.value)
 
 
 def _property(element, pid):
@@ -288,6 +300,7 @@ class Session:
         self._silent = False  # the program did not answer in time
         self.seen = None  # what the last look found, for the log (no text in it)
         self._automation = self._box = self._away = self._scroll = None  # COM objects; touched on the session thread only
+        self._shell = self._within = self._has_keyboard = None           # (a shell, what in it had the keyboard, and the question)
         threading.Thread(target=self._run, name="uia", daemon=True).start()
 
     def _run(self):
@@ -305,7 +318,7 @@ class Session:
                     result.append(None)
                 done.set()
         finally:
-            for pointer in (self._scroll, self._box, self._away, self._automation):
+            for pointer in (self._scroll, self._box, self._away, self._shell, self._within, self._has_keyboard, self._automation):
                 _release(pointer)
             ole32.CoUninitialize()
 
@@ -330,7 +343,37 @@ class Session:
         element = ctypes.c_void_p()
         if _method(self._automation, _GET_FOCUSED_ELEMENT, _OUT)(ctypes.byref(element)) < 0 or not element:
             return None
-        return element
+        return self._inside(element)
+
+    def _inside(self, element):
+        """What has the keyboard, when what Windows named is the shell some programs keep a web page in: the thing in
+        that shell which says it has the keyboard (and is then judged like anything else: a pane is still no place to
+        type, a password box still a password box). Anything else Windows named is given back as it is, and so is a
+        shell in which nothing has the keyboard.
+
+        What was found is remembered with its shell: a conversion asks many times, and while that thing still says it
+        has the keyboard the shell is not searched again."""
+        if _property(element, _CLASS_NAME) != _SHELL_PANE or _property(element, _CONTROL_TYPE) != _PANE:
+            return element
+        same = wintypes.BOOL()
+        if (self._within and _method(self._automation, _COMPARE_ELEMENTS, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL))(
+                self._shell, element, ctypes.byref(same)) >= 0 and same.value and _property(self._within, _HAS_KEYBOARD_FOCUS)):
+            _release(element)
+            return _another(self._within)
+        _release(self._shell)
+        _release(self._within)
+        self._shell = self._within = None
+        if not self._has_keyboard:
+            yes, asked = VARIANT(), ctypes.c_void_p()
+            yes.vt, yes.value.boolean = VT_BOOL, -1
+            if _method(self._automation, _PROPERTY_CONDITION, ctypes.c_int, VARIANT, _OUT)(_HAS_KEYBOARD_FOCUS, yes, ctypes.byref(asked)) < 0 or not asked:
+                return element
+            self._has_keyboard = asked
+        found = ctypes.c_void_p()
+        if _method(element, _FIND_FIRST, ctypes.c_int, ctypes.c_void_p, _OUT)(_DESCENDANTS, self._has_keyboard, ctypes.byref(found)) < 0 or not found:
+            return element
+        self._shell, self._within = element, found
+        return _another(found)
 
     def _look(self, keep):
         element = self._focused()
