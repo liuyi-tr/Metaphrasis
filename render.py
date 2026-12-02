@@ -1277,7 +1277,8 @@ def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover
             centered, span, extra):
     """The third step for a block: how big its translation is written, in which lines, and on which baselines.
 
-    As big as the source and one line on each of the source's rows, when that fits. Running text is no bigger than
+    As big as the source and one line on each of the source's rows, when that fits (fewer lines than rows stand a
+    little further apart: see _lines_on). Running text is no bigger than
     text of its size before it had to be made (memo["caps"], memo["capped"]); a label has room of its own. What
     needs more lines than the source has is made smaller until it fits the height that is there. What does not fit
     however small: one of the items of a row begins further left, in the empty room after the item before it; a
@@ -1297,8 +1298,9 @@ def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover
     text_lines = wrap(translation, font, inner_w, extra)
     fits = True
     if len(text_lines) <= len(rows):
-        # the usual case: same size as the source, one translated line on each source baseline
-        size, bases = max_size, rows[:len(text_lines)]
+        # the usual case: same size as the source, one translated line on each source baseline (fewer lines than
+        # the source had stand a little further apart: see _lines_on)
+        size, bases = max_size, _lines_on(rows, len(text_lines))
     else:
         # needs more lines than the source has: shrink until it fits the height the source occupies.
         # The OCR box hugs the glyphs and can be shorter than a real line: reserve at least the height the original size needs
@@ -1349,11 +1351,29 @@ def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover
             middle = (rows[0] + rows[-1]) / 2 - _mid(font)  # where the middle of the source text is
         if len(text_lines) <= len(rows):  # fits the source's rows after shrinking: keep each line's middle where it was
             shift = _mid(font) - _mid(_font(size, bold))
-            bases = [r - shift for r in rows[:len(text_lines)]]
+            bases = [r - shift for r in _lines_on(rows, len(text_lines))]
         else:
             first = middle - pitch * (len(text_lines) - 1) / 2 + _mid(_font(size, bold))
             bases = [first + pitch * i for i in range(len(text_lines))]
     return translation, text_lines, size, bases, fits, cover, area, full
+
+
+def _lines_on(rows, count):
+    """The baselines for a translation of `count` lines, written where the source had these rows.
+
+    One line on each row, from the first, when there are as many lines as rows, or one line only. Fewer lines than
+    rows (Chinese for English, nearly always: five lines become four, eight become six) stand a little further
+    apart than the source's did: by a quarter at most, and by no more than it takes for the last line to stand on
+    the source's last row. Written line on row, they left a row or two empty under every paragraph, on top of the
+    space between paragraphs; and what is below a paragraph cannot be moved up. A quarter at most, so that one
+    paragraph does not look much looser than the next. Rows that are not evenly apart are taken as they are."""
+    if not 2 <= count < len(rows):
+        return rows[:count]
+    pitch = (rows[-1] - rows[0]) / (len(rows) - 1)
+    if max(abs(row - (rows[0] + i * pitch)) for i, row in enumerate(rows)) > 1.5:
+        return rows[:count]
+    step = min((rows[-1] - rows[0]) / (count - 1), 1.25 * pitch)
+    return [rows[0] + i * step for i in range(count)]
 
 
 def _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more, area, center_x, centered, size, bold, extra,

@@ -1,7 +1,8 @@
 """Regression checks for the drawing rework. No API calls.
 1. tilt: a straight image the OCR engine calls tilted still gets boxes in the right place
 2. a row of labels with and without descenders gets one shared baseline; same style -> same size
-3. a paragraph that translates to fewer lines starts on the first source row and keeps the source line spacing
+3. a paragraph that translates to fewer lines starts on the first source row; its lines stand a quarter further
+   apart than the source's at most (see test_room_under_paragraph.py), and nothing is squeezed into the last row
 4. text colour is the exact source colour, also next to a coloured icon
 5. regular text is not taken for bold; bold is
 6. GDI and the PIL fallback both draw, and put the text on the same rows
@@ -71,7 +72,7 @@ for l in lines:
 assert max(bottoms) - min(bottoms) <= 1, bottoms  # the drawn labels end on the same row although the sources differ ("Bug hunter" has a g, "Settings" too, the others none)
 print("2 OK row of labels: one baseline", 60, "sizes", sizes, "drawn bottoms", sorted(bottoms))
 
-# 3 ---- paragraph keeps its first row and spacing
+# 3 ---- paragraph keeps its first row; its second line a quarter further down at most; the last row stays empty
 img = Image.new("RGB", (700, 200), (255, 255, 255))
 para = ["Pick a starting point and adjust it to your project. Every template", "can be changed later, and nothing runs until you press the start", "button yourself, so there is no hurry."]
 img = gdi_text.draw(img, [(30, 50 + 24 * i, t, F(15, 400, "Segoe UI"), (94, 93, 89)) for i, t in enumerate(para)])
@@ -85,7 +86,9 @@ rows = memo[tuple(l.id for l in lines)][-1]
 assert len(rows) == 3 and abs(rows[0] - 50) <= 1 and abs(rows[1] - rows[0] - 24) <= 1 and abs(rows[2] - rows[1] - 24) <= 1, rows
 first = ink_rows_of(out, (30, 30, 660, 56), (255, 255, 255))
 assert first and 34 <= first[0] <= 40 and 50 <= first[1] <= 54, first  # first translated line sits on the first source row
-third = ink_rows_of(out, (30, 82, 660, 110), (255, 255, 255))
+second = ink_rows_of(out, (30, 58, 660, 110), (255, 255, 255))
+assert second and 76 <= second[1] <= 86, second  # the second line: its baseline at most a quarter of the spacing (6 px) below the second source row (74)
+third = ink_rows_of(out, (30, 88, 660, 110), (255, 255, 255))
 assert third is None, third  # two lines of Chinese replace three of English: the third row is empty, not a squeezed-in line
 print("3 OK paragraph: rows", [round(r, 1) for r in rows], "first line ink rows", first)
 
