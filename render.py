@@ -1211,34 +1211,50 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         # comes out under two thirds, is smaller by itself: the others are not made tiny for its sake)
         if not label and fits and 2 * full <= 3 * size and size < memo["caps"].get((full, bold), full):
             memo["caps"][full, bold] = size
-        font = _font(size, bold)
-        drawn, stamps, pictures = [], [], []
-        tinted, tints, taken = _tints(img, members, translation, bg, fg), {}, [0]  # (tints: {the number of a piece in drawn: its own colour})
-        gap = max(2, round(size * 0.25)) if tags else 0
-        for base, text in zip(bases, text_lines):
-            x = left if middle_x is None else middle_x - _length(font, text, extra) / 2
-            piece = ""
-            for c in text + "\0":  # (the end of the line closes the last piece of text)
-                if c != "\0" and c not in tags:
-                    piece += c
-                    continue
-                for words, colour in _in_pieces(piece, tinted, taken) if piece else ():
-                    if colour:
-                        tints[len(drawn)] = colour
-                    drawn.append((x, base, words, font))
-                    x += font.getlength(words)
-                piece = ""
-                if c in tags:  # the tag's picture, as high above the line as it stood above its own
-                    tag = tags[c]
-                    fx0, fy0, fx1, fy1 = tag.frame
-                    row = min(rows, key=lambda r: abs(r - memo["baselines"][tag.id]))
-                    at = (round(x + gap), round(base + fy0 - row))
-                    pictures.append((tag.frame, at))
-                    stamps.append((len(drawn) - 1, (at[0], at[1], at[0] + fx1 - fx0, at[1] + fy1 - fy0)))
-                    memo["carried"][tag.id] = (at[0] - fx0, at[1] - fy0)
-                    x += fx1 - fx0 + 2 * gap
+        drawn, stamps, pictures, tints = _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x,
+                                                 size, bold, extra, bg, fg)
         plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
     return _paint(img, out, plans, parts)
+
+
+def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold, extra, bg, fg):
+    """The step before painting: the lines of a block's translation (text_lines, one on each of bases) as the pieces
+    that are written, each with where it begins. A line begins at `left`, or is set about middle_x when that is
+    given. A line is in several pieces when it holds a picture that is carried along (tags: {the mark that stands
+    for it in the text: the framed stretch}) or a word in a colour of its own.
+
+    -> (the pieces as (x, baseline, text, font),
+        the pictures as `parts` names them: (the number of the piece each comes after, where it is put),
+        the same for painting: (where it is cut from, where it is put),
+        {the number of a piece: its own colour}).
+    Where each picture went is noted in memo["carried"]."""
+    font = _font(size, bold)
+    drawn, stamps, pictures = [], [], []
+    tinted, tints, taken = _tints(img, members, translation, bg, fg), {}, [0]  # (tints: {the number of a piece in drawn: its own colour})
+    gap = max(2, round(size * 0.25)) if tags else 0
+    for base, text in zip(bases, text_lines):
+        x = left if middle_x is None else middle_x - _length(font, text, extra) / 2
+        piece = ""
+        for c in text + "\0":  # (the end of the line closes the last piece of text)
+            if c != "\0" and c not in tags:
+                piece += c
+                continue
+            for words, colour in _in_pieces(piece, tinted, taken) if piece else ():
+                if colour:
+                    tints[len(drawn)] = colour
+                drawn.append((x, base, words, font))
+                x += font.getlength(words)
+            piece = ""
+            if c in tags:  # the tag's picture, as high above the line as it stood above its own
+                tag = tags[c]
+                fx0, fy0, fx1, fy1 = tag.frame
+                row = min(rows, key=lambda r: abs(r - memo["baselines"][tag.id]))
+                at = (round(x + gap), round(base + fy0 - row))
+                pictures.append((tag.frame, at))
+                stamps.append((len(drawn) - 1, (at[0], at[1], at[0] + fx1 - fx0, at[1] + fy1 - fy0)))
+                memo["carried"][tag.id] = (at[0] - fx0, at[1] - fy0)
+                x += fx1 - fx0 + 2 * gap
+    return drawn, stamps, pictures, tints
 
 
 def _paint(img, out, plans, parts):
