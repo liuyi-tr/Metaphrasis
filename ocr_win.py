@@ -272,6 +272,16 @@ def is_chinese_line(text):
     return (hanzi >= 2 and words == 0) or (hanzi >= 4 and hanzi >= 2 * words)
 
 
+# A count in Chinese, as the engine for Chinese reads one that stands by itself: a number, then a unit of quantity
+# ("4 ． 3 万", "971 万", "1 ． 2 亿"; a small sign before it comes out as one digit more). Only those units: a number
+# with any other character after it may be Japanese ("100円", "5件"), and a number with a letter is English ("8B")
+_COUNT = re.compile(r"[\d.,．，]*\d[\d.,．，]*[万亿千百萬億]{1,2}\+?")
+
+
+def _count_in_chinese(text):
+    return bool(_COUNT.fullmatch(re.sub(r"\s+", "", text)))
+
+
 def not_chinese_already(lines, chinese):
     """The lines of a picture (as the engine for English read them) without those that stand where the engine for
     Chinese reads a line of Chinese. chinese: that engine's lines (Inspection.lines).
@@ -280,7 +290,11 @@ def not_chinese_already(lines, chinese):
     post, the time under it. The engine for English makes scraps of them; the model, which sees the picture, puts the
     Chinese right; and what came back, not being what the engine had read, was taken for a translation and written
     over the line, in another size and weight. Such scraps are no text to be translated: they are left out, and the
-    line stays as the picture has it."""
+    line stays as the picture has it.
+
+    So is a count in Chinese that stands by itself, with no line of Chinese on its row (the counts under a post:
+    "4.3万", "971万"): what the engine for English made of it ("0 4.3B": the small sign before it, then the count) is
+    left out, unless that engine read it into one line with a word, which is to be translated."""
     sure = [z for z in chinese if is_chinese_line(z.text)]
 
     def on_row_of(piece, line):
@@ -294,16 +308,18 @@ def not_chinese_already(lines, chinese):
         return hanzi >= 1 and not words and not kana and not ghosts and any(on_row_of(piece, line) for line in sure)
 
     there = [z.box for z in sure] + [z.box for z in chinese if z not in sure and part_of_one(z)]
+    counts = [z.box for z in chinese if z not in sure and _count_in_chinese(z.text)]
 
-    def stands_on(box):
-        for x0, y0, x1, y1 in there:
+    def stands_on(box, places):
+        for x0, y0, x1, y1 in places:
             rows = min(box[3], y1) - max(box[1], y0)
             across = min(box[2], x1) - max(box[0], x0)
             if rows > 0.5 * min(box[3] - box[1], y1 - y0) and across > 0.5 * (box[2] - box[0]):
                 return True
         return False
 
-    return [line for line in lines if not stands_on(line.box)]
+    return [line for line in lines
+            if not (stands_on(line.box, there) or (not re.search(r"[A-Za-z]{2,}", line.text) and stands_on(line.box, counts)))]
 
 
 def foreign_among_chinese(lines, chinese):
