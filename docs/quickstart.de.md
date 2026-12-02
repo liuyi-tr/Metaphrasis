@@ -11,7 +11,7 @@ Es arbeitet mit Ihrem eigenen KI-API-Schlüssel, von jeder Sprache in jede Sprac
 
 ## In drei Schritten starten
 
-1. **Herunterladen.** Laden Sie `Metaphrasis-<Version>-win64.zip` unter [Releases](../../../releases) herunter, entpacken Sie die Datei an einen beliebigen Ort und doppelklicken Sie auf `start.bat`. Es wird nichts installiert; zum Entfernen genügt es, den Ordner zu löschen. Unten rechts auf dem Bildschirm erscheint ein kleines Symbol.
+1. **Herunterladen.** Laden Sie `Metaphrasis-<Version>-win64.zip` unter [Releases](../../../releases/latest) herunter, entpacken Sie die Datei an einen beliebigen Ort und doppelklicken Sie auf `start.bat`. Es wird nichts installiert; zum Entfernen genügt es, den Ordner zu löschen. Unten rechts auf dem Bildschirm erscheint ein kleines Symbol.
 2. **Schlüssel eingeben.** Klicken Sie mit der rechten Maustaste auf dieses Symbol, öffnen Sie **API provider**, klicken Sie auf den KI-Anbieter, den Sie nutzen, und fügen Sie dessen Schlüssel ein.
 3. **Benutzen.**
    - **Alt + ~**: Ziehen Sie mit der Maus einen Rahmen um den Text, den Sie nicht lesen können.

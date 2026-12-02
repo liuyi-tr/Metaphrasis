@@ -11,7 +11,7 @@ Il fonctionne avec votre propre clé d'API d'IA, de n'importe quelle langue vers
 
 ## Démarrer en trois étapes
 
-1. **Télécharger.** Récupérez `Metaphrasis-<version>-win64.zip` dans [Releases](../../../releases), décompressez-le où vous voulez, puis double-cliquez sur `start.bat`. Rien n'est installé ; supprimer le dossier suffit pour le désinstaller. Une petite icône apparaît en bas à droite de l'écran.
+1. **Télécharger.** Récupérez `Metaphrasis-<version>-win64.zip` dans [Releases](../../../releases/latest), décompressez-le où vous voulez, puis double-cliquez sur `start.bat`. Rien n'est installé ; supprimer le dossier suffit pour le désinstaller. Une petite icône apparaît en bas à droite de l'écran.
 2. **Saisir la clé.** Faites un clic droit sur cette icône, ouvrez **API provider**, cliquez sur l'entreprise d'IA que vous utilisez et collez sa clé.
 3. **Utiliser.**
    - **Alt + ~** : entourez avec la souris le texte que vous ne comprenez pas.

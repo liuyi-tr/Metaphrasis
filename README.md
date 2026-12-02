@@ -22,7 +22,7 @@ There are plenty of translation extensions for browsers. Outside the browser, in
 
 ## Start in three steps
 
-1. **Download.** Get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases) (the newest is at the top of the list), unzip it anywhere, and double-click `start.bat`. No Python to install, nothing on the system is touched, and deleting the folder uninstalls it. A small icon appears at the bottom right of the screen.
+1. **Download.** Get `Metaphrasis-<version>-win64.zip` from [the latest release](../../releases/latest) (the zip is under **Assets**, at the bottom of that page), unzip it anywhere, and double-click `start.bat`. No Python to install, nothing on the system is touched, and deleting the folder uninstalls it. A small icon appears at the bottom right of the screen.
 2. **Enter your key.** The first time it starts, a small card takes you through it: pick the AI company you use and paste its key, then try one translation and one conversion. Every step can be skipped. If you skipped it, or want to change the key later: right-click that icon, open **API provider**, click your company, and paste the key. If you have no key, or do not know what one is, read the next section.
 3. **Use it.** Text you cannot read: press Alt + ~ (~ is the key below Esc) and drag a box round it. Something to send to somebody: type it in your own language in the input box, then press Alt + 1.
 
@@ -119,7 +119,7 @@ How to pick a provider, enter its key, choose a model and set the effort is unde
 
 Two ways, pick one.
 
-**A. Download and run, no Python needed**: get `Metaphrasis-<version>-win64.zip` from [Releases](../../releases), unzip it anywhere, double-click `start.bat`. There is little else in the folder to look through: this README, its pictures in `docs`, and a folder `app` with the program itself. The zip carries a trimmed Python and every dependency; nothing on the system is touched, and deleting the folder uninstalls it. The first run may show "Windows protected your PC": click "More info", then "Run anyway".
+**A. Download and run, no Python needed**: get `Metaphrasis-<version>-win64.zip` from [the latest release](../../releases/latest), unzip it anywhere, double-click `start.bat`. There is little else in the folder to look through: this README, its pictures in `docs`, and a folder `app` with the program itself. The zip carries a trimmed Python and every dependency; nothing on the system is touched, and deleting the folder uninstalls it. The first run may show "Windows protected your PC": click "More info", then "Run anyway".
 
 **B. You already have Python**:
 1. Python 3.11 or newer (I use 3.14). Tick "Add Python to PATH" in the installer.

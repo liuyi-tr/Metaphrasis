@@ -11,7 +11,7 @@ Metaphrasis 是 Windows 10 / 11 上的小工具。
 
 ## 三步開始用
 
-1. **下載。** 到 [Releases](../../../releases) 下載 `Metaphrasis-版本號-win64.zip`，解壓縮到任何資料夾，按兩下 `start.bat`。不用安裝，刪掉資料夾就算移除。螢幕右下角會多一個小圖示。
+1. **下載。** 到 [Releases](../../../releases/latest) 下載 `Metaphrasis-版本號-win64.zip`，解壓縮到任何資料夾，按兩下 `start.bat`。不用安裝，刪掉資料夾就算移除。螢幕右下角會多一個小圖示。
 2. **填 Key。** 在那個小圖示上按右鍵，點「介面公司」，點你用的那家 AI 公司，把 Key 貼上。
 3. **用。**
    - **Alt + ~**：用滑鼠框住看不懂的字。

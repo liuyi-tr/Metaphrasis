@@ -11,7 +11,7 @@ Funciona con tu propia clave de API de IA, de cualquier idioma a cualquier idiom
 
 ## Empezar en tres pasos
 
-1. **Descargar.** Baja `Metaphrasis-<versión>-win64.zip` desde [Releases](../../../releases), descomprímelo donde quieras y haz doble clic en `start.bat`. No se instala nada; para quitarlo basta con borrar la carpeta. Aparece un pequeño icono abajo a la derecha de la pantalla.
+1. **Descargar.** Baja `Metaphrasis-<versión>-win64.zip` desde [Releases](../../../releases/latest), descomprímelo donde quieras y haz doble clic en `start.bat`. No se instala nada; para quitarlo basta con borrar la carpeta. Aparece un pequeño icono abajo a la derecha de la pantalla.
 2. **Poner la clave.** Haz clic derecho en ese icono, abre **API provider**, haz clic en la empresa de IA que usas y pega su clave.
 3. **Usarlo.**
    - **Alt + ~**: rodea con el ratón el texto que no entiendes.
