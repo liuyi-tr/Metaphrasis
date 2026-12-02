@@ -1050,45 +1050,10 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         memo["ends"], memo["begins"] = {}, {}
 
     for block in blocks:
-        members = [by_id[i] for i in block.line_ids if i in by_id]
-        if not members:
+        what = _what(img, block, by_id, framed, memo)
+        if what is None:
             continue
-        key = tuple(m.id for m in members)
-        # (a list mark the OCR read as a stretch of its own, taken into the block with the line it stands before: it is
-        # the picture's and no text. It is neither covered nor written again, and says nothing of the text's size)
-        marks = [m for m in members if len(m.text.strip()) == 1 and m.text.strip() in _BULLETS and not getattr(m, "frame", None)
-                 and getattr(m, "after", None) is None and getattr(m, "before", None) is not None]
-        # ... and so is a small sign before a line that the OCR read as a character or two ("(7)" for a clock), when the
-        # model takes it into the block with the line: it stays as the picture has it
-        marks += [m for m in members if m not in marks and len(m.text.strip()) <= 3 and sum(c.isalnum() for c in m.text) <= 1
-                  and not getattr(m, "frame", None) and getattr(m, "after", None) is None and getattr(m, "before", None) in key]
-        if marks and len(marks) < len(members):
-            members = [m for m in members if m not in marks]
-        # what stands on the same row as the block's text without being of the block (see _analyze)
-        beside = [by_id[i].box for m in members for i in (getattr(m, "after", None), getattr(m, "before", None))
-                  if i is not None and i in by_id and i not in {n.id for n in members}]
-        alone = members[0] if len(members) == 1 and getattr(members[0], "frame", None) else None  # a framed tag in a block of its own
-        moved = memo["carried"].get(alone.id) if alone else None
-        members, translation, tags = _carried(members, block.translation, framed, memo)
-        members = _past_marks(img, _as_one_line(members, memo["sizes"], memo["baselines"]), memo)
-        members, sign, goes_along = _before_sign(img, members, memo)
-        source = " ".join(m.text for m in members)
-        translation = _strip_dup_bullets(members, translation)
-        if sign and _TAIL_GONE.sub("", translation).strip():
-            translation = _TAIL_GONE.sub("", translation)  # (the sign is the picture's: it is not written out as well)
-        if sign and goes_along and len(tags) < len(_MARKS) and translation.strip():
-            # ... it is carried along as a picture, to where the translation ends (on the line's own baseline)
-            mark = _MARKS[len(tags)]
-            tags[mark] = types.SimpleNamespace(id=("sign", members[0].id), frame=sign)
-            memo["baselines"][("sign", members[0].id)] = memo["baselines"][members[0].id]
-            translation = translation.rstrip() + mark
-        if normalize(source) == normalize(translation) or _sign_gone(source, translation) or _more_read(source, translation):
-            continue
-        # A translation without a single letter in it (a number, a sign) translates nothing. Where it is not what the
-        # OCR read, the model has read the picture another way: a small sign the OCR took for a "0", for which the
-        # model gives the count it sees beside it. Drawn, the sign would be painted over with a number
-        if not any(c.isalpha() for c in translation):
-            continue
+        key, members, beside, alone, moved, source, translation, tags = what
         if key not in memo:
             memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
         (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
@@ -1215,6 +1180,62 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
                                                  size, bold, extra, bg, fg)
         plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
     return _paint(img, out, plans, parts)
+
+
+def _what(img, block, by_id, framed, memo):
+    """The first step for a block: what of it is text to be replaced, and by what.
+
+    Left out of it, as the picture's own: a list mark or a small sign the OCR read as a stretch of its own; what
+    stands before the text as a mark (see _past_marks); a sign after it (see _before_sign), which may be carried
+    along as a picture to where the translation ends. Framed tags within the text are carried along as pictures
+    (see _carried).
+
+    -> None when nothing is to be drawn for the block: none of its lines is there, the translation says what the
+       source says, or it has not a single letter in it.
+       Else (the block's line ids, the lines that are its text, the boxes of what stands on the same row without
+       being of the block, the framed tag the block is when it is one by itself, how far that tag has been moved
+       with the text beside it, the source text, the translation as it is to be written, {a mark in the
+       translation: the picture carried along there})."""
+    members = [by_id[i] for i in block.line_ids if i in by_id]
+    if not members:
+        return None
+    key = tuple(m.id for m in members)
+    # (a list mark the OCR read as a stretch of its own, taken into the block with the line it stands before: it is
+    # the picture's and no text. It is neither covered nor written again, and says nothing of the text's size)
+    marks = [m for m in members if len(m.text.strip()) == 1 and m.text.strip() in _BULLETS and not getattr(m, "frame", None)
+             and getattr(m, "after", None) is None and getattr(m, "before", None) is not None]
+    # ... and so is a small sign before a line that the OCR read as a character or two ("(7)" for a clock), when the
+    # model takes it into the block with the line: it stays as the picture has it
+    marks += [m for m in members if m not in marks and len(m.text.strip()) <= 3 and sum(c.isalnum() for c in m.text) <= 1
+              and not getattr(m, "frame", None) and getattr(m, "after", None) is None and getattr(m, "before", None) in key]
+    if marks and len(marks) < len(members):
+        members = [m for m in members if m not in marks]
+    # what stands on the same row as the block's text without being of the block (see _analyze)
+    beside = [by_id[i].box for m in members for i in (getattr(m, "after", None), getattr(m, "before", None))
+              if i is not None and i in by_id and i not in {n.id for n in members}]
+    alone = members[0] if len(members) == 1 and getattr(members[0], "frame", None) else None  # a framed tag in a block of its own
+    moved = memo["carried"].get(alone.id) if alone else None
+    members, translation, tags = _carried(members, block.translation, framed, memo)
+    members = _past_marks(img, _as_one_line(members, memo["sizes"], memo["baselines"]), memo)
+    members, sign, goes_along = _before_sign(img, members, memo)
+    source = " ".join(m.text for m in members)
+    translation = _strip_dup_bullets(members, translation)
+    if sign and _TAIL_GONE.sub("", translation).strip():
+        translation = _TAIL_GONE.sub("", translation)  # (the sign is the picture's: it is not written out as well)
+    if sign and goes_along and len(tags) < len(_MARKS) and translation.strip():
+        # ... it is carried along as a picture, to where the translation ends (on the line's own baseline)
+        mark = _MARKS[len(tags)]
+        tags[mark] = types.SimpleNamespace(id=("sign", members[0].id), frame=sign)
+        memo["baselines"][("sign", members[0].id)] = memo["baselines"][members[0].id]
+        translation = translation.rstrip() + mark
+    if normalize(source) == normalize(translation) or _sign_gone(source, translation) or _more_read(source, translation):
+        return None
+    # A translation without a single letter in it (a number, a sign) translates nothing. Where it is not what the
+    # OCR read, the model has read the picture another way: a small sign the OCR took for a "0", for which the
+    # model gives the count it sees beside it. Drawn, the sign would be painted over with a number
+    if not any(c.isalpha() for c in translation):
+        return None
+    return key, members, beside, alone, moved, source, translation, tags
 
 
 def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold, extra, bg, fg):
