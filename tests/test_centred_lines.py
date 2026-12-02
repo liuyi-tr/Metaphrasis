@@ -12,8 +12,13 @@ does, is centred with them, and its translation is set about that middle.
 
 1. centred single lines in a selection that is off the middle: each translation is set about the middle they share
 2. text at the left stays at the left: a heading over a paragraph, both begun at one place
-3. no line is taken for centred by chance: one other line with the same middle is not enough, far from it or next to it
+3. no line is taken for centred by chance: one other line with the same middle is not enough when it is far away, or
+   when the translation would have to be squeezed to stand about that middle
 4. a row of labels, and a line with something beside it on its row, are laid out as before
+5. two lines only, a heading and the line under it (a page that says thank you, and a button): there is no third
+   line to go by, and the two are set about the middle they share (the user, 2026-12-02, of such a page whose
+   heading came back at the left: "is this not the same as not repaired?"). Not so when another line begins where
+   the heading begins, nor when the one line is far from it
 
 No request and no OCR: the lines are given as the OCR gives them, with boxes that hug the text drawn here."""
 from types import SimpleNamespace as NS
@@ -124,7 +129,7 @@ render.render_translation(img3, lines3, [NS(line_ids=[0], translation=long)], {}
 x, _, text, font = parts[0]["lines"][0]
 assert abs(x - lines3[0].box[0]) <= 3 and len(parts[0]["lines"]) == 1 and font.size >= 18,     "a heading over a small button is set about the middle of the two: it begins at %.1f (the source at %d), in size %d, in %d lines" % (
         x, lines3[0].box[0], font.size, len(parts[0]["lines"]))
-print("3 OK one line with the same middle, far away or next below, does not make a line centred")
+print("3 OK one line with the same middle does not make a line centred when it is far away, or when the translation would be squeezed")
 
 # 4 ---- a row of labels, and a line with something beside it: as before (each begins where it began)
 img4, lines4 = page((900, 200), [(60, 60, "Reply", 14, 400), (200, 60, "Repost", 14, 400), (340, 60, "Like", 14, 400),
@@ -134,4 +139,53 @@ got4 = written(img4, lines4, {0: "回复", 1: "转发", 2: "喜欢"})
 for i in range(3):
     assert abs(got4[i][0] - lines4[i].box[0]) <= 3, "an item of a row: the translation of %r begins at %.1f, the source at %d" % (lines4[i].text, got4[i][0], lines4[i].box[0])
 print("4 OK the items of a row begin where they began")
+
+# 5 ---- two lines only: a heading and the line under it, about one middle; the selection not drawn evenly round them
+HEAD, UNDER = "Thank you for sharing your project with us!", "Claude Community info"
+wide = width_of(HEAD, F(27))
+for before, after in ((47, 24), (31, 16), (16, 40)):     # (the room the selection leaves before the heading and after it)
+    axis = before + wide // 2
+    img5, lines5 = page((before + wide + after, 176), [(("c", axis), 64, HEAD, 27, 400), (("c", axis), 126, UNDER, 17, 700)])
+    got5 = written(img5, lines5, {0: "感谢你与我们分享你的项目！", 1: "Claude 社区信息"})
+    for i in (0, 1):
+        assert abs(got5[i][1] - axis) <= 3, "two lines about one middle, %d px of room before the heading and %d after it: the translation of %r is set about %.1f, the two are centred about %d (it begins at %.1f, the source at %d)" % (
+            before, after, lines5[i].text, got5[i][1], axis, got5[i][0], lines5[i].box[0])
+# ... not when another line begins where the heading begins: that is text at the left, whatever stands under it
+img5, lines5 = page((900, 300), [(40, 60, "Opening hours", 20, 700), (40, 200, "The fair is open from nine in the morning until seven.", 16, 400)])
+middle = (lines5[0].box[0] + lines5[0].box[2]) / 2
+img5, lines5 = page((900, 300), [(40, 60, "Opening hours", 20, 700), (("c", round(middle)), 100, "Tickets", 13, 400),
+                                 (40, 200, "The fair is open from nine in the morning until seven.", 16, 400)])
+got5 = written(img5, lines5, {0: "时间"})
+assert abs(got5[0][0] - lines5[0].box[0]) <= 3, "a heading that begins where the paragraph begins is set about the middle of the line under it: it begins at %.1f, the source at %d" % (
+    got5[0][0], lines5[0].box[0])
+# ... nor when the one line with the same middle is far from it (further than three times the height of the taller of the two)
+img5, lines5 = page((900, 420), [(120, 60, "Save changes", 18, 400)])
+middle = (lines5[0].box[0] + lines5[0].box[2]) / 2
+img5, lines5 = page((900, 420), [(120, 60, "Save changes", 18, 400), (("c", round(middle)), 360, "A line far below that happens to have the same middle", 13, 400)])
+got5 = written(img5, lines5, {0: "保存"})
+assert abs(got5[0][0] - lines5[0].box[0]) <= 3, "a line is taken for centred because one line far below it has the same middle: it begins at %.1f, the source at %d" % (
+    got5[0][0], lines5[0].box[0])
+# ... nor two lines of nearly one length, begun a few pixels apart: text at the left with a ragged beginning
+img5, lines5 = page((900, 300), [(17, 60, "Doors open at nine", 18, 700)])
+wide = lines5[0].box[2] - lines5[0].box[0]
+for under in ("Save changes now", "Save all changes", "Save the changes", "Keep these changes"):
+    img5, lines5 = page((900, 300), [(17, 60, "Doors open at nine", 18, 700), (27, 100, under, 18, 400)])
+    a, b = lines5[0].box, lines5[1].box
+    if abs((a[0] + a[2]) / 2 - (b[0] + b[2]) / 2) <= 2.5 and (b[2] - b[0]) > 0.8 * wide:
+        break
+else:
+    raise AssertionError("(no second line was found with the middle of the first and nearly its length: nothing is checked)")
+got5 = written(img5, lines5, {0: "开门", 1: "保存"})
+for i in (0, 1):
+    assert abs(got5[i][0] - lines5[i].box[0]) <= 3, "two lines of nearly one length are taken for centred: the translation of %r begins at %.1f, the source at %d" % (
+        lines5[i].text, got5[i][0], lines5[i].box[0])
+# ... nor a line whose middle is that of one item of a row of labels under it
+img5, lines5 = page((900, 300), [(60, 60, "Free entry for children under twelve", 18, 700)])
+middle = (lines5[0].box[0] + lines5[0].box[2]) / 2
+img5, lines5 = page((900, 300), [(60, 60, "Free entry for children under twelve", 18, 700), (30, 110, "Next step", 16, 400),
+                                 (("c", round(middle)), 110, "Settings", 16, 400), (560, 110, "Search projects", 16, 400)])
+got5 = written(img5, lines5, {0: "免费入场"})
+assert abs(got5[0][0] - lines5[0].box[0]) <= 3, "a line is taken for centred because one item of the row under it has the same middle: it begins at %.1f, the source at %d" % (
+    got5[0][0], lines5[0].box[0])
+print("5 OK two lines only, a heading and the line under it: set about the middle they share; not so beside text at the left, far apart, of one length, or over a row of labels")
 print("OK")

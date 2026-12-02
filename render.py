@@ -1090,7 +1090,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             continue
         key, members, beside, alone, moved, source, translation, tags = what
         cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra, right_x = _where(
-            img, px, lines, memo, key, members, beside, tags)
+            img, px, lines, memo, key, members, beside, tags, translation)
 
         translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
             lines, height, memo, key, block.line_ids, source, translation, rows, cover, pad, bold, source_size, area, label,
@@ -1209,7 +1209,7 @@ def _what(img, block, by_id, framed, memo):
     return key, members, beside, alone, moved, source, translation, tags
 
 
-def _where(img, px, lines, memo, key, members, beside, tags):
+def _where(img, px, lines, memo, key, members, beside, tags, text=None):
     """The second step for a block: where its text stands in the picture and how it looks there (see _analyze; kept
     in memo, so that a picture drawn again is not measured again), and the room its translation may be written in.
 
@@ -1221,7 +1221,10 @@ def _where(img, px, lines, memo, key, members, beside, tags):
         whether it is a label (a line with room of its own: in the middle of a button, an item of a bar),
         the stretch of text just before it on its row if there is one, the space kept to that,
         the x it is centred about, {a mark in the translation: the room its picture takes in the line} or None,
-        the x its lines end at when it is set at the right, else None)."""
+        the x its lines end at when it is set at the right, else None).
+
+    text: the translation that is to be written (for the one case where the room depends on how long it is: a line
+    centred with one other line only, see _middle_of_two)."""
     if key not in memo:
         memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
     (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
@@ -1242,12 +1245,24 @@ def _where(img, px, lines, memo, key, members, beside, tags):
         area = (span[0] + before if centered else cover[0] + 1, max(cover[2] - 1, upto - after))
         label = centered or right_of is not None
         middle = None
-        if not centered and left_of is None and right_of is None and not beside:
+        # (as much room before it as after it, but room that runs to an edge of the picture: the middle of that room
+        # is where the selection happened to be drawn, off the line's own middle by up to some pixels)
+        loose = centered and (span[0] <= 0 or span[1] >= img.width)
+        if (not centered or loose) and left_of is None and right_of is None and not beside:
             # A line that is centred with other lines of the picture (see _shared_middle) is set about the middle
             # it shares with them, in the room there is on both sides of that middle alike. (The picture alone says
             # "centred" only of a line with as much empty room before it as after it: a line in the middle of a
             # selection that has the text in its own middle, which a box drawn by hand seldom has.)
             middle = _shared_middle(lines, key, (x0, y0, x1, y1), source_size)
+            if middle is None and text and not tags:
+                # Two lines only that share a middle (see _middle_of_two): about that middle when the translation
+                # has room there in one line, as big as the source. When it has not, as before: set about a middle
+                # the two may share by chance, a long translation would be squeezed into the room before the line
+                both = _middle_of_two(lines, key, (x0, y0, x1, y1), source_size)
+                if both is not None and len(text.split()) and len(text.strip().splitlines()) == 1:
+                    need = math.ceil(_length(_font(max(10, round(source_size)), bold), text.strip())) / 2 + 1
+                    if need <= max((x1 - x0) / 2, min(both - span[0] - before, upto - after - both)):
+                        middle = both
             if middle is not None:
                 half = max((x1 - x0) / 2, min(middle - span[0] - before, upto - after - middle))
                 area, centered, label = (round(middle - half), round(middle + half)), True, True
@@ -1433,6 +1448,41 @@ def _shared_middle(lines, key, box, size):
         return None
     same = [o for o in others if abs((o[0] + o[2]) / 2 - middle) <= little and abs(o[0] - x0) > 2 * little]
     return middle if len(same) >= 2 else None
+
+
+def _middle_of_two(lines, key, box, size):
+    """The x about which a single line is centred together with one other line, when there are only the two to go by;
+    None when it is not.
+
+    A heading and the button under it, a sentence and the link under it: a selection drawn round the two has no
+    third line (_shared_middle asks for two others, because one line with the same middle may be chance). The one
+    line counts when all of this holds:
+    - its middle is this line's middle, within a little, and the two are clearly not of one length: the shorter is
+      four fifths of the longer at most (two lines of nearly one length, begun a few pixels apart, are text at the
+      left with a ragged beginning);
+    - it is the line next above or below (no line stands between the two) and near: no further away than three
+      times the height of the taller of the two;
+    - it stands alone on its row (one item of a row of labels is not a centred line, wherever its middle is);
+    - no line of the picture begins where this line begins (that is text at the left, whatever stands under it).
+    The caller sets the translation about this middle only if it has room there.
+
+    key: the line ids of the block the line is; box: where it stands; size: of its text."""
+    x0, y0, x1, y1 = box
+    middle, little = (x0 + x1) / 2, max(3, 0.15 * size)
+    others = _other_lines(lines, key, box)
+    if any(abs(a - x0) <= little for a, _, _, _ in others):
+        return None
+    for a, b, c, d in others:
+        if abs((a + c) / 2 - middle) > little or min(c - a, x1 - x0) > 0.8 * max(c - a, x1 - x0):
+            continue
+        rest = [o for o in others if o != (a, b, c, d)]
+        top, bottom = (y1, b) if b >= y1 else (d, y0)        # (the empty stretch between the two)
+        if bottom - top > 3 * max(y1 - y0, d - b) or any(o[1] < bottom and o[3] > top for o in rest):
+            continue
+        if any(min(o[3], d) - max(o[1], b) > 0.5 * min(o[3] - o[1], d - b) for o in rest):
+            continue
+        return middle
+    return None
 
 
 def _shared_end(lines, key, box, size, width):
