@@ -1060,29 +1060,11 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
             lines, height, memo, key, block.line_ids, source, translation, rows, cover, pad, bold, source_size, area, label,
             left_of, before, centered, span, extra)
-        left, middle_x = area[0], center_x if centered else None
-        if alone and moved:
-            # its picture was carried along with the text beside it (see _carried): its translation goes into the
-            # frame where that now is, if it fits there; if not, the picture stays as it is
-            if len(text_lines) > len(rows):
-                continue
-            dx, dy = moved
-            cover = (cover[0] + dx, cover[1] + dy, cover[2] + dx, cover[3] + dy)
-            bases, left, middle_x, more = [b + dy for b in bases], left + dx, None if middle_x is None else middle_x + dx, []
-        elif alone:
-            memo["drawn"].add(alone.id)
-        if len(members) == 1 and text_lines:
-            widest = max(_length(_font(size, bold), text, extra) for text in text_lines)
-            begins = left if middle_x is None else middle_x - widest / 2
-            for i in key:
-                memo["ends"][i] = begins + widest
-                if begins < cover[0]:
-                    memo["begins"][i] = begins
-        # (A translation into French or German is easily half as long again: three lines where there were two, 12 for
-        # 17. That is the size of the text after it, then. Only one that cannot be made to fit its place at all, or
-        # comes out under two thirds, is smaller by itself: the others are not made tiny for its sake)
-        if not label and fits and 2 * full <= 3 * size and size < memo["caps"].get((full, bold), full):
-            memo["caps"][full, bold] = size
+        put = _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more, area, center_x, centered, size, bold,
+                   extra, label, fits, full)
+        if put is None:
+            continue
+        left, middle_x, cover, bases, more = put
         drawn, stamps, pictures, tints = _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x,
                                                  size, bold, extra, bg, fg)
         plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
@@ -1272,6 +1254,44 @@ def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover
             first = middle - pitch * (len(text_lines) - 1) / 2 + _mid(_font(size, bold))
             bases = [first + pitch * i for i in range(len(text_lines))]
     return translation, text_lines, size, bases, fits, cover, area, full
+
+
+def _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more, area, center_x, centered, size, bold, extra,
+         label, fits, full):
+    """The fourth step for a block: where its lines begin, and what is noted of it for the blocks after it.
+
+    A line begins at the left end of its room, or is set about the middle. A framed tag that was carried along with
+    the text beside it (see _carried) is written into its frame where that now stands, if it fits there. Noted for
+    what comes after: where the text of a single line now ends and begins (memo["ends"], memo["begins"]: the item
+    after it on its row goes by that), and the size running text of this size had to be made (memo["caps"]).
+
+    -> None when nothing is drawn after all (the tag that was carried along does not fit its frame).
+       Else (where a line begins, the x it is set about or None, the area that is covered, the baselines, what else
+       is covered)."""
+    left, middle_x = area[0], center_x if centered else None
+    if alone and moved:
+        # its picture was carried along with the text beside it (see _carried): its translation goes into the
+        # frame where that now is, if it fits there; if not, the picture stays as it is
+        if len(text_lines) > len(rows):
+            return None
+        dx, dy = moved
+        cover = (cover[0] + dx, cover[1] + dy, cover[2] + dx, cover[3] + dy)
+        bases, left, middle_x, more = [b + dy for b in bases], left + dx, None if middle_x is None else middle_x + dx, []
+    elif alone:
+        memo["drawn"].add(alone.id)
+    if len(members) == 1 and text_lines:
+        widest = max(_length(_font(size, bold), text, extra) for text in text_lines)
+        begins = left if middle_x is None else middle_x - widest / 2
+        for i in key:
+            memo["ends"][i] = begins + widest
+            if begins < cover[0]:
+                memo["begins"][i] = begins
+    # (A translation into French or German is easily half as long again: three lines where there were two, 12 for
+    # 17. That is the size of the text after it, then. Only one that cannot be made to fit its place at all, or
+    # comes out under two thirds, is smaller by itself: the others are not made tiny for its sake)
+    if not label and fits and 2 * full <= 3 * size and size < memo["caps"].get((full, bold), full):
+        memo["caps"][full, bold] = size
+    return left, middle_x, cover, bases, more
 
 
 def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold, extra, bg, fg):
