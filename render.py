@@ -1018,6 +1018,17 @@ def render_translation(img, lines, blocks, memo=None, lang="zh", parts=None, ont
 
 
 def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
+    """One picture with its translation drawn in. For each block, six steps one after the other, each a function
+    of its own:
+
+        _what     what of the block is text to be replaced, and by what (nothing, for a block that says the same)
+        _where    where that text stands and how it looks, and the room the translation may be written in
+        _fit_in   how big it is written, in which lines, on which baselines
+        _put      where its lines begin, and what is noted of it for the blocks after it
+        _pieces   the pieces it is written in (a picture carried along, a word in a colour of its own)
+        _paint    all the blocks painted: the originals covered first, then the writing
+
+    What a step finds out and a later block needs is kept in memo (see _begin)."""
     global _current_lang
     _current_lang = lang if lang in FONT_CANDIDATES else "latin"
     img = img.convert("RGB")
@@ -1026,28 +1037,10 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
     width, height = img.size
     by_id = {l.id: l for l in lines}
     memo = {} if memo is None else memo
-    if "sizes" not in memo:
-        ink = {l.id: _ink_rows(img, l.box) for l in lines}
-        memo["sizes"] = _row_sizes(lines, ink)
-        memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
+    _begin(img, lines, memo, afresh=onto is None)
     blocks = [each for block in blocks for each in _kinds_apart(block, by_id, memo["sizes"])]
     plans = []
     framed = [l for l in lines if getattr(l, "frame", None)]
-    if onto is None or "carried" not in memo:  # a picture begun afresh: nothing has been carried or written in it yet
-        memo["carried"] = {}  # framed tags carried along with a block as pictures: {line id: how far it was moved}
-        memo["drawn"] = set()  # ... and those written out as text where they stand
-        # Some blocks fit as they are, some have to be made smaller to fit (a translation into a language that takes
-        # more room): each set by itself, one paragraph comes out smaller than the next, one item of a list smaller
-        # than its neighbours. Text that was of one size in the picture keeps to one size: once a block has had to be
-        # made smaller, those after it of that size are no bigger. {(size in the picture, bold): size drawn in at
-        # most}. Block after block, in the order they come: so the picture built up as the answer arrives and the
-        # one drawn afresh at the end are the same, and nothing on the screen is set anew. This is about running
-        # text. A label (a line in the middle of a button, one of the items of a bar) has room of its own: that it
-        # has to be made smaller there says nothing about other text, and it is not made smaller for other text
-        memo["caps"], memo["capped"] = {}, {}  # (capped: the most each block may be, as it stood when the block first came)
-        # where the text of a single line now ends, and where it now begins if that is further left than it began
-        # (see below: an item of a row that takes room from the item before it). {line id: x}
-        memo["ends"], memo["begins"] = {}, {}
 
     for block in blocks:
         what = _what(img, block, by_id, framed, memo)
@@ -1069,6 +1062,34 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
                                                  size, bold, extra, bg, fg)
         plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
     return _paint(img, out, plans, parts)
+
+
+def _begin(img, lines, memo, afresh):
+    """What is kept in memo, from block to block and from one drawing of a picture to the next, as it is at the start.
+
+    Measured once for a picture: the size of the text of every line and its baseline ("sizes", "baselines"). Begun
+    anew with every picture that is not drawn onto an earlier one (afresh): what was carried along or written out
+    ("carried", "drawn"), how small text of each size had to be made ("caps", "capped"), where single lines now
+    end and begin ("ends", "begins"). The steps add what they measure for a block under the block's line ids."""
+    if "sizes" not in memo:
+        ink = {l.id: _ink_rows(img, l.box) for l in lines}
+        memo["sizes"] = _row_sizes(lines, ink)
+        memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
+    if afresh or "carried" not in memo:  # a picture begun afresh: nothing has been carried or written in it yet
+        memo["carried"] = {}  # framed tags carried along with a block as pictures: {line id: how far it was moved}
+        memo["drawn"] = set()  # ... and those written out as text where they stand
+        # Some blocks fit as they are, some have to be made smaller to fit (a translation into a language that takes
+        # more room): each set by itself, one paragraph comes out smaller than the next, one item of a list smaller
+        # than its neighbours. Text that was of one size in the picture keeps to one size: once a block has had to be
+        # made smaller, those after it of that size are no bigger. {(size in the picture, bold): size drawn in at
+        # most}. Block after block, in the order they come: so the picture built up as the answer arrives and the
+        # one drawn afresh at the end are the same, and nothing on the screen is set anew. This is about running
+        # text. A label (a line in the middle of a button, one of the items of a bar) has room of its own: that it
+        # has to be made smaller there says nothing about other text, and it is not made smaller for other text
+        memo["caps"], memo["capped"] = {}, {}  # (capped: the most each block may be, as it stood when the block first came)
+        # where the text of a single line now ends, and where it now begins if that is further left than it began
+        # (see _fit_in: an item of a row that takes room from the item before it). {line id: x}
+        memo["ends"], memo["begins"] = {}, {}
 
 
 def _what(img, block, by_id, framed, memo):
