@@ -290,6 +290,14 @@ def _stretches(words, rects, text, frames=None):
 _KANA_GHOSTS = set("丿冫亻兯丶乚亅卩阝彡冖廴宀巛灬丷亠刂氵扌忄犭纟讠钅饣礻衤〈〉℃〖〗圭匕廿弋彐祀吨乜")
 
 
+# ... and it reads Korean as Chinese characters: 卜 for the vowel that stands in every other syllable, 匚 刁 丨 凵 and
+# the rest of these for other letters. Real Chinese all but never uses them. Counted on nine pages of Korean
+# (2026-12-03: made here and by the other conversation, and a capture of a public page): 24 to 35 of every hundred
+# characters the engine read were of these fourteen; on eight pages of Chinese none, or one character on the page;
+# on seven of Japanese one in a hundred at most
+_HANGUL_GHOSTS = set("卜匚刁鬯丕仝丨卺巪乬矧舁凵刈")
+
+
 def _script_stats(text):
     hanzi = len(re.findall(r"[一-鿿]", text))
     words = len(re.findall(r"[A-Za-z]{2,}", text))
@@ -304,9 +312,22 @@ def is_chinese_text(text):
     Conservative: mixed Chinese/English, anything Japanese-looking (kana or kana misread as radicals), or too few characters all return False.
     """
     hanzi, words, kana, ghosts = _script_stats(text)
-    if kana or ghosts >= max(2, hanzi * 0.1):
+    # (the shapes it makes of Korean, as those it makes of kana: a page of Korean with no Latin word in it was
+    # "Chinese already", and nothing of it was translated. Counted by themselves: a short text in Chinese with a
+    # letter or two beside it and one such character is Chinese still)
+    if kana or ghosts >= max(2, hanzi * 0.1) or sum(c in _HANGUL_GHOSTS for c in text) >= max(2, hanzi * 0.1):
         return False
     return hanzi >= 4 and hanzi >= 3 * words
+
+
+def is_korean_text(text):
+    """From the Chinese engine's output: the content looks Korean. That engine reads Korean as Chinese characters,
+    a good part of them shapes that Chinese does not use (_HANGUL_GHOSTS): one in ten of what it read, at least.
+    Not a text with Latin words in number (English, of which it reads an l or a bar as 丨): for a page that mixes
+    Korean with those, is_foreign has its other ways."""
+    hanzi, words, kana, _ = _script_stats(text)
+    odd = sum(c in _HANGUL_GHOSTS for c in text)
+    return not kana and hanzi >= 4 and hanzi >= 3 * words and odd >= max(2, hanzi * 0.1)
 
 
 def is_chinese_line(text):
@@ -426,6 +447,7 @@ class Inspection:
     chinese: bool
     japanese: bool
     lines: list  # lines from the Chinese engine (positions reliable; text unreliable for Japanese)
+    korean: bool = False  # it looks Korean (see is_korean_text)
 
 
 def inspect(img):
@@ -435,7 +457,7 @@ def inspect(img):
         return Inspection(False, False, [])
     result, factor = _run(engine, img)
     text = " ".join(line.text for line in result.lines)
-    return Inspection(is_chinese_text(text), is_japanese_text(text), _lines_from(result, factor, img))
+    return Inspection(is_chinese_text(text), is_japanese_text(text), _lines_from(result, factor, img), is_korean_text(text))
 
 
 def looks_chinese(img):
@@ -449,7 +471,7 @@ def is_foreign(insp, en_lines):
     """
     if insp is None or insp.chinese:
         return False
-    if insp.japanese:
+    if insp.japanese or getattr(insp, "korean", False):  # (Korean by what the Chinese engine made of it, whatever the English engine did)
         return True
     en_chars = sum(len(l.text.replace(" ", "")) for l in en_lines)
     zh_chars = sum(len(l.text.replace(" ", "")) for l in insp.lines)

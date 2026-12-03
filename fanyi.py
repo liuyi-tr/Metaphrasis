@@ -1613,21 +1613,24 @@ class App:
             unreliable = False  # True: OCR text is unreliable (Japanese without the Japanese pack); only positions are used and the model reads the image
             target = settings.lang_code(cfg.target_language)
             japanese = cfg.source_language == "ja" or (cfg.source_language == "auto" and ocr_win.is_foreign(insp, lines))
+            # (Korean, as far as the picture tells: it is read with the pack for Korean, never with the one for Japanese)
+            korean = cfg.source_language == "auto" and insp is not None and getattr(insp, "korean", False)
             chinese = insp is not None and insp.chinese and not japanese
             if chinese and (target != "zh" or not cfg.skip_chinese):
                 lines = insp.lines or lines  # Chinese source (translating to another language, or skip turned off): the English engine can't read hanzi, use the Chinese engine's lines
             if japanese:
-                if ocr_win.has_language("ja"):
+                pack, tongue = ("ko", "Korean") if korean else ("ja", "Japanese")
+                if ocr_win.has_language(pack):
                     try:
-                        lines = ocr_win.recognize(crop, "ja")
+                        lines = ocr_win.recognize(crop, pack)
                     except Exception:
-                        log.exception("Japanese OCR failed; using positions from the Chinese engine")
+                        log.exception("%s OCR failed; using positions from the Chinese engine", tongue)
                         lines, unreliable = (insp.lines if insp else lines), True
                 else:
                     lines, unreliable = (insp.lines if insp and insp.lines else lines), True
                 if unreliable:  # (where the engine's scraps leave much of the text out, its lines are told by the picture itself)
                     lines = ocr_win.where_text_is(crop, lines)
-                log.info("Job %d: looks Japanese, %s", job.id, "using Japanese OCR" if not unreliable else "no Japanese OCR pack, the model reads the image")
+                log.info("Job %d: looks %s, %s", job.id, tongue, "using %s OCR" % tongue if not unreliable else "no %s OCR pack, the model reads the image" % tongue)
             # Into Chinese, a picture that is not Chinese as a whole: the lines of it that are in Chinese already (the
             # page's own words round a post in English, the time under it) are no text to be translated. The engine
             # for English makes scraps of them, and what the model made of those was written over the line. They are
@@ -1648,7 +1651,7 @@ class App:
                     lines, chinese = apart, False
             t1 = time.perf_counter()
             # already in the target language: skip (only decided for Chinese, Japanese and English targets; other targets always translate)
-            already = (chinese and target == "zh") or (japanese and target == "ja") or nothing_left \
+            already = (chinese and target == "zh") or (japanese and not korean and target == "ja") or nothing_left \
                 or (target == "en" and not chinese and not japanese and ocr_win.is_english(lines))
             if cfg.skip_chinese and already:
                 log.info("Job %d: already %s, no API call", job.id, cfg.target_language)
