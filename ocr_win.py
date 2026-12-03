@@ -614,10 +614,11 @@ def missed_lines(img, lines, reported):
     [(the lines of a block, its translation), ...]. lines: what the OCR listed. reported: the model's blocks, each
     with .lines [((left, top, right, bottom), text), ...] and .translation.
 
-    Each line is set on the ink that is there (settle). A block is taken only when every line of it stands on ink,
-    on none of the lines that are there already (the OCR's, or one taken before it: named twice), and is not cut
-    through by the top or the bottom of the picture (half a line cannot be read for sure). The new lines are
-    numbered on from the OCR's."""
+    Each line is set on the ink that is there (settle). A block is taken only when every line of it stands on ink
+    and on none of the lines that are there already (the OCR's, or one taken before it: named twice). A line cut
+    through by the top or the bottom of the picture is left out (half a line cannot be read for sure, and has no
+    room to be written in); its block is taken with its other lines, when it has any. The new lines are numbered
+    on from the OCR's."""
     mask = ink_mask(img)
     height = img.size[1]
     there = [l.box for l in lines]
@@ -639,7 +640,9 @@ def missed_lines(img, lines, reported):
         new = []
         for box, text in block.lines:
             at = settle(mask, box)
-            if at is None or at[1] <= 0 or at[3] >= height or listed(at, there + [n.box for n in new]):
+            if at is not None and (at[1] <= 0 or at[3] >= height):
+                continue
+            if at is None or listed(at, there + [n.box for n in new]):
                 new = None
                 break
             new.append(OcrLine(number + len(new), text, at))

@@ -1696,21 +1696,27 @@ class App:
             # Text the OCR left out and the model named (translator.EXTRA_RULES): what of it stands on ink of its own
             # is drawn too, onto the finished picture, and becomes part of the text. The blocks of the OCR's lines
             # are drawn before it and without it, so they are what they were as they came in. It must never cost
-            # the translation that is there
+            # the translation that is there.
+            # And a picture whose lines the model listed all by itself (no OCR pack for its script: translator.
+            # OWN_RULES): there are no blocks of the OCR's lines then, and the OCR's scraps are no lines to go by.
+            # What stands on ink is the picture's text; with nothing of it on ink, the translation is shown as text
             named = getattr(result, "extra", None)
-            if named and overlay is not None:
+            by_itself = bool(named) and not result.blocks
+            if named and (overlay is not None or by_itself):
                 try:
-                    taken = ocr_win.missed_lines(crop, lines, named)
-                    log.info("Job %d: the model named %d blocks of text the OCR had not listed; %d stand on ink of their own and are drawn",
-                             job.id, len(named), len(taken))
+                    known = [] if by_itself else lines
+                    taken = ocr_win.missed_lines(crop, known, named)
+                    log.info("Job %d: the model %s %d blocks of text; %d stand on ink of their own and are drawn", job.id,
+                             "listed the lines itself:" if by_itself else "named, of what the OCR had not listed,", len(named), len(taken))
                     if taken:
                         more = [translator.Block([l.id for l in new], text) for new, text in taken]
-                        every = list(lines) + [l for new, _ in taken for l in new]
+                        every = list(known) + [l for new, _ in taken for l in new]
                         parts = []
-                        overlay = render.render_translation(crop, every, more, memo, lang=target, parts=parts, onto=overlay)
+                        overlay = render.render_translation(crop, every, more, {} if by_itself else memo, lang=target, parts=parts, onto=overlay)
                         last = (last or []) + parts
                         result = dataclasses.replace(
-                            result, blocks=result.blocks + more, translation_text="\n".join([result.translation_text] + [b.translation for b in more]),
+                            result, blocks=result.blocks + more,
+                            translation_text="\n".join(([] if by_itself else [result.translation_text]) + [b.translation for b in more]),
                             source_text=result.source_text if unreliable else "\n".join(
                                 [result.source_text] + [" ".join(l.text for l in new) for new, _ in taken]))
                 except Exception:

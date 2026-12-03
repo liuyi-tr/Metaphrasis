@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import logging
+import math
 import re
 import time
 import types
@@ -141,7 +142,23 @@ SCHEMA_EXTRA = {
     "required": ["blocks", "extra"],
     "additionalProperties": False,
 }
-MOST_EXTRA_LINES = 120  # (an answer gone wrong may name any number of them)
+MOST_EXTRA_LINES = 240  # (an answer gone wrong may name any number of them; a full page of text has about a hundred)
+
+# A picture in a script this computer has no OCR pack for (Japanese, Korean, ...). The OCR gives scraps then:
+# pieces of lines, their text wrong. Handed to the model as lines, a line they lie on only in part was written into
+# the room of a scrap. So none are handed over: the model lists every line itself, in the shape of the lines it
+# names beside the OCR's (above), and each is set on its ink (ocr_win.missed_lines). Tried on captures of a
+# Japanese and a Korean page before it was built (2026-12-03, the user's plan, step 3): of 57 lines of the Korean
+# page 36 were reached with the scraps, 45 with the scraps and what they left out named, 57 this way, their boxes
+# within a pixel of the ink once set on it. Claude only, as above.
+OWN_RULES = """
+
+补充规则（这张截图没有可用的 OCR 行）：
+- 本机的 OCR 读不了这张截图里的文字，所以没有给出任何行。请直接阅读截图，自己列出其中的每一行文字，全部放进 extra 数组；blocks 填空数组 []。
+- extra 的每一项是一个块：lines 列出这个块里的每一个视觉行（一行一项），给出它在截图里的像素位置 left、top、right、bottom（紧贴这一行文字的四边）和这一行的原文 text（照截图原样写，不翻译）；translation 是整个块的译文。分组和翻译的要求与上面的分组规则相同：同一段落、同一句话的连续行合并成一个块，不同的按钮、菜单项、标题、表格单元格分成不同的块。
+- 不需要翻译的行（纯数字、品牌名、代码）也要列出，translation 原样照抄。
+- 页面里嵌着的图片中的小字、图标和装饰符号不用列。"""
+OWN_TEXT = "截图尺寸：{w}×{h} 像素。\n本机 OCR 读不了这张截图里的文字，没有可用的行。请直接阅读截图，按补充规则把每一行文字连同位置放进 extra，blocks 填空数组 []。"
 
 
 class TranslateError(Exception):
@@ -206,6 +223,13 @@ def prewarm(cfg):
             _client(cfg).models.retrieve(cfg.model)
     except Exception as e:  # a failed prewarm doesn't matter; real errors are reported by the translation request
         log.info("Prewarm failed: %s", e)
+
+
+def _sent_size(size):
+    """The size a picture is sent at: no side longer than MAX_IMAGE_EDGE (see _image_block)."""
+    probe = Image.new("L", size)
+    probe.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.NEAREST)
+    return probe.size
 
 
 def _image_block(img):
@@ -754,19 +778,34 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
         if cancelled and cancelled():
             raise Cancelled()
 
+    claude = getattr(cfg, "provider", "claude") == "claude"
+    # a picture whose script there is no OCR pack for: the scraps are not handed over, the model lists the lines (see OWN_RULES)
+    own = unreliable and claude
+    if own:
+        lines = []
     masked, table = (list(lines), {}) if unreliable else _mask_lines(lines)  # misread Japanese text isn't worth masking
     note = MASK_NOTE if table else ""
     # the text the OCR left out is asked for as well (see EXTRA_RULES): of Claude, and when there are lines to leave out from
-    more = bool(lines) and getattr(cfg, "provider", "claude") == "claude"
+    more = claude and (bool(lines) or own)
     system = system_prompt(getattr(cfg, "target_language", "中文"))
+    # Where the model names places, it is told sizes and places as it sees them: a picture over MAX_IMAGE_EDGE is
+    # sent smaller, and what comes back is set to the picture's own size again
+    sent = _sent_size(image.size) if more else image.size
+    fx, fy = image.width / sent[0], image.height / sent[1]
+    if own:
+        said = OWN_TEXT.format(w=sent[0], h=sent[1])
+    elif sent != image.size:
+        seen = [replace(l, box=(round(l.box[0] / fx), round(l.box[1] / fy), round(l.box[2] / fx), round(l.box[3] / fy))) for l in masked]
+        said = _user_text(sent, seen, unreliable) + note
+    else:
+        said = _user_text(image.size, masked, unreliable) + note
     params = {
         "model": cfg.model,
         "max_tokens": 16000,
-        "system": system + (EXTRA_RULES if more else ""),
+        "system": system + (OWN_RULES if own else EXTRA_RULES if more else ""),
         "messages": [{
             "role": "user",
-            "content": [_image_block(image),
-                        {"type": "text", "text": _user_text(image.size, masked, unreliable) + note}],
+            "content": [_image_block(image), {"type": "text", "text": said}],
         }],
         "output_config": {"effort": cfg.effort, "format": {"type": "json_schema", "schema": SCHEMA_EXTRA if more else SCHEMA}},
     }
@@ -785,6 +824,11 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
         try:
             data = jiter.from_json(text.encode(), partial_mode="trailing-strings")
         except ValueError:
+            return
+        if own:  # (no lines to draw yet: the text is shown as it comes where text is shown)
+            items = [i for i in (data.get("extra") if isinstance(data, dict) else None) or [] if isinstance(i, dict)]
+            if items:
+                on_progress([Block([], str(i.get("translation") or "")) for i in items[:-1]], [Block([], str(items[-1].get("translation") or ""))])
             return
         items = data.get("blocks") if isinstance(data, dict) else None
         if items:
@@ -820,13 +864,22 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
                 blocks = _chunked_fallback(cfg, image, lines, masked, table, text_only, on_progress, alive)
                 return make_result(lines, blocks, first_text_seconds=state["first"] or 0.0, usage=resp.usage)
     blocks = _restore_blocks(_parse(resp, lines), table, masked)
-    if not blocks:
-        raise TranslateError(t("截图里没有找到需要翻译的文字。"))
-    result = make_result(lines, blocks, first_text_seconds=state["first"] or 0.0, usage=resp.usage)
+    extra = []
     if more:
         data = _answer(resp)
-        result.extra = [Missed(m.lines, PLACEHOLDER_RE.sub(lambda p: table.get(f"⟦{p.group(1)}⟧", p.group(0)), m.translation))
-                        for m in _missed_from(data.get("extra") if isinstance(data, dict) else None, image.size)]
+        width, height = image.size
+        for m in _missed_from(data.get("extra") if isinstance(data, dict) else None, sent):
+            placed = [((max(0, int(l * fx)), max(0, int(u * fy)), min(width, math.ceil(r * fx)), min(height, math.ceil(b * fy))), text)
+                      for (l, u, r, b), text in m.lines]
+            extra.append(Missed(placed, PLACEHOLDER_RE.sub(lambda p: table.get(f"⟦{p.group(1)}⟧", p.group(0)), m.translation)))
+    if own and extra:
+        blocks = []  # (the lines are the model's own; nothing is given by line numbers)
+    if not blocks and not extra:
+        raise TranslateError(t("截图里没有找到需要翻译的文字。"))
+    result = make_result(lines, blocks, first_text_seconds=state["first"] or 0.0, usage=resp.usage)
+    result.extra = extra
+    if own and extra:
+        result.translation_text = "\n".join(m.translation for m in extra)
     if unreliable:  # keep OCR garbage out of the history
         result = replace(result, source_text=t("（日文等本机 OCR 不支持的文字：原文由模型直接从截图读取）"))
     return result
