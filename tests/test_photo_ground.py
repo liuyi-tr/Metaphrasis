@@ -15,6 +15,11 @@ back he said: "it has bars, and it is slanted; laid out as the original, should 
    of its slant: 26 px high for text of 17. The size was measured from that, 25 px where the lines stand 23 apart,
    and the translations lay one over the other. The OCR tells how far the text of a picture runs off the level
    (OcrLine.slant), and the size is measured as of the line when it is level.
+5. The ground under the text. The source was covered with one flat colour: on a screenshot that is the ground
+   itself, on a photograph it is a bar (and a pale one: the colour was taken close to the text, where its glow
+   is). A better cover would still be a cover (the user: "to cover it is to hide behind a leaf; it does not
+   solve the problem"). On a ground that is not of one colour the strokes of the text are taken out and nothing
+   else is touched: what stood between and around the letters stands there still.
 4. That slant is told from the words of the lines, when line after line runs off the level the same way. Not from
    what the engine says the text is turned by: of a straight screenshot it often says a few degrees
    (ocr_win._lines_from), and of this photograph it said none.
@@ -24,7 +29,7 @@ import math
 import random
 from types import SimpleNamespace as NS
 from _app import APP
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 import gdi_text
 import ocr_win
 import render
@@ -140,4 +145,37 @@ assert ocr_win._slant([words(40, 60, off, widths=(70, 30))]) == 0.0, "two words 
 assert ocr_win._slant([words(40, 60, off, widths=(70, 30, 44))]) == 0.0, "one line of three words is enough to tell a slant"
 assert ocr_win._slant([words(40, 60, off), words(40, 90, -off), words(40, 120, 0.0), words(40, 150, -off)]) == 0.0, "lines that run off the level each another way are told as one slant"
 print("4 OK the slant of the text is told when line after line shows it; not of level text, of too little text, or of lines that do not agree")
+
+# 5 ---- the ground under the text is left as it is: no bar where the source stood
+def photo(size, seed=11):
+    """A ground as a photograph of a dark screen has it: darker at one side than at the other, a pale patch where
+    something is mirrored in it, and grain all over."""
+    rng = random.Random(seed)
+    w, h = size
+    data = []
+    for y in range(h):
+        for x in range(w):
+            v = 24 + 62 * x / w + 12 * y / h + 36 * math.exp(-(((x - 0.72 * w) / (0.16 * w)) ** 2 + ((y - 0.5 * h) / (0.45 * h)) ** 2)) + rng.randint(-8, 8)
+            data.append((int(v), int(v), int(v) + 3))
+    img = Image.new("RGB", size)
+    img.putdata(data)
+    return img
+
+
+bare = photo((900, 300))
+font = F(26)
+img = gdi_text.draw(bare, [(40, 90 + 40 * i, text, font, PALE) for i, text in enumerate(SOURCES)])
+lines = [OcrLine(i, text, box_of(40, 90 + 40 * i, text, font)) for i, text in enumerate(SOURCES)]
+out = render.render_translation(img, lines, [NS(line_ids=[i], translation=t) for i, t in enumerate(SAID)], {}, lang="zh")
+written = out.convert("L").point(lambda v: 255 if v > 165 else 0).filter(ImageFilter.MaxFilter(5))     # (the translation, and a little round it)
+for line in lines:
+    x0, y0, x1, y1 = line.box
+    area = (x0 - 3, y0 - 3, x1 + 3, y1 + 3)
+    off = ImageChops.difference(out.crop(area), bare.crop(area)).convert("L")
+    values = [v for v, new in zip(off.getdata(), written.crop(area).getdata()) if not new]
+    values.sort()
+    mean, worst = sum(values) / len(values), values[len(values) * 99 // 100]
+    assert mean <= 5 and worst <= 30, "where %r stood the ground is not the ground any more: away from the translation's own letters it differs from the bare ground by %.1f on average (5 is let pass) and by %d at the 99th of a hundred (30 is let pass)" % (
+        line.text, mean, worst)
+print("5 OK on a ground that is not of one colour the strokes of the source are taken out and the ground is left: no bar")
 print("OK")

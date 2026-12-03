@@ -141,7 +141,7 @@ print("5 OK _pieces")
 
 # 6 ---- _paint: only what was planned, and `parts` says where
 parts = []
-out = render._paint(img, img.copy(), [(dcover, d[1], d[2], doors[0], dmore, drawn, stamps, pictures, False, tints)], parts)
+out = render._paint(img, img.copy(), [(dcover, d[1], d[2], doors[0], dmore, drawn, stamps, pictures, False, tints, d[8])], parts)
 changed = ImageChops.difference(out, img).getbbox()
 assert changed and dcover[0] <= changed[0] and dcover[1] <= changed[1] and changed[2] <= dcover[2] and changed[3] <= dcover[3], \
     "painted outside what was to be covered: %r, %r" % (changed, dcover)
@@ -172,7 +172,7 @@ for b in [each for b in blocks for each in render._kinds_apart(b, by_id, memo["s
     left, middle_x, cover, bases, more = put
     drawn, stamps, pictures, tints = render._pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x, size, bold,
                                                     extra, bg, fg, right_x)
-    plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
+    plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints, source_size))
 by_hand_parts = []
 by_hand = render._paint(img, img.copy(), plans, by_hand_parts)
 keys = [p["key"] for p in by_hand_parts]

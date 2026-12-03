@@ -1186,8 +1186,8 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         left, middle_x, cover, bases, more = put
         drawn, stamps, pictures, tints = _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x,
                                                  size, bold, extra, bg, fg, right_x)
-        plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints))
-    return _paint(img, out, plans, parts)
+        plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints, source_size))
+    return _paint(img, out, plans, parts, memo)
 
 
 def _begin(img, lines, memo, afresh):
@@ -1665,22 +1665,101 @@ def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left
     return drawn, stamps, pictures, tints
 
 
-def _paint(img, out, plans, parts):
+def _uneven(img, cover):
+    """Is the ground about a cover not of one colour: grained, as a photograph is, or going over from one colour to
+    another along the cover? Looked at in the lines of pixels just outside the cover, from each pixel to the next.
+
+    A screenshot has ground of one colour: next to next is the same, but for the few places where something else
+    begins (the edge of a button, a letter of the line above), and there by a great deal at once. Grain is small
+    steps nearly everywhere. A ground that goes over into another colour is small steps one way, which add up."""
+    x0, y0, x1, y1 = cover
+    steps, pairs = [0] * 256, 0
+    for box in ((x0, y0 - 1, x1, y0), (x0, y1, x1, y1 + 1), (x0 - 1, y0, x0, y1), (x1, y0, x1 + 1, y1)):
+        if box[0] < 0 or box[1] < 0 or box[2] > img.width or box[3] > img.height or box[2] - box[0] + box[3] - box[1] < 4:
+            continue
+        strip = img.crop(box)
+        w, h = strip.size
+        a, b = (strip.crop((0, 0, w - 1, 1)), strip.crop((1, 0, w, 1))) if h == 1 else (strip.crop((0, 0, 1, h - 1)), strip.crop((0, 1, 1, h)))
+        red, green, blue = ImageChops.difference(a, b).split()
+        for value, count in enumerate(ImageChops.lighter(ImageChops.lighter(red, green), blue).histogram()):
+            steps[value] += count
+            pairs += count
+    if pairs < 40:
+        return False
+    return sum(steps[3:]) > 0.3 * pairs or sum(value * steps[value] for value in (1, 2, 3, 4)) >= max(24, 0.2 * pairs)
+
+
+def _without_text(img, cover, bg, fg, size):
+    """The part of the picture under a cover with its text taken out and everything else as it is.
+
+    The ground at a place is the colour that the neighbourhood of the place mostly has, a neighbourhood a little
+    higher than a line of the text: the strokes are the smaller part of it, and so is what a camera puts round
+    them (a photograph that was sharpened has a dark rim round every pale letter; taken for the ground, that rim
+    left a dark shadow of each word). Not quite the middle one of the colours there, but a little to the side away
+    from the text, for where the letters stand close. Where the picture is away from that ground by more than the
+    ground's own grain, there is a stroke or its rim: those pixels, and one round them for the soft edge, are
+    given the ground. No other pixel is touched: what stood between and about the letters stands there still."""
+    x0, y0, x1, y1 = cover
+    reach = 2 * round(0.6 * size) + 1
+    box = (max(0, x0 - reach), max(0, y0 - reach), min(img.width, x1 + reach), min(img.height, y1 + reach))
+    region = img.crop(box)
+    pale = _luminance(fg) > _luminance(bg)
+    # (the ground is found on a copy made smaller: it is what a whole neighbourhood has, nothing fine is lost, and
+    # looking through a neighbourhood for every pixel of a long line at its full size takes a second)
+    less = max(1, reach // 8)
+    # (every so-manieth pixel as it is, not the mean of each few: a mean of stroke and ground is neither, and the
+    # ground came out paler under the words)
+    small = region.resize((max(1, region.width // less), max(1, region.height // less)), Image.NEAREST) if less > 1 else region
+    span = 2 * round(0.6 * size / less) + 1
+    ground = small.filter(ImageFilter.RankFilter(span, int((0.4 if pale else 0.6) * span * span)))
+    ground = (ground.resize(region.size, Image.BICUBIC) if less > 1 else ground).filter(ImageFilter.GaussianBlur(2))
+    red, green, blue = ImageChops.difference(region, ground).split()
+    away = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    spread = away.histogram()
+    run, grain = 0, 0
+    for value, count in enumerate(spread):            # (how far the ground's own grain lies off: two fifths of the pixels are nearer)
+        run += count
+        if run >= 0.4 * sum(spread):
+            grain = value
+            break
+    # (A ground with no grain at all is of one colour after all, a screenshot whose text stands close to other text:
+    # there every pixel that is not the ground is taken, and what comes out is what painting the place over with
+    # the ground's colour gives, to the pixel.)
+    marks = away.point(lambda v: 255 if v > (max(6, 2.5 * grain + 4) if grain else 0) else 0).filter(ImageFilter.MaxFilter(3))
+    # (on a ground with grain the edge of what is given is made soft; on one colour it is left sharp, or a pixel
+    # at the edge would keep a trace of the letter)
+    clean = Image.composite(ground, region, marks.filter(ImageFilter.GaussianBlur(0.6)) if grain else marks)
+    return clean.crop((x0 - box[0], y0 - box[1], x1 - box[0], y1 - box[1]))
+
+
+def _paint(img, out, plans, parts, memo=None):
     """The last step: what was planned for each block is painted onto `out`, and `parts` (when asked for) is filled
     with where each block was drawn. A plan is (the area covered, background, text colour, the block's line ids, what
     else is covered, the pieces of text as (x, baseline, text, font), the pictures carried in the text as `parts`
     names them, the same as (where it is cut from, where it is put), whether the block went along with its frame,
-    {the number of a piece: its own colour})."""
+    {the number of a piece: its own colour}, the size of the source's text).
+
+    The source goes first. On a ground of one colour its place is painted over with that colour, which is the
+    ground itself. On a ground that is not of one colour (a photograph, a picture behind the text) a painted
+    place is a bar, however well its colour is chosen: there the strokes of the text are taken out and the ground
+    is left as it is (_uneven, _without_text; found once for a place and kept in memo["clean"], for a picture is
+    drawn again with every block that arrives)."""
     draw = ImageDraw.Draw(out)
-    # cover all originals first, then write, so neighbouring blocks don't overwrite each other's text
-    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints in plans:
+    kept = {} if memo is None else memo.setdefault("clean", {})
+    # all the originals first, then the writing, so that neighbouring blocks do not go over each other's text
+    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints, size in plans:
         for box in ([] if late else [cover]) + more:
-            draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=bg)
+            if box is cover and (cover, bg, fg) not in kept:
+                kept[cover, bg, fg] = _without_text(img, cover, bg, fg, size) if _uneven(img, cover) else None
+            if box is cover and kept[cover, bg, fg] is not None:
+                out.paste(kept[cover, bg, fg], (cover[0], cover[1]))
+            else:
+                draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=bg)
     for plan in plans:
         for box, at in plan[7]:
             out.paste(img.crop(box), at)
     items = []
-    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints in plans:
+    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints, size in plans:
         if late:  # (within the frame that has just been put in its new place)
             draw.rectangle((cover[0], cover[1], cover[2] - 1, cover[3] - 1), fill=bg)
         items += [(x, base, text, font, tints.get(n, fg)) for n, (x, base, text, font) in enumerate(drawn)]
