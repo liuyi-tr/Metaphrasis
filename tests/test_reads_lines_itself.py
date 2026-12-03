@@ -135,7 +135,7 @@ boxes = [ImageChops.difference(gdi_text.draw(tall, [(x, base, text, F15, INK)]),
 assert boxes[2][1] < 188 < boxes[2][3], "(the third line is not cut by the edge: nothing is checked) %r" % (boxes[2],)
 third = (boxes[2][0], boxes[2][1], boxes[2][2], 188)
 taken = ocr_win.missed_lines(cut, [], [M([(boxes[0], rows[0][2]), (boxes[1], rows[1][2]), (third, rows[2][2])], "书展三天均为上午九点至晚上七点开放，欢迎大家前来参观。")])
-assert len(taken) == 1 and len(taken[0][0]) == 2, "a paragraph whose last line is cut by the edge of the picture: taken %r" % ([(len(l), s) for l, s in taken],)
+assert len(taken) == 1 and len(taken[0][0]) == 2, "a paragraph whose last line is cut by the edge of the picture: taken %r" % ([(len(t[0]), t[1]) for t in taken],)
 assert [max(abs(a - b) for a, b in zip(l.box, box)) <= 1 for l, box in zip(taken[0][0], boxes)] == [True, True], [l.box for l in taken[0][0]]
 assert ocr_win.missed_lines(cut, [], [M([(third, rows[2][2])], "欢迎大家前来参观。")]) == [], "a line cut through by the edge is taken by itself"
 print("3 OK a line cut through by the edge of the picture is left out, and its block is taken with its other lines")

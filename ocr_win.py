@@ -611,8 +611,9 @@ def settle(mask, box):
 
 def missed_lines(img, lines, reported):
     """The text the OCR did not list and the model named (translator.EXTRA_RULES), as lines to draw:
-    [(the lines of a block, its translation), ...]. lines: what the OCR listed. reported: the model's blocks, each
-    with .lines [((left, top, right, bottom), text), ...] and .translation.
+    [(the lines of a block, its translation, how the model says it is set or None), ...]. lines: what the OCR
+    listed. reported: the model's blocks, each with .lines [((left, top, right, bottom), text), ...], .translation
+    and .align.
 
     Each line is set on the ink that is there (settle). A block is taken only when every line of it stands on ink
     and on none of the lines that are there already (the OCR's, or one taken before it: named twice). A line cut
@@ -649,7 +650,7 @@ def missed_lines(img, lines, reported):
         if new:
             number += len(new)
             there += [n.box for n in new]
-            taken.append((new, block.translation))
+            taken.append((new, block.translation, getattr(block, "align", None)))
     return taken
 
 

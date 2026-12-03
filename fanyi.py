@@ -1709,8 +1709,8 @@ class App:
                     log.info("Job %d: the model %s %d blocks of text; %d stand on ink of their own and are drawn", job.id,
                              "listed the lines itself:" if by_itself else "named, of what the OCR had not listed,", len(named), len(taken))
                     if taken:
-                        more = [translator.Block([l.id for l in new], text) for new, text in taken]
-                        every = list(known) + [l for new, _ in taken for l in new]
+                        more = [translator.Block([l.id for l in new], text, how) for new, text, how in taken]
+                        every = list(known) + [l for new, _, _ in taken for l in new]
                         parts = []
                         overlay = render.render_translation(crop, every, more, {} if by_itself else memo, lang=target, parts=parts, onto=overlay)
                         last = (last or []) + parts
@@ -1718,7 +1718,7 @@ class App:
                             result, blocks=result.blocks + more,
                             translation_text="\n".join(([] if by_itself else [result.translation_text]) + [b.translation for b in more]),
                             source_text=result.source_text if unreliable else "\n".join(
-                                [result.source_text] + [" ".join(l.text for l in new) for new, _ in taken]))
+                                [result.source_text] + [" ".join(l.text for l in new) for new, _, _ in taken]))
                 except Exception:
                     log.exception("Job %d: the text the OCR had not listed could not be added; the translation is shown without it", job.id)
             if cfg.save_history:

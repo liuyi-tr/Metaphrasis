@@ -113,10 +113,34 @@ EXTRA_RULES = """
 - 已经被某一行 OCR 覆盖到的文字，不要重复放进 extra。没有漏掉的文字时，extra 是空数组。
 - 页面里嵌着的图片中的小字、图标和装饰符号，不算漏掉的文字。"""
 
+# How a block is set. The program tells it from what it can measure (the room on both sides of a line, other lines
+# that share its middle or its end, the ground it stands on); where there is nothing of the kind, it took the line
+# for set at the left. The model sees the picture: it says it with every block, and the layout goes by its word
+# where that is "center" or "right" (render._where). Measured before it was built (2026-12-03, the user's plan,
+# step 4; five pages made for the purpose whose alignment is known for every line, a real request each): the
+# model said how 107 lines are set, all 107 rightly; of the 98 the program judges too it had 91 right.
+ALIGN_RULE = """
+
+补充规则（对齐方式）：
+- 每个块（blocks 和 extra 里的都算）再给出 align：这个块的文字在它所在的区域（卡片、按钮、单元格、一栏，或者整页）里是靠左（left）、居中（center）还是靠右（right）排的。按截图里看到的排法判断，不要按文字内容猜；多行的块看各行是左边对齐、中线对齐还是右边对齐。"""
+ALIGNMENTS = ("left", "center", "right")
+
 SCHEMA_EXTRA = {
     "type": "object",
     "properties": {
-        "blocks": SCHEMA["properties"]["blocks"],
+        "blocks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "line_ids": {"type": "array", "items": {"type": "integer"}},
+                    "translation": {"type": "string"},
+                    "align": {"type": "string", "enum": list(ALIGNMENTS)},
+                },
+                "required": ["line_ids", "translation", "align"],
+                "additionalProperties": False,
+            },
+        },
         "extra": {
             "type": "array",
             "items": {
@@ -133,8 +157,9 @@ SCHEMA_EXTRA = {
                         },
                     },
                     "translation": {"type": "string"},
+                    "align": {"type": "string", "enum": list(ALIGNMENTS)},
                 },
-                "required": ["lines", "translation"],
+                "required": ["lines", "translation", "align"],
                 "additionalProperties": False,
             },
         },
@@ -179,6 +204,7 @@ class Cancelled(Exception):
 class Block:
     line_ids: list
     translation: str
+    align: str = None  # how the model says the block is set: "left", "center", "right"; None when it does not say (see ALIGN_RULE)
 
 
 @dataclass
@@ -186,6 +212,7 @@ class Missed:
     """A block of text the OCR did not list, as the model names it (see EXTRA_RULES)."""
     lines: list  # [((left, top, right, bottom), the text as the model reads it), ...]: about where each line stands
     translation: str
+    align: str = None  # as Block.align
 
 
 @dataclass
@@ -615,8 +642,14 @@ def _blocks_from(items, lines, used):
                 ids.append(i)
         translation = str(item.get("translation") or "").strip()
         if translation:
-            blocks.append(Block(ids, translation))
+            blocks.append(Block(ids, translation, _said(item)))
     return blocks
+
+
+def _said(item):
+    """How the model says a block is set; None when it does not say, or says something else."""
+    word = item.get("align")
+    return word if isinstance(word, str) and word in ALIGNMENTS else None
 
 def _missed_from(items, size):
     """The blocks the model names beside those of the OCR's lines (EXTRA_RULES), as Missed. Only what can be a
@@ -641,7 +674,7 @@ def _missed_from(items, size):
         else:
             if translation and count + len(lines) <= MOST_EXTRA_LINES:
                 count += len(lines)
-                found.append(Missed(lines, translation))
+                found.append(Missed(lines, translation, _said(item)))
     return found
 
 
@@ -730,7 +763,7 @@ def _restore_blocks(blocks, table, masked):
         if missing:  # in the punctuation of the translation: Chinese and Japanese have brackets and a comma of their own
             wide = _HAN_OR_KANA.search(PLACEHOLDER_RE.sub("", b.translation))
             text += ("（" + "、".join(missing) + "）") if wide else (" (" + ", ".join(missing) + ")")
-        out.append(Block(b.line_ids, text))
+        out.append(Block(b.line_ids, text, getattr(b, "align", None)))
     return out
 
 
@@ -802,7 +835,7 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
     params = {
         "model": cfg.model,
         "max_tokens": 16000,
-        "system": system + (OWN_RULES if own else EXTRA_RULES if more else ""),
+        "system": system + (OWN_RULES if own else EXTRA_RULES if more else "") + (ALIGN_RULE if more else ""),
         "messages": [{
             "role": "user",
             "content": [_image_block(image), {"type": "text", "text": said}],
@@ -871,7 +904,7 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
         for m in _missed_from(data.get("extra") if isinstance(data, dict) else None, sent):
             placed = [((max(0, int(l * fx)), max(0, int(u * fy)), min(width, math.ceil(r * fx)), min(height, math.ceil(b * fy))), text)
                       for (l, u, r, b), text in m.lines]
-            extra.append(Missed(placed, PLACEHOLDER_RE.sub(lambda p: table.get(f"⟦{p.group(1)}⟧", p.group(0)), m.translation)))
+            extra.append(Missed(placed, PLACEHOLDER_RE.sub(lambda p: table.get(f"⟦{p.group(1)}⟧", p.group(0)), m.translation), m.align))
     if own and extra:
         blocks = []  # (the lines are the model's own; nothing is given by line numbers)
     if not blocks and not extra:

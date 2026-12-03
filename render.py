@@ -1113,7 +1113,8 @@ def _kinds_apart(block, by_id, sizes):
         said = [part for part in re.split(r"(?<=[。！？!?])\s*|(?<=\.)\s+", said[0]) if part.strip()]
     if len(kinds) < 2 or len(kinds) != len(said):
         return [block]
-    return [types.SimpleNamespace(line_ids=[m.id for m in rows], translation=text) for (_, rows), text in zip(kinds, said)]
+    return [types.SimpleNamespace(line_ids=[m.id for m in rows], translation=text, align=getattr(block, "align", None))
+            for (_, rows), text in zip(kinds, said)]
 
 
 def render_translation(img, lines, blocks, memo=None, lang="zh", parts=None, onto=None):
@@ -1174,7 +1175,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             continue
         key, members, beside, alone, moved, source, translation, tags = what
         cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra, right_x = _where(
-            img, px, lines, memo, key, members, beside, tags, translation)
+            img, px, lines, memo, key, members, beside, tags, translation, getattr(block, "align", None))
 
         translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
             lines, height, memo, key, block.line_ids, source, translation, rows, cover, pad, bold, source_size, area, label,
@@ -1302,7 +1303,7 @@ def _what(img, block, by_id, framed, memo):
     return key, members, beside, alone, moved, source, translation, tags
 
 
-def _where(img, px, lines, memo, key, members, beside, tags, text=None):
+def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=None):
     """The second step for a block: where its text stands in the picture and how it looks there (see _analyze; kept
     in memo, so that a picture drawn again is not measured again), and the room its translation may be written in.
 
@@ -1317,7 +1318,13 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None):
         the x its lines end at when it is set at the right, else None).
 
     text: the translation that is to be written (for the one case where the room depends on how long it is: a line
-    centred with one other line only, see _middle_of_two)."""
+    centred with one other line only, see _middle_of_two).
+    said: how the model says the block is set, "left", "center" or "right" (translator.ALIGN_RULE); None when it
+    does not say. It sees the picture, and where there is nothing to measure it is right where the program took the
+    block for set at the left (107 lines of 107 on five pages made for it, the program 91 of 98). So "center" and
+    "right" are taken: for a block the program found nothing for, and where the program says the one and the model
+    the other. Where the place is, is still measured here: the middle of the block's own text, the end of it.
+    "left" changes nothing: what was found by measuring stays."""
     if key not in memo:
         memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
     (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
@@ -1369,10 +1376,23 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None):
                 end = _at_right_end(px, img.size, [(x0, y0, x1, y1)], source_size, bold, members[0].text, bg)
             if end is not None:
                 area = (min(cover[0] + 1, span[0] + before), cover[2] - 1)
+        if said in ("center", "right") and left_of is None and right_of is None and not beside and not getattr(members[0], "frame", None):
+            if said == "center" and middle is None and (not centered or loose):
+                # about the middle of its own text, in the room there is on both sides of that alike
+                middle = (x0 + x1) / 2
+                half = max((x1 - x0) / 2, min(middle - span[0] - before, upto - after - middle))
+                area, centered, label, end = (round(middle - half), round(middle + half)), True, True, None
+            elif said == "right" and end is None:
+                centered, label, middle, end = False, False, None, x1
+                area = (min(cover[0] + 1, span[0] + before), cover[2] - 1)
     else:
         area, label, left_of, before, middle = (cover[0] + 1, cover[2] - 1), False, None, None, None
         # (a paragraph set at the right: its lines end at one place and begin at several, see _at_right_end)
         end = None if centered or beside else _at_right_end(px, img.size, _row_boxes(members), source_size, bold, None, bg)
+        if said == "center" and not centered and not beside:
+            centered, end = True, None
+        elif said == "right" and end is None and not beside:
+            centered, end = False, x1
     center_x = middle if middle is not None else (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
     extra = None
     if tags:  # what is carried along takes room in the line, and the room it stood in is free

@@ -160,8 +160,8 @@ named = [
     M([(off(true[2], (0, 0, 0, 0)), texts[2][2])], "又说了一遍"),                        # named twice
 ]
 taken = ocr_win.missed_lines(page, known, named)
-assert [text for _, text in taken] == ["已在三台设备上登录", "在所有设备上退出"], "taken: %r" % ([text for _, text in taken],)
-new = [l for lines, _ in taken for l in lines]
+assert [text for _, text, _ in taken] == ["已在三台设备上登录", "在所有设备上退出"], "taken: %r" % ([text for _, text, _ in taken],)
+new = [l for lines, _, _ in taken for l in lines]
 assert [l.id for l in new] == [2, 3] and [l.text for l in new] == [texts[2][2], texts[3][2]], new
 assert all(max(abs(a - c) for a, c in zip(l.box, box)) <= 1 for l, box in zip(new, (true[2], true[3]))), [l.box for l in new]
 print("3 OK of the lines the model named, those on ink that the OCR had not listed are taken, with numbers of their own, once")
