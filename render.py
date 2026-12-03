@@ -1264,8 +1264,10 @@ def _what(img, block, by_id, framed, memo):
              and getattr(m, "after", None) is None and getattr(m, "before", None) is not None]
     # ... and so is a small sign before a line that the OCR read as a character or two ("(7)" for a clock), when the
     # model takes it into the block with the line: it stays as the picture has it
+    # (not a number of the sentence, which the translation says too: see _said_again)
     marks += [m for m in members if m not in marks and len(m.text.strip()) <= 3 and sum(c.isalnum() for c in m.text) <= 1
-              and not getattr(m, "frame", None) and getattr(m, "after", None) is None and getattr(m, "before", None) in key]
+              and not getattr(m, "frame", None) and getattr(m, "after", None) is None and getattr(m, "before", None) in key
+              and not _said_again(m, members, block.translation)]
     if marks and len(marks) < len(members):
         members = [m for m in members if m not in marks]
     # what stands on the same row as the block's text without being of the block (see _analyze)
@@ -1301,6 +1303,26 @@ def _what(img, block, by_id, framed, memo):
     if not any(c.isalpha() for c in translation):
         return None
     return key, members, beside, alone, moved, source, translation, tags
+
+
+def _said_again(stretch, members, translation):
+    """Is a stretch of a character or two before a line, which looks like a small sign the OCR read as a character,
+    a number of the sentence after all?
+
+    "1 hour ago": the digit 1 is narrow and stands in as much room as any digit, so the gap after it is wide, and
+    the OCR's line is cut in two there, "1" and "hour ago" (ocr_win._stretches). Left as a sign, the 1 stayed in the
+    picture and the translation of the whole, "1 小时前", was written after it: "1 1 小时前".
+
+    A sign is not said by the translation; a number of the sentence is. The stretch is text when it is a number and
+    the translation says that number more often than the rest of the block's own text does: "1" before "hour ago"
+    with "1 小时前" or "还剩 1 天". Not "1" before "1 reply" with "1 条回复": that 1 is the line's own, and the
+    stretch a sign read as 1. A letter is left as it was: a ring before a word is read as O."""
+    number = "".join(c for c in stretch.text if c.isalnum())
+    if not number or not number.isascii() or not number.isdigit():
+        return False
+    alone = re.compile(r"(?<![0-9A-Za-z.,])%s(?![0-9A-Za-z]|[.,][0-9])" % re.escape(number))
+    rest = " ".join(m.text for m in members if m is not stretch)
+    return len(alone.findall(translation)) > len(alone.findall(rest))
 
 
 def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=None):
