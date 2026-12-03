@@ -1666,27 +1666,21 @@ def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left
 
 
 def _uneven(img, cover):
-    """Is the ground about a cover not of one colour: grained, as a photograph is, or going over from one colour to
-    another along the cover? Looked at in the lines of pixels just outside the cover, from each pixel to the next.
+    """Is the ground about a cover not of one colour: going over from one colour into another, or a photograph?
+    Told from the pixels just outside the cover, the ones the ground's colour is taken from (_colors): on a ground
+    of one colour nearly all of them are near that colour, and here fewer than half are.
 
-    A screenshot has ground of one colour: next to next is the same, but for the few places where something else
-    begins (the edge of a button, a letter of the line above), and there by a great deal at once. Grain is small
-    steps nearly everywhere. A ground that goes over into another colour is small steps one way, which add up."""
-    x0, y0, x1, y1 = cover
-    steps, pairs = [0] * 256, 0
-    for box in ((x0, y0 - 1, x1, y0), (x0, y1, x1, y1 + 1), (x0 - 1, y0, x0, y1), (x1, y0, x1 + 1, y1)):
-        if box[0] < 0 or box[1] < 0 or box[2] > img.width or box[3] > img.height or box[2] - box[0] + box[3] - box[1] < 4:
-            continue
-        strip = img.crop(box)
-        w, h = strip.size
-        a, b = (strip.crop((0, 0, w - 1, 1)), strip.crop((1, 0, w, 1))) if h == 1 else (strip.crop((0, 0, 1, h - 1)), strip.crop((0, 1, 1, h)))
-        red, green, blue = ImageChops.difference(a, b).split()
-        for value, count in enumerate(ImageChops.lighter(ImageChops.lighter(red, green), blue).histogram()):
-            steps[value] += count
-            pairs += count
-    if pairs < 40:
+    A page of one colour that was saved as a JPEG is of one colour still. Every letter of it has a rim and a ripple
+    round it, some pixels wide, and from one pixel to the next the ground is never quite the same (that was how
+    this was told at first, and nearly every line of such a page was taken for uneven: the strokes were taken out,
+    the rims stayed, and each word left a faint print where painting the place over leaves none). But the pixels
+    round the cover are all within a few steps of one colour. So are those round a line that has other text close
+    above or below it, but for the letters themselves."""
+    ring = _ring_pixels(img, cover)
+    if len(ring) < 24:
         return False
-    return sum(steps[3:]) > 0.3 * pairs or sum(value * steps[value] for value in (1, 2, 3, 4)) >= max(24, 0.2 * pairs)
+    ground = _median_color(ring)
+    return sum(1 for p in ring if max(abs(p[0] - ground[0]), abs(p[1] - ground[1]), abs(p[2] - ground[2])) <= 6) < 0.5 * len(ring)
 
 
 def _without_text(img, cover, bg, fg, size):
@@ -1697,11 +1691,18 @@ def _without_text(img, cover, bg, fg, size):
     them (a photograph that was sharpened has a dark rim round every pale letter; taken for the ground, that rim
     left a dark shadow of each word). Not quite the middle one of the colours there, but a little to the side away
     from the text, for where the letters stand close. Where the picture is away from that ground by more than the
-    ground's own grain, there is a stroke or its rim: those pixels, and one round them for the soft edge, are
-    given the ground. No other pixel is touched: what stood between and about the letters stands there still."""
+    ground's own grain, there is a stroke or its rim: those pixels, and a few round them for the soft edge (more
+    on a ground with grain, where the edge of a letter is soft), are given the ground. No other pixel is touched:
+    what stood between and about the letters stands there still.
+
+    The ground is looked for in the cover and half a line round it. Further out, text in a small box of its own
+    colour is given the colour of the page about the box; nearer, the letters of the line above or below, which
+    stand at the very edge of what is looked at, are taken for the ground there (a pale smudge on the
+    photograph this was made for)."""
     x0, y0, x1, y1 = cover
     reach = 2 * round(0.6 * size) + 1
-    box = (max(0, x0 - reach), max(0, y0 - reach), min(img.width, x1 + reach), min(img.height, y1 + reach))
+    about = max(2, round(0.5 * size))
+    box = (max(0, x0 - about), max(0, y0 - about), min(img.width, x1 + about), min(img.height, y1 + about))
     region = img.crop(box)
     pale = _luminance(fg) > _luminance(bg)
     # (the ground is found on a copy made smaller: it is what a whole neighbourhood has, nothing fine is lost, and
@@ -1725,7 +1726,8 @@ def _without_text(img, cover, bg, fg, size):
     # (A ground with no grain at all is of one colour after all, a screenshot whose text stands close to other text:
     # there every pixel that is not the ground is taken, and what comes out is what painting the place over with
     # the ground's colour gives, to the pixel.)
-    marks = away.point(lambda v: 255 if v > (max(6, 2.5 * grain + 4) if grain else 0) else 0).filter(ImageFilter.MaxFilter(3))
+    rim = 2 * max(1, round(0.12 * size)) + 1 if grain else 3
+    marks = away.point(lambda v: 255 if v > (max(6, 2.5 * grain + 4) if grain else 0) else 0).filter(ImageFilter.MaxFilter(rim))
     # (on a ground with grain the edge of what is given is made soft; on one colour it is left sharp, or a pixel
     # at the edge would keep a trace of the letter)
     clean = Image.composite(ground, region, marks.filter(ImageFilter.GaussianBlur(0.6)) if grain else marks)

@@ -20,6 +20,12 @@ back he said: "it has bars, and it is slanted; laid out as the original, should 
    is). A better cover would still be a cover (the user: "to cover it is to hide behind a leaf; it does not
    solve the problem"). On a ground that is not of one colour the strokes of the text are taken out and nothing
    else is touched: what stood between and around the letters stands there still.
+6. A page of one colour that was saved as a JPEG, sharpened as phones and sites do it, is still a page of one
+   colour: every letter has a rim and a ripple round it, some pixels wide, and that is all. Taking the strokes
+   out of such a page (5.) left the rims standing, a faint print of every word, where painting the place over had
+   left nothing (measured by the other conversation on its yardstick, 2026-12-03: of 443 such lines 209 showed a
+   patch, 5 before). Whether a ground is of one colour is told from the pixels the ground's colour is taken
+   from: most of them near that colour, and it is.
 4. That slant is told from the words of the lines, when line after line runs off the level the same way. Not from
    what the engine says the text is turned by: of a straight screenshot it often says a few degrees
    (ocr_win._lines_from), and of this photograph it said none.
@@ -178,4 +184,39 @@ for line in lines:
     assert mean <= 5 and worst <= 30, "where %r stood the ground is not the ground any more: away from the translation's own letters it differs from the bare ground by %.1f on average (5 is let pass) and by %d at the 99th of a hundred (30 is let pass)" % (
         line.text, mean, worst)
 print("5 OK on a ground that is not of one colour the strokes of the source are taken out and the ground is left: no bar")
+
+# 6 ---- one colour, saved as a sharpened JPEG: the place of the text comes out as clean as painting it over leaves it
+import io
+
+
+def saved(img):
+    """The picture as a phone or a site would have saved it: sharpened, then a JPEG."""
+    held = io.BytesIO()
+    img.filter(ImageFilter.UnsharpMask(2, 80, 0)).save(held, "JPEG", quality=70)
+    return Image.open(held).convert("RGB")
+
+
+PAGE, DARK_INK = (250, 250, 248), (34, 34, 38)
+words = ["Weekend market opens at nine", "Your order has shipped", "Read the rules first", "Posted three days ago by the editor",
+         "Search results for travel", "Limited offer"]
+plain, PITCH = F(14, 400, "Segoe UI"), 22            # (small text in close lines: the rims of one line reach the next)
+bare = saved(Image.new("RGB", (900, 300), PAGE))
+img = saved(gdi_text.draw(Image.new("RGB", (900, 300), PAGE), [(60, 60 + PITCH * i, text, plain, DARK_INK) for i, text in enumerate(words)]))
+lines = []
+for i, text in enumerate(words):
+    alone = gdi_text.draw(Image.new("RGB", (900, 300), PAGE), [(60, 60 + PITCH * i, text, plain, DARK_INK)])
+    lines.append(OcrLine(i, text, ImageChops.difference(alone, Image.new("RGB", (900, 300), PAGE)).getbbox()))
+out = render.render_translation(img, lines, [NS(line_ids=[i], translation="好") for i in range(len(words))], {}, lang="zh")
+written = out.convert("L").point(lambda v: 255 if v < 150 else 0).filter(ImageFilter.MaxFilter(7))     # (the translation and a little round it)
+shown = []
+for line in lines:
+    x0, y0, x1, y1 = line.box
+    area = (x0 + 40, y0 - 2, x1 + 2, y1 + 2)                 # (the translation, one character, stands at the line's beginning)
+    off = ImageChops.difference(out.crop(area), bare.crop(area)).convert("L")
+    values = [v for v, new in zip(off.getdata(), written.crop(area).getdata()) if not new]
+    # (painted over with the page's colour, no pixel of the place is more than 4 off the bare page, saved the same way)
+    if max(values) > 8:
+        shown.append("%r: the worst pixel of its place is %d off the bare page, %d pixels are more than 6 off" % (line.text, max(values), sum(1 for v in values if v > 6)))
+assert not shown, "on a page of one colour that was saved as a JPEG, the text leaves a print where it stood: " + "; ".join(shown)
+print("6 OK a page of one colour saved as a sharpened JPEG: no print of the text is left where it stood")
 print("OK")
