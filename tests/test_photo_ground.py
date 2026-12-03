@@ -11,13 +11,22 @@ back he said: "it has bars, and it is slanted; laid out as the original, should 
    no room at all. A line with no room about it begins where it began.
 2. A label in a button that lies on such a ground has room of the button's colour about it, and stays in the
    middle of the button.
+3. Text that is not level. The photograph was taken a degree off, and the OCR's box of a line holds the whole run
+   of its slant: 26 px high for text of 17. The size was measured from that, 25 px where the lines stand 23 apart,
+   and the translations lay one over the other. The OCR tells how far the text of a picture runs off the level
+   (OcrLine.slant), and the size is measured as of the line when it is level.
+4. That slant is told from the words of the lines, when line after line runs off the level the same way. Not from
+   what the engine says the text is turned by: of a straight screenshot it often says a few degrees
+   (ocr_win._lines_from), and of this photograph it said none.
 
 No request and no OCR: the lines are given as the OCR gives them, with boxes that hug the text drawn here."""
+import math
 import random
 from types import SimpleNamespace as NS
 from _app import APP
 from PIL import Image, ImageChops, ImageDraw
 import gdi_text
+import ocr_win
 import render
 from ocr_win import OcrLine
 
@@ -73,4 +82,62 @@ lines = [OcrLine(0, "Save changes", box_of(x, 132, "Save changes", label))]
 got = begins(img, lines, {0: "保存"})
 assert abs(got[0][1] - 190) <= 3, "a label in a button on a ground with noise is set about %.1f, the middle of the button is 190 (it begins at %.1f)" % (got[0][1], got[0][0])
 print("2 OK a label in a button that lies on such a ground stays in the middle of the button")
+
+# 3 ---- text that is not level: the size is that of the text, not of the box that holds its slant
+DARK, DEGREES = (30, 30, 34), 2.0
+font = F(22)
+
+
+def tilted(size, items, degrees):
+    """(the picture, the lines as the OCR gives them): text drawn level, the whole turned clockwise by so much."""
+    turn = lambda im: im.rotate(-degrees, resample=Image.BICUBIC, fillcolor=DARK) if degrees else im
+    img = turn(gdi_text.draw(Image.new("RGB", size, DARK), [(x, base, text, font, PALE) for x, base, text in items]))
+    lines = []
+    for i, (x, base, text) in enumerate(items):
+        alone = turn(gdi_text.draw(Image.new("RGB", size, DARK), [(x, base, text, font, PALE)]))
+        box = ImageChops.difference(alone, Image.new("RGB", size, DARK)).point(lambda v: 255 if v > 60 else 0).getbbox()
+        lines.append(OcrLine(i, text, box, slant=math.tan(math.radians(degrees)) if degrees else 0.0))
+    return img, lines
+
+
+def sizes_and_rows(img, lines):
+    parts = []
+    render.render_translation(img, lines, [NS(line_ids=[i], translation=t) for i, t in enumerate(SAID)], {}, lang="zh", parts=parts)
+    return [part["lines"][0][3].size for part in parts], [part["lines"][0][1] for part in parts]
+
+
+items = [(60, 120 + 30 * i, text) for i, text in enumerate(SOURCES)]
+level_img, level_lines = tilted((900, 320), items, 0)
+level_sizes, _ = sizes_and_rows(level_img, level_lines)
+img, lines = tilted((900, 320), items, DEGREES)
+assert all((l.box[3] - l.box[1]) - (k.box[3] - k.box[1]) >= 5 for l, k in zip(lines, level_lines)), "(the boxes do not hold a slant: nothing is checked) %r, level %r" % (
+    [l.box for l in lines], [k.box for k in level_lines])
+sizes, rows = sizes_and_rows(img, lines)
+assert all(abs(a - b) <= 2 for a, b in zip(sizes, level_sizes)), "text that is %.1f degrees off the level is written in sizes %r; the same text when it is level in %r" % (
+    DEGREES, sizes, level_sizes)
+assert all(b - a >= max(sizes) for a, b in zip(rows, rows[1:])), "the lines lie one over the other: written in %r px on baselines %r" % (sizes, [round(r, 1) for r in rows])
+print("3 OK text a degree off the level is written as big as when it is level (%r), and no line lies over the next" % (sizes,))
+
+# 4 ---- the slant is told only when the words of the lines show it
+def words(left, top, slope, widths=(70, 30, 44, 26, 62, 58, 80), height=20):
+    """The boxes of the words of one line that runs off the level by `slope` (some words a little higher or deeper, as words are)."""
+    boxes, x = [], left
+    for n, w in enumerate(widths):
+        y = top + slope * (x - left) + (1, 0, 2, 0, 1, 0, 2)[n % 7]
+        boxes.append((round(x), round(y), round(x + w), round(y + height + (0, 3, 0, 4, 0, 0, 3)[n % 7])))
+        x += w + 14
+    return boxes
+
+
+off = math.tan(math.radians(1.2))
+seen = ocr_win._slant([words(40, 60 + 30 * k, off) for k in range(3)])
+assert abs(seen - off) <= 0.006, "three lines that run 1.2 degrees off the level: the slant is told as %.4f, it is %.4f" % (seen, off)
+seen = ocr_win._slant([words(40, 60 + 30 * k, -off) for k in range(3)])
+assert abs(seen + off) <= 0.006, "three lines that run 1.2 degrees off the level, upwards: the slant is told as %.4f, it is %.4f" % (seen, -off)
+assert ocr_win._slant([words(40, 60 + 30 * k, 0.0) for k in range(3)]) == 0.0, "level text is told as slanted"
+assert ocr_win._slant([words(40, 60 + 30 * k, 0.003) for k in range(3)]) == 0.0, "text a sixth of a degree off the level is told as slanted"
+assert ocr_win._slant([words(40, 60, off, widths=(70, 30))]) == 0.0, "two words are told as a slant"
+assert ocr_win._slant([words(40, 60, off, widths=(70, 30, 44))]) == 0.0, "one line of three words is enough to tell a slant"
+assert ocr_win._slant([words(40, 60, off), words(40, 90, -off), words(40, 120, 0.0), words(40, 150, -off)]) == 0.0, "lines that run off the level each another way are told as one slant"
+print("4 OK the slant of the text is told when line after line shows it; not of level text, of too little text, or of lines that do not agree")
 print("OK")

@@ -322,6 +322,47 @@ def _ink_rows(img, box):
     return min(y0 + 1, y1 - 1), max(y1 - 1, y0 + 1)
 
 
+def _level(img, line, ink):
+    """The rows the ink of a line takes at the middle of the line, when the text of the picture is not level (a
+    photograph of a screen: ocr_win._slant); `ink` (what _ink_rows found in its box) for a line of level text, and
+    for one too short for its slant to count.
+
+    From its first word to its last such a line runs down, or up, by its slant times its length, and the rows that
+    hold all of its ink are that many more than its text is high: 26 for text of 17, on a line 350 px long that is
+    a degree off. Its size was measured from that, bigger than the lines stand apart, and the translations lay one
+    over the other. Here the part of the picture that holds the line is set level (each column moved up or down
+    by as much as the line has run off at it), and the rows of ink are looked for again: those about the middle,
+    which are the line's own (in the corners of such a box stands ink of the lines above and below). When they
+    cannot be told apart from those, half of the run is taken off the box above and half below."""
+    slant = getattr(line, "slant", 0.0) or 0.0
+    x0, y0, x1, y1 = line.box
+    run = abs(slant) * (x1 - x0)
+    if run < 2:
+        return ink
+    top, bottom = max(0, y0 - 2), min(img.height, y1 + 2)
+    region = img.crop((x0, top, x1, bottom))
+    w, h = region.size
+    background = tuple(int(v) for v in ImageStat.Stat(region).median)
+    flat = region.transform((w, h), Image.AFFINE, (1, 0, 0, slant, 1, -slant * w / 2), resample=Image.BILINEAR, fillcolor=background)
+    r, g, b = ImageChops.difference(flat, Image.new("RGB", (w, h), background)).split()
+    diff = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    strongest = diff.getextrema()[1]
+    if strongest >= 40:
+        data = diff.point(lambda v: 255 if v > strongest * 0.35 else 0).tobytes()
+        inked = [0 < data.count(bytes([255]), row * w, (row + 1) * w) <= 0.8 * w for row in range(h)]
+        middle = min((row for row in range(h) if inked[row]), key=lambda row: abs(row - h / 2), default=None)
+        if middle is not None:
+            first = last = middle
+            while first > 0 and inked[first - 1]:
+                first -= 1
+            while last < h - 1 and inked[last + 1]:
+                last += 1
+            if first > 0 and last < h - 1 and last - first >= 4:
+                return top + first, top + last + 1
+    # (the box itself, which is all the words of the line: its height is that of the text and the run together)
+    return (y0 + run / 2, y1 - run / 2) if y1 - y0 - run >= 5 else ink
+
+
 def _script(text):
     """"cjk", "latin" or "other", by the letters in the text."""
     letters = [c for c in text if c.isalpha()]
@@ -1157,7 +1198,7 @@ def _begin(img, lines, memo, afresh):
     ("carried", "drawn"), how small text of each size had to be made ("caps", "capped"), where single lines now
     end and begin ("ends", "begins"). The steps add what they measure for a block under the block's line ids."""
     if "sizes" not in memo:
-        ink = {l.id: _ink_rows(img, l.box) for l in lines}
+        ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
         memo["sizes"] = _row_sizes(lines, ink)
         memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
         # A line that begins with a sign the OCR read into it ("O Reply") is measured from where its own text begins:

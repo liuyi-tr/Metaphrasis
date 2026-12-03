@@ -19,6 +19,7 @@ class OcrLine:
     frame: tuple = None  # the small frame it stands in by itself beside other text (a tag, a key): its box; else None
     after: int = None    # the id of the stretch just before it on the same row of the picture, if there is one
     before: int = None   # ... and of the one just after it
+    slant: float = 0.0   # how far the text of the picture runs off the level: pixels down for a pixel to the right (see _slant)
 
 
 def _engine_for(prefix):
@@ -91,7 +92,7 @@ def _lines_from(result, factor, img):
         mx, my = cx + x * cos - y * sin, cy + x * sin + y * cos
         return mx - r.width / 2, my - r.height / 2, mx + r.width / 2, my + r.height / 2
 
-    lines = []
+    lines, rows = [], []
     for line in result.lines:
         rects = [straight(w.bounding_rect) for w in line.words]
         text = line.text.strip()
@@ -99,6 +100,7 @@ def _lines_from(result, factor, img):
             continue
         boxes = [(max(0, math.floor(r[0] / factor)), max(0, math.floor(r[1] / factor)),
                   min(img.width, math.ceil(r[2] / factor)), min(img.height, math.ceil(r[3] / factor))) for r in rects]
+        rows.append(boxes)
         row = []
         for text, part, frame in _stretches([w.text for w in line.words], boxes, text, _frames(img, boxes)):
             x0, y0, x1, y1 = min(b[0] for b in part), min(b[1] for b in part), max(b[2] for b in part), max(b[3] for b in part)
@@ -107,7 +109,52 @@ def _lines_from(result, factor, img):
         for a, b in zip(row, row[1:]):
             a.before, b.after = b.id, a.id
         lines += row
+    slant = _slant(rows)
+    for line in lines:
+        line.slant = slant
     return lines
+
+
+def _slant(rows):
+    """How far the text of a picture runs off the level: pixels down for each pixel to the right. 0.0 for level text,
+    which is every screenshot.
+
+    A photograph of a screen is seldom level, and the box of a line (all its words together) then holds the whole
+    run of the slant: 26 px high for text of 17, on a line 350 px long that is a degree off. What is measured from
+    the height of a line goes wrong with that (the size of its text: render._begin).
+
+    rows: the boxes of the words of each line, where they stand in the picture. What the engine says the text is
+    turned by is of no use here: of a straight screenshot it often says a few degrees (see _lines_from), and of
+    the photograph this was written for, a degree off, it said none. The words show it: in a line of three words
+    or more their middles run off the level, the same way and by about as much in line after line. Told only then:
+    - there is enough to go by (a line of six words, or two lines of four);
+    - the lines run off by half a degree or more (under that nothing needs doing) and by seven at most (beyond
+      that the boxes of the words say little about their line);
+    - three quarters of the text, by length, runs off as the middle one of the lines does, within a little.
+    Words stand a pixel or two higher or deeper by the letters they have; that is why a line counts by the middle
+    one of all the pairs of its words that stand well apart."""
+    seen = []                                          # (how far each line runs off, how long it is, how many words)
+    for boxes in rows:
+        if len(boxes) < 3:
+            continue
+        height = sorted(b[3] - b[1] for b in boxes)[len(boxes) // 2]
+        middles = [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in boxes]
+        pairs = sorted((q[1] - p[1]) / (q[0] - p[0]) for i, p in enumerate(middles) for q in middles[i + 1:] if q[0] - p[0] >= 3 * height)
+        if pairs:
+            seen.append((pairs[len(pairs) // 2], middles[-1][0] - middles[0][0], len(boxes)))
+    if sum(n - 2 for _, _, n in seen) < 4:
+        return 0.0
+    seen.sort()
+    whole = sum(w for _, w, _ in seen)
+    run = 0
+    for slope, w, _ in seen:                           # (the middle one of them, each counting for as much as it is long)
+        run += w
+        if run >= whole / 2:
+            break
+    if not 0.008 <= abs(slope) <= 0.12:
+        return 0.0
+    alike = sum(w for s, w, _ in seen if s * slope > 0 and abs(s - slope) <= max(0.006, 0.5 * abs(slope)))
+    return slope if alike >= 0.75 * whole else 0.0
 
 
 APART = 0.5  # of the line's height: a gap this wide between two words of a line is no space between words
