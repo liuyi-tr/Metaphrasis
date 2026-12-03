@@ -4,7 +4,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageFilter, ImageStat
 from winrt.windows.globalization import Language
 from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
 from winrt.windows.media.ocr import OcrEngine
@@ -500,6 +500,154 @@ def _ink_lines(img):
             if right - left >= tall:
                 found.append((left, top, right, top + tall))
     return found
+
+
+# ---- text the OCR did not list: where the model says it stands, set on the ink that is there ----------------------
+# (The thought is the user's, of 2026-12-03: find where the text is ourselves, by its ink. The code is the other
+# conversation's, which measured it on the boxes a model gave for 41 lines of six public pages: off by 2 pixels at
+# the middle and 16 at the worst as given; 0 and 1 once set on the ink, and never further off than before.)
+_INK = 36        # how far from its ground a pixel is, at least, to be ink (the furthest of its three colours)
+_CELL = 4        # the ground is worked out on a picture this many times smaller ...
+_AROUND = 9      # ... from this many of its pixels round each
+_RUN = re.compile(b"\xff+")
+
+
+def _ground(img):
+    """The ground under every pixel: what there is most of near it. A picture _CELL times smaller; of the lightest
+    and the darkest near a place, the one nearer what is in the middle there."""
+    w, h = img.size
+    small = (max(1, w // _CELL), max(1, h // _CELL))
+    middle = ImageFilter.MedianFilter(_AROUND)
+    avg = img.resize(small, Image.BOX).filter(middle)
+    top = img.filter(ImageFilter.MaxFilter(5)).resize(small, Image.NEAREST).filter(middle)
+    low = img.filter(ImageFilter.MinFilter(5)).resize(small, Image.NEAREST).filter(middle)
+    bands = []
+    for a, t, l in zip(avg.split(), top.split(), low.split()):
+        further = ImageChops.subtract(ImageChops.difference(t, a), ImageChops.difference(l, a))
+        bands.append(Image.composite(l, t, further.point(lambda v: 255 if v > 0 else 0)))
+    return Image.merge("RGB", bands)
+
+
+def ink_mask(img):
+    """The ink of a picture: 255 where a pixel is not its ground, 0 elsewhere. Where two grounds meet (the edge of a
+    card, of a button) a pixel is ground when it is either of them, so an edge leaves no line of ink; and long
+    thin rules are taken out (a run of more than 150 pixels lying flat, of more than 50 standing up): text has
+    gaps."""
+    img = img.convert("RGB")
+    w, h = img.size
+    small = _ground(img)
+    lo = small.filter(ImageFilter.MinFilter(3)).resize(img.size, Image.NEAREST)
+    hi = small.filter(ImageFilter.MaxFilter(3)).resize(img.size, Image.NEAREST)
+    r, g, b = ImageChops.lighter(ImageChops.subtract(img, hi), ImageChops.subtract(lo, img)).split()
+    mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > _INK else 0)
+    data = mask.tobytes()
+    out = bytearray(data)
+    for y in range(h):
+        for m in _RUN.finditer(data, y * w, (y + 1) * w):
+            if m.end() - m.start() > 150:
+                out[m.start():m.end()] = bytes(m.end() - m.start())
+    turned = mask.transpose(Image.TRANSPOSE).tobytes()  # (its rows are the picture's columns, h long)
+    for x in range(w):
+        for m in _RUN.finditer(turned, x * h, (x + 1) * h):
+            if m.end() - m.start() > 50:
+                for y in range(m.start() - x * h, m.end() - x * h):
+                    out[y * w + x] = 0
+    return Image.frombytes("L", (w, h), bytes(out))
+
+
+def _runs(flags, gap):
+    """The stretches of a row of yes and no that are yes, as (begin, end); a gap of no more than `gap` is bridged."""
+    out, i, n = [], 0, len(flags)
+    while i < n:
+        if not flags[i]:
+            i += 1
+            continue
+        a = b = i
+        j, g = i + 1, 0
+        while j < n and g <= gap:
+            if flags[j]:
+                b, g = j, 0
+            else:
+                g += 1
+            j += 1
+        out.append((a, b + 1))
+        i = b + 1
+    return out
+
+
+def settle(mask, box):
+    """A box that is about where a line of text stands, set on the ink that is really there: (left, top, right,
+    bottom), or None when there is no ink. mask: ink_mask of the picture.
+
+    The rows first: of the inked rows on and a little above and below the box, the stretch that shares most with
+    the box. Then the columns of those rows, from two line heights before the box to as far after it: the stretches
+    of ink that reach into the box, words standing no further apart than 0.45 of the height."""
+    W, H = mask.size
+    l, t, r, b = (int(round(v)) for v in box)
+    l, t, r, b = max(0, l), max(0, t), min(W, r), min(H, b)
+    if r - l < 2 or b - t < 2:
+        return None
+    h = b - t
+    above = max(3, h // 3)
+    y0, y1 = max(0, t - above), min(H, b + above)
+    w = r - l
+    data = mask.crop((l, y0, r, y1)).tobytes()
+    rows = [data.find(b"\xff", y * w, (y + 1) * w) >= 0 for y in range(y1 - y0)]
+    share = lambda ab: min(ab[1], b - y0) - max(ab[0], t - y0)
+    on = [ab for ab in _runs(rows, 2) if share(ab) > 0]
+    if not on:
+        return None
+    best = max(on, key=share)
+    top, bottom = y0 + best[0], y0 + best[1]
+    tall = bottom - top
+    beside = max(8, 2 * tall)
+    x0, x1 = max(0, l - beside), min(W, r + beside)
+    columns = mask.crop((x0, top, x1, bottom)).resize((x1 - x0, 1), Image.BOX).tobytes()
+    reach = [ab for ab in _runs([c > 0 for c in columns], max(2, int(0.45 * tall))) if ab[1] > l - x0 and ab[0] < r - x0]
+    if not reach:
+        return None
+    return x0 + reach[0][0], top, x0 + reach[-1][1], bottom
+
+
+def missed_lines(img, lines, reported):
+    """The text the OCR did not list and the model named (translator.EXTRA_RULES), as lines to draw:
+    [(the lines of a block, its translation), ...]. lines: what the OCR listed. reported: the model's blocks, each
+    with .lines [((left, top, right, bottom), text), ...] and .translation.
+
+    Each line is set on the ink that is there (settle). A block is taken only when every line of it stands on ink,
+    on none of the lines that are there already (the OCR's, or one taken before it: named twice), and is not cut
+    through by the top or the bottom of the picture (half a line cannot be read for sure). The new lines are
+    numbered on from the OCR's."""
+    mask = ink_mask(img)
+    height = img.size[1]
+    there = [l.box for l in lines]
+    number = max((l.id for l in lines), default=-1) + 1
+
+    def listed(box, boxes):  # is half of it or more, from left to right, covered by lines on its row?
+        x0, y0, x1, y1 = box
+        spans = sorted((max(x0, o[0]), min(x1, o[2])) for o in boxes
+                       if 2 * (min(y1, o[3]) - max(y0, o[1])) >= max(1, min(y1 - y0, o[3] - o[1])))
+        total, upto = 0, x0
+        for a, b in spans:
+            if b > max(a, upto):
+                total += b - max(a, upto)
+                upto = b
+        return 2 * total >= max(1, x1 - x0)
+
+    taken = []
+    for block in reported:
+        new = []
+        for box, text in block.lines:
+            at = settle(mask, box)
+            if at is None or at[1] <= 0 or at[3] >= height or listed(at, there + [n.box for n in new]):
+                new = None
+                break
+            new.append(OcrLine(number + len(new), text, at))
+        if new:
+            number += len(new)
+            there += [n.box for n in new]
+            taken.append((new, block.translation))
+    return taken
 
 
 def where_text_is(img, lines):

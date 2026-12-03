@@ -1213,6 +1213,15 @@ def _begin(img, lines, memo, afresh):
             baselines = _row_baselines(measured, ink, sizes)
             for i in signed:
                 memo["sizes"][i], memo["baselines"][i] = sizes[i], baselines[i]
+    elif any(l.id not in memo["sizes"] for l in lines):
+        # lines that have come to the picture since it was measured (text the OCR left out: ocr_win.missed_lines):
+        # they are measured among all its lines; what was measured before stays as it is
+        ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
+        sizes = _row_sizes(lines, ink)
+        baselines = _row_baselines(lines, ink, sizes)
+        for l in lines:
+            if l.id not in memo["sizes"]:
+                memo["sizes"][l.id], memo["baselines"][l.id] = sizes[l.id], baselines[l.id]
     if afresh or "carried" not in memo:  # a picture begun afresh: nothing has been carried or written in it yet
         memo["carried"] = {}  # framed tags carried along with a block as pictures: {line id: how far it was moved}
         memo["drawn"] = set()  # ... and those written out as text where they stand

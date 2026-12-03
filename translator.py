@@ -6,7 +6,7 @@ import logging
 import re
 import time
 import types
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import anthropic
 import httpx2
@@ -96,6 +96,53 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
+# Text the OCR left out. The OCR does not list every line of a picture (small pale text on a dark ground, a word
+# beside a picture, a line at the edge), and only what it lists was translated: the rest stayed in the picture as
+# it was, among the translated lines. The model sees the picture, so it is asked to name those lines as well: about
+# where each stands, what it says, and the translation of the block. Where they really stand is found by their ink
+# (ocr_win.missed_lines). Measured by the other conversation on six public pages (2026-12-03, tools/local/gap): of
+# 249 lines, 219 were reached without this rule and 235 with it, none made up; the answer takes longer for it (the
+# model looks the picture over for what is missing). Asked of Claude only, with the picture, and only when the OCR
+# listed lines at all: with other services it has not been measured.
+EXTRA_RULES = """
+
+补充规则（OCR 没有列出的文字）：
+- 截图里清楚可见、但上面任何一行 OCR 的位置都没有覆盖到的文字（OCR 漏掉的行；或者那一片的 OCR 行明显是乱码、和截图里的文字对不上），也要翻译：放进 extra 数组，不要放进 blocks。
+- extra 的每一项是一个块：lines 列出这个块里的每一个视觉行（一行一项），给出它在截图里的像素位置 left、top、right、bottom（紧贴这一行文字的四边）和这一行的原文 text（照截图原样写，不翻译）；translation 是整个块的译文。分组和翻译的要求与 blocks 相同。
+- 已经被某一行 OCR 覆盖到的文字，不要重复放进 extra。没有漏掉的文字时，extra 是空数组。
+- 页面里嵌着的图片中的小字、图标和装饰符号，不算漏掉的文字。"""
+
+SCHEMA_EXTRA = {
+    "type": "object",
+    "properties": {
+        "blocks": SCHEMA["properties"]["blocks"],
+        "extra": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"left": {"type": "integer"}, "top": {"type": "integer"}, "right": {"type": "integer"},
+                                           "bottom": {"type": "integer"}, "text": {"type": "string"}},
+                            "required": ["left", "top", "right", "bottom", "text"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "translation": {"type": "string"},
+                },
+                "required": ["lines", "translation"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["blocks", "extra"],
+    "additionalProperties": False,
+}
+MOST_EXTRA_LINES = 120  # (an answer gone wrong may name any number of them)
+
 
 class TranslateError(Exception):
     def __init__(self, message, open_config=False):
@@ -118,12 +165,20 @@ class Block:
 
 
 @dataclass
+class Missed:
+    """A block of text the OCR did not list, as the model names it (see EXTRA_RULES)."""
+    lines: list  # [((left, top, right, bottom), the text as the model reads it), ...]: about where each line stands
+    translation: str
+
+
+@dataclass
 class Result:
     blocks: list
     source_text: str
     translation_text: str
     first_text_seconds: float = 0.0  # seconds from request to first text
     usage: object = None  # token usage, for cost estimates
+    extra: list = field(default_factory=list)  # the blocks the OCR did not list (Missed): not drawn or shown until their ink is found
 
 
 _client_cache = None
@@ -539,6 +594,31 @@ def _blocks_from(items, lines, used):
             blocks.append(Block(ids, translation))
     return blocks
 
+def _missed_from(items, size):
+    """The blocks the model names beside those of the OCR's lines (EXTRA_RULES), as Missed. Only what can be a
+    line of the picture is taken: four numbers that make a box in it (one that runs a little over the edge is cut
+    to the picture), and a translation. A block with one line that is none is left out whole."""
+    width, height = size
+    found, count = [], 0
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("lines"), list) or not item["lines"]:
+            continue
+        translation = str(item.get("translation") or "").strip()
+        lines = []
+        for line in item["lines"]:
+            sides = [line.get(k) for k in ("left", "top", "right", "bottom")] if isinstance(line, dict) else []
+            if len(sides) != 4 or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) > 1e6 for v in sides):
+                break
+            left, top = max(0, min(width, round(sides[0]))), max(0, min(height, round(sides[1])))
+            right, bottom = max(0, min(width, round(sides[2]))), max(0, min(height, round(sides[3])))
+            if right - left < 3 or bottom - top < 3:
+                break
+            lines.append(((left, top, right, bottom), str(line.get("text") or "").strip()))
+        else:
+            if translation and count + len(lines) <= MOST_EXTRA_LINES:
+                count += len(lines)
+                found.append(Missed(lines, translation))
+    return found
 
 
 def _parse(resp, lines):
@@ -546,13 +626,17 @@ def _parse(resp, lines):
         raise TranslateError(t("安全过滤拒绝了这段内容（多半是误判，常见于提到密钥、密码、账号的文字）。\n换个范围框选，避开那几行再试。"))
     if resp.stop_reason == "max_tokens":
         raise TranslateError(t("截图里的文字太多，译文被截断了，请分成几次框选。"))
+    return _blocks_from(_answer(resp).get("blocks", []), lines, set())
+
+
+def _answer(resp):
+    """What the model answered, as the object it is asked for."""
     texts = [b.text for b in resp.content if b.type == "text"]
     try:
-        data = json.loads(_strip_fences(texts[-1]) if texts else "")
+        return json.loads(_strip_fences(texts[-1]) if texts else "")
     except json.JSONDecodeError as e:
         log.error("Unparseable response (%d chars)", len(texts[-1]) if texts else 0)
         raise TranslateError(t("模型返回的格式不正确，请重试。")) from e
-    return _blocks_from(data.get("blocks", []), lines, set())
 
 
 def source_text(lines, blocks):
@@ -672,16 +756,19 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
 
     masked, table = (list(lines), {}) if unreliable else _mask_lines(lines)  # misread Japanese text isn't worth masking
     note = MASK_NOTE if table else ""
+    # the text the OCR left out is asked for as well (see EXTRA_RULES): of Claude, and when there are lines to leave out from
+    more = bool(lines) and getattr(cfg, "provider", "claude") == "claude"
+    system = system_prompt(getattr(cfg, "target_language", "中文"))
     params = {
         "model": cfg.model,
         "max_tokens": 16000,
-        "system": system_prompt(getattr(cfg, "target_language", "中文")),
+        "system": system + (EXTRA_RULES if more else ""),
         "messages": [{
             "role": "user",
             "content": [_image_block(image),
                         {"type": "text", "text": _user_text(image.size, masked, unreliable) + note}],
         }],
-        "output_config": {"effort": cfg.effort, "format": {"type": "json_schema", "schema": SCHEMA}},
+        "output_config": {"effort": cfg.effort, "format": {"type": "json_schema", "schema": SCHEMA_EXTRA if more else SCHEMA}},
     }
     start = time.perf_counter()
     state = {"first": None, "last": 0.0}
@@ -720,7 +807,9 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
                 resp = again
         if resp.stop_reason == "refusal" and lines and not unreliable:  # Japanese is read from the screenshot; without it there is nothing to translate
             log.warning("Still refused; retrying with text only (no screenshot)")
-            text_only = dict(params, model=alt or cfg.model, messages=[{
+            more = False  # (without the picture there is nothing to see that the OCR left out: asked as it was before)
+            text_only = dict(params, model=alt or cfg.model, system=system,
+                             output_config={"effort": cfg.effort, "format": {"type": "json_schema", "schema": SCHEMA}}, messages=[{
                 "role": "user",
                 "content": [{"type": "text", "text": _user_text(image.size, masked)
                              + "\n（这次没有附截图，请只根据上面的文字翻译。）" + note}],
@@ -734,6 +823,10 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
     if not blocks:
         raise TranslateError(t("截图里没有找到需要翻译的文字。"))
     result = make_result(lines, blocks, first_text_seconds=state["first"] or 0.0, usage=resp.usage)
+    if more:
+        data = _answer(resp)
+        result.extra = [Missed(m.lines, PLACEHOLDER_RE.sub(lambda p: table.get(f"⟦{p.group(1)}⟧", p.group(0)), m.translation))
+                        for m in _missed_from(data.get("extra") if isinstance(data, dict) else None, image.size)]
     if unreliable:  # keep OCR garbage out of the history
         result = replace(result, source_text=t("（日文等本机 OCR 不支持的文字：原文由模型直接从截图读取）"))
     return result

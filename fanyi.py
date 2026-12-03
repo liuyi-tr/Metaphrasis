@@ -1693,6 +1693,28 @@ class App:
                 except Exception:  # the translation has come back whole, and is paid for: it is shown as text, as one without a picture is
                     log.exception("Job %d: drawing the complete translation failed; it is shown as text", job.id)
                     overlay = last = None
+            # Text the OCR left out and the model named (translator.EXTRA_RULES): what of it stands on ink of its own
+            # is drawn too, onto the finished picture, and becomes part of the text. The blocks of the OCR's lines
+            # are drawn before it and without it, so they are what they were as they came in. It must never cost
+            # the translation that is there
+            named = getattr(result, "extra", None)
+            if named and overlay is not None:
+                try:
+                    taken = ocr_win.missed_lines(crop, lines, named)
+                    log.info("Job %d: the model named %d blocks of text the OCR had not listed; %d stand on ink of their own and are drawn",
+                             job.id, len(named), len(taken))
+                    if taken:
+                        more = [translator.Block([l.id for l in new], text) for new, text in taken]
+                        every = list(lines) + [l for new, _ in taken for l in new]
+                        parts = []
+                        overlay = render.render_translation(crop, every, more, memo, lang=target, parts=parts, onto=overlay)
+                        last = (last or []) + parts
+                        result = dataclasses.replace(
+                            result, blocks=result.blocks + more, translation_text="\n".join([result.translation_text] + [b.translation for b in more]),
+                            source_text=result.source_text if unreliable else "\n".join(
+                                [result.source_text] + [" ".join(l.text for l in new) for new, _ in taken]))
+                except Exception:
+                    log.exception("Job %d: the text the OCR had not listed could not be added; the translation is shown without it", job.id)
             if cfg.save_history:
                 try:
                     settings.append_history(label, result.source_text, result.translation_text)
