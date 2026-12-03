@@ -334,6 +334,14 @@ For a conversion the log records only lengths and timings. With `save_history` o
 - **Which version am I running?** Right-click the tray icon; it is the grey line near the bottom of the menu.
 - **The program is gone.** If there is no tray icon, double-click `start.bat` again. If something else killed it, `guard.pyw` brings it back within a few seconds.
 
+## Known issues
+
+Laying a translation back over the original: three things are not right yet in 1.2.1, and are being worked on.
+
+- **Centred text.** When only two lines are selected (a heading and the button under it, say), the heading's translation is set at the left. This is repaired and will be in the next version. And when a translation ends with a full-width mark such as "！" or "。", its line stands a few pixels to the left of the middle.
+- **The room under a paragraph.** When a translation is much shorter than its source (five lines become two, say), some empty room is still left under the paragraph.
+- **A number after a small icon.** When the icon is made of several parts, or only a single number follows it, the icon may still be erased and the number may still be written too big.
+
 ## Limitations
 
 - OCR is the one built into Windows. Small text, decorative fonts and busy backgrounds trip it up; it is not PaddleOCR.
