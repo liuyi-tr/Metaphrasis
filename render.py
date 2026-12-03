@@ -403,6 +403,9 @@ def _size(line, ink):
     return h / (top + _drop(text))
 
 
+LEAST_SIZE = 4  # (pixels) what measures smaller than this is no text: nothing so small is read
+
+
 def _row_sizes(lines, ink):
     """Font size of every source line. Text on one row with similar height usually shares a size (a row of buttons, a table header), and the row's median is steadier than any single line."""
     own = {l.id: _size(l, ink[l.id]) for l in lines}
@@ -434,6 +437,28 @@ def _row_sizes(lines, ink):
         for _, i in group:
             result[i] = v
             del left[i]
+    # A stretch whose own ink gives no size: a dash one pixel high, which the OCR gives in a box two high. A stroke
+    # from end to end of its box is a rule and no ink (_ink_rows), so nothing is left to measure; and no text is as
+    # flat as that box, so the rule at the top finds it no text to take a size from. It takes the size of the text
+    # on its row: the nearest stretch there that has text to measure; with nothing on its row, that of the nearest
+    # text of the picture; in a picture with no text to measure at all, the height of its box. Never nothing: a
+    # size of 0 stopped the whole picture from being drawn (a block's weight is told by dividing by it), and the
+    # translation, which had come back, was shown as text only. Last of all, when the sizes of the text are
+    # settled: such a stretch says nothing of a size, and is not to weigh in what size its neighbours are
+    text = [b for b in lines if b.id in telling and result[b.id] >= LEAST_SIZE]
+    for a in lines:
+        if result[a.id] >= LEAST_SIZE:
+            continue
+        ca = (a.box[1] + a.box[3]) / 2
+        row = [b for b in text if b.box[1] <= ca <= b.box[3]]
+        aside = lambda b: max(0, b.box[0] - a.box[2], a.box[0] - b.box[2])
+        apart = lambda b: max(0, b.box[1] - a.box[3], a.box[1] - b.box[3])
+        if row:
+            result[a.id] = result[min(row, key=aside).id]
+        elif text:
+            result[a.id] = result[min(text, key=lambda b: (apart(b), aside(b))).id]
+        else:
+            result[a.id] = max(1.0, result[a.id], a.box[3] - a.box[1])
     return result
 
 
