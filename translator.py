@@ -307,13 +307,42 @@ def _consume(stream, on_text, alive=None):
     return stream.get_final_message()
 
 
+# The most a model may write for one screenshot. What a Claude model thinks before it writes counts against it, and
+# how much it thinks is set by the thinking setting alone (there is no ceiling for the thinking by itself). With
+# 16,000, the cheapest model at "high" had thought the whole of it away over a dense page before it wrote a word,
+# or was cut off in the middle of the answer: after more than a minute the user was told there was too much text
+# in the screenshot. Measured 2026-12-03 on three dense pages: all three failed so; with room for 64,000 all three
+# were answered, in 14,190 to 15,562 tokens. What is not written is not paid for. (The current models allow
+# 128,000; the answer is streamed, so a long one does not time out.)
+OUTPUT = 16000          # other services (each capped again by settings.MAX_OUTPUT), and the conversion of typed text
+CLAUDE_OUTPUT = 64000   # a screenshot translated by Claude
+_less_output = set()    # Claude models that refused CLAUDE_OUTPUT as more than they allow (older ones, named by hand)
+
+
 def _stream(client, params, on_text, alive=None):
+    """The request, answered as a stream. A model that allows less output than is asked for refuses the request:
+    it is asked once more with the ceiling of before, and that is remembered for it."""
+    if params["model"] in _less_output and params.get("max_tokens", 0) > OUTPUT:
+        params = dict(params, max_tokens=OUTPUT)
+    try:
+        return _stream_as_asked(client, params, on_text, alive)
+    except anthropic.BadRequestError as e:
+        if params.get("max_tokens", 0) <= OUTPUT or "max_tokens" not in str(e.message).lower():
+            raise
+        log.info("%s allows less output than %d tokens; asking for %d from now on: %s", params["model"], params["max_tokens"], OUTPUT, e.message)
+        _less_output.add(params["model"])
+        return _stream_as_asked(client, dict(params, max_tokens=OUTPUT), on_text, alive)
+
+
+def _stream_as_asked(client, params, on_text, alive=None):
     # Haiku has no server-side fallback; other models retry on another model after a policy refusal
     if not params["model"].startswith("claude-haiku"):
         try:
             with client.beta.messages.stream(betas=[FALLBACK_BETA], fallbacks="default", **params) as stream:
                 return _consume(stream, on_text, alive)
         except anthropic.BadRequestError as e:
+            if "max_tokens" in str(e.message).lower():  # (not about the fallbacks: see _stream)
+                raise
             log.warning("Request with fallbacks was rejected; retrying without: %s", e.message)
     with client.messages.stream(**params) as stream:
         return _consume(stream, on_text, alive)
@@ -834,7 +863,7 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
         said = _user_text(image.size, masked, unreliable) + note
     params = {
         "model": cfg.model,
-        "max_tokens": 16000,
+        "max_tokens": CLAUDE_OUTPUT if claude else OUTPUT,  # (room for the thinking as well: see CLAUDE_OUTPUT)
         "system": system + (OWN_RULES if own else EXTRA_RULES if more else "") + (ALIGN_RULE if more else ""),
         "messages": [{
             "role": "user",
@@ -983,7 +1012,7 @@ def convert_text(cfg, text, language, cancelled=None):
             raise Cancelled()
 
     claude = getattr(cfg, "provider", "claude") == "claude"
-    params = {"model": cfg.model, "max_tokens": 16000, "system": CONVERT_PROMPT.format(language=language),
+    params = {"model": cfg.model, "max_tokens": OUTPUT, "system": CONVERT_PROMPT.format(language=language),
               "messages": [{"role": "user", "content": [{"type": "text", "text": "<<<\n" + text + "\n>>>"}]}]}
     if claude:
         params["output_config"] = {"effort": cfg.effort}
