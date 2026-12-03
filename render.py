@@ -584,6 +584,12 @@ def _analyze(img, px, members, sizes, baselines, beside=()):
         cover = (cover[0], cover[1], max(cover[2], min(width, _fades_out(img, (x0, y0, x1, y1), bg, fg) + pad)), cover[3])
     span = _free_span(px, img.size, cover, bg)
     centered = _centered(members, (x0, y0, x1, y1), span, size)
+    # (... of a single line only when there is room about it at all. On a ground that is not of one colour, a
+    # photograph, the free stretch ends at the cover itself on both sides: "as much room before it as after it"
+    # is then the few pixels the cover stands off the text, the same on both sides of every line, and three lines
+    # that begin at one place were each set about their own middle)
+    if centered and len(members) == 1 and (span[0] >= cover[0] or span[1] <= cover[2]):
+        centered = False
     # (as much room before a line as after it makes it a centred label only when that room is the inside of something,
     # a button. Where it ends at what stands beside the line on its row, a sign before it, the next sentence after it,
     # it is the space between two things in a row, and the line begins where it begins)
