@@ -15,6 +15,8 @@ source ended.
 3. what is not at the right begins where it began: a line by itself somewhere, a block of text that is flush on
    both sides, a line with only one other that ends where it ends
 4. a translation longer than the source runs back to the left, and still ends at the right
+5. a translation that ends with a full-width mark ("。"): its ink ends where the source ended, not half a
+   character before it (the mark's place is half empty)
 
 No request and no OCR: the lines are given as the OCR gives them, with boxes that hug the text drawn here."""
 from types import SimpleNamespace as NS
@@ -117,4 +119,15 @@ got = written(img, lines, {1: "十二岁以下的儿童和六十五岁以上的�
 assert all(abs(end - lines[1].box[2]) <= 3 for _, end in got[1]) and got[1][0][0] < lines[1].box[0] - 40 and all(begin >= 0 for begin, _ in got[1]), \
     "a longer translation of a line at the right: %r, the source from %d to %d" % (got[1], lines[1].box[0], lines[1].box[2])
 print("4 OK a longer translation runs back to the left and ends at the right")
+
+# 5 ---- a full-width mark at the end: the ink ends where the source ended (measured in the picture)
+img, lines = page((900, 300), [(60, 60, "Opening hours of the fair", 18), (("r", END), 120, "Free entry for children under twelve", 16),
+                               (("r", END), 160, "Doors open at nine", 16), (("r", END), 200, "Members only", 16)])
+said = {1: "十二岁以下儿童免费入场。", 2: "九点开门！", 3: "仅限会员"}
+out = render.render_translation(img, lines, [NS(line_ids=[i], translation=t) for i, t in said.items()], {}, lang="zh")
+for i in (1, 2, 3):
+    band = (0, lines[i].box[1] - 5, 900, lines[i].box[3] + 6)
+    ink = ImageChops.difference(out.crop(band), Image.new("RGB", (900, band[3] - band[1]), WHITE)).getbbox()
+    assert abs(ink[2] - lines[i].box[2]) <= 3, "the translation %r of a line at the right: its ink ends at %d, the source at %d" % (said[i], ink[2], lines[i].box[2])
+print("5 OK a translation with a full-width mark at its end: its ink ends where the source ended")
 print("OK")

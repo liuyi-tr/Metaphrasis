@@ -126,6 +126,43 @@ def _length(font, text, extra=None):
     return font.getlength("".join(c for c in text if c not in extra)) + sum(extra[c] for c in text if c in extra)
 
 
+_WIDE_END, _WIDE_START = "，。、；：！？）》」』】〕", "（《「『【〔"   # full-width marks that keep their ink at one side of their place
+_empty = {}
+
+
+def _empty_side(font, mark, after):
+    """How much of a full-width mark's place is empty after its ink (or, after=False, before it), as the font draws
+    it. "！" "。" "，" and a closing bracket keep their ink at the left and leave more than half of their place
+    empty; an opening bracket keeps it at the right. Measured once for a font and a mark."""
+    key = (font, mark, after)
+    if key not in _empty:
+        wide = math.ceil(font.getlength(mark))
+        if _use_gdi:
+            white = Image.new("RGB", (wide + 8, 3 * font.size), (255, 255, 255))
+            box = ImageChops.difference(gdi_text.draw(white, [(4, 2 * font.size, mark, font, (0, 0, 0))]), white).getbbox()
+            box = box and (box[0] - 4, box[2] - 4)
+        else:
+            box = font.getbbox(mark, anchor="ls")
+            box = box and (box[0], box[2])
+        _empty[key] = 0 if not box else max(0, min(wide, wide - box[1] if after else box[0]))
+    return _empty[key]
+
+
+def _ends_blank(font, text):
+    """(what is empty at the beginning of a line of text, what is empty at its end): the empty side of a full-width
+    mark that the line begins or ends with, 0 for anything else.
+
+    A line is set about a middle, or ends at a place, as its source did: and of the source it is the ink that was
+    measured. Set by its full length, a translation that ends with "！" or "。" stood to the left of the middle by
+    half of the mark's empty side, some 8 px at the size of a heading, and ended that whole side before the place
+    a line at the right ended at (seen 2026-12-02: a heading over its button)."""
+    text = text.rstrip()
+    if not text:
+        return 0, 0
+    return (_empty_side(font, text[0], False) if text[0] in _WIDE_START else 0,
+            _empty_side(font, text[-1], True) if text[-1] in _WIDE_END else 0)
+
+
 def wrap(text, font, max_width, extra=None):
     lines = []
     for para in text.splitlines() or [""]:
@@ -1417,7 +1454,9 @@ def _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more,
         memo["drawn"].add(alone.id)
     if len(members) == 1 and text_lines:
         widest = max(_length(_font(size, bold), text, extra) for text in text_lines)
-        begins = right_x - widest if right_x is not None else left if middle_x is None else middle_x - widest / 2
+        before, after = _ends_blank(_font(size, bold), max(text_lines, key=lambda text: _length(_font(size, bold), text, extra)))
+        # (its ink ends at right_x, or stands about middle_x: see _ends_blank)
+        begins = right_x - widest + after if right_x is not None else left if middle_x is None else middle_x - widest / 2 + (after - before) / 2
         for i in key:
             memo["ends"][i] = begins + widest
             if begins < cover[0]:
@@ -1552,7 +1591,10 @@ def _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left
     tinted, tints, taken = _tints(img, members, translation, bg, fg), {}, [0]  # (tints: {the number of a piece in drawn: its own colour})
     gap = max(2, round(size * 0.25)) if tags else 0
     for base, text in zip(bases, text_lines):
-        x = right_x - _length(font, text, extra) if right_x is not None else left if middle_x is None else middle_x - _length(font, text, extra) / 2
+        before, after = _ends_blank(font, text) if right_x is not None or middle_x is not None else (0, 0)
+        # (set at the right, its ink ends at right_x; set about a middle, its ink is about middle_x: see _ends_blank)
+        x = right_x - _length(font, text, extra) + after if right_x is not None else left if middle_x is None else \
+            middle_x - _length(font, text, extra) / 2 + (after - before) / 2
         piece = ""
         for c in text + "\0":  # (the end of the line closes the last piece of text)
             if c != "\0" and c not in tags:

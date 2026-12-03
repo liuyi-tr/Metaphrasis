@@ -19,6 +19,10 @@ does, is centred with them, and its translation is set about that middle.
    line to go by, and the two are set about the middle they share (the user, 2026-12-02, of such a page whose
    heading came back at the left: "is this not the same as not repaired?"). Not so when another line begins where
    the heading begins, nor when the one line is far from it
+6. a translation that ends with a full-width mark ("！" "。") or begins with one ("（"): the mark keeps its ink at
+   one side of its place and the rest is empty. It is the ink that stands about the middle, as the source's ink
+   did; set about the middle by its full length, the line stood some 8 px to the left (seen on the same page: the
+   heading "感谢你与我们分享你的项目！" over its button)
 
 No request and no OCR: the lines are given as the OCR gives them, with boxes that hug the text drawn here."""
 from types import SimpleNamespace as NS
@@ -62,15 +66,23 @@ def page(size, texts):
     return img, lines
 
 
+def ink_of(text, font):
+    """Where the ink of a text begins and where it ends, counted from where the text is put."""
+    one = gdi_text.draw(Image.new("RGB", (1600, 160), WHITE), [(40, 100, text, font, INK)])
+    box = ImageChops.difference(one, Image.new("RGB", one.size, WHITE)).getbbox()
+    return box[0] - 40, box[2] - 40
+
+
 def written(img, lines, said):
-    """{line id: (where its translation begins, its middle, where it ends)} for each line translated by itself."""
+    """{line id: (where the ink of its translation begins, its middle, where it ends)} for each line translated by
+    itself. (The ink, as the boxes of the source hug the ink: a full-width mark at the end has half its place empty.)"""
     parts = []
     render.render_translation(img, lines, [NS(line_ids=[i], translation=t) for i, t in said.items()], {}, lang="zh", parts=parts)
     found = {}
     for part in parts:
         x, _, text, font = part["lines"][0]
-        wide = render._length(font, text)
-        found[part["key"][0]] = (x, x + wide / 2, x + wide)
+        a, b = ink_of(text, font)
+        found[part["key"][0]] = (round(x) + a, round(x) + (a + b) / 2, round(x) + b)
     return found
 
 
@@ -188,4 +200,18 @@ got5 = written(img5, lines5, {0: "免费入场"})
 assert abs(got5[0][0] - lines5[0].box[0]) <= 3, "a line is taken for centred because one item of the row under it has the same middle: it begins at %.1f, the source at %d" % (
     got5[0][0], lines5[0].box[0])
 print("5 OK two lines only, a heading and the line under it: set about the middle they share; not so beside text at the left, far apart, of one length, or over a row of labels")
+
+# 6 ---- a full-width mark at the end or at the beginning: the ink of the line is about the middle (measured in the picture)
+# (the four lines are of clearly different lengths: two centred lines of nearly one length begin at nearly one place)
+AXIS6 = 330
+img6, lines6 = page((900, 300), [(("c", AXIS6), 60, "Welcome to the Autumn Book Fair", 30, 700), (("c", AXIS6), 120, "Three days of readings, workshops and signings", 16, 400),
+                                 (("c", AXIS6), 170, "For readers of every age", 16, 400), (("c", AXIS6), 220, "Doors open at nine", 18, 400)])
+said6 = {0: "欢迎来到秋季书展！", 1: "（为期三天的朗读会", 2: "各年龄段读者皆宜。", 3: "九点开门"}
+out6 = render.render_translation(img6, lines6, [NS(line_ids=[i], translation=t) for i, t in said6.items()], {}, lang="zh")
+for l in lines6:
+    band = (0, l.box[1] - 6, 900, l.box[3] + 8)
+    ink = ImageChops.difference(out6.crop(band), Image.new("RGB", (900, band[3] - band[1]), WHITE)).getbbox()
+    assert abs((ink[0] + ink[2]) / 2 - AXIS6) <= 2, "the translation %r of a centred line: its ink is from %d to %d, about %.1f; the lines are centred about %d" % (
+        said6[l.id], ink[0], ink[2], (ink[0] + ink[2]) / 2, AXIS6)
+print("6 OK a centred translation with a full-width mark at its end or beginning: its ink is about the middle")
 print("OK")
