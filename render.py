@@ -5,6 +5,7 @@ Layout is preserved as far as possible: every translated line sits on the baseli
 Windows itself draws the text (gdi_text), so it is as sharp as the text around it; PIL is the fallback.
 """
 import logging
+import difflib
 import math
 import os
 import re
@@ -1115,6 +1116,53 @@ def _in_pieces(text, tinted, taken):
     return pieces
 
 
+def _rows_apart(block, by_id):
+    """A model gives a block of code as one block, its translation line by line: the comments translated, the code
+    copied as it stands. Set as one block, all of it is written anew as a paragraph is: every line from the left
+    end of the block, in the typeface of running text. The code loses its indentation (in Python, its meaning), its
+    typeface and the colours of its words.
+
+    Where the translation comes line by line, in as many lines as the block has rows, and some of those lines say
+    what their rows say already, each row is taken by itself. A row that says the same is left as the picture has
+    it: it is in no block, so neither covered nor written. A row that is translated is a block of its own, with
+    its line: written where that row stood, from where it began. Returns the blocks to set: this one, or those.
+
+    Not so a block all of whose lines are translated (a list), one of which nothing is, and one whose lines do not
+    match its rows: as before."""
+    members = [by_id[i] for i in block.line_ids if i in by_id]
+    said = [part for part in block.translation.splitlines() if part.strip()]
+    if len(members) < 2 or len(said) < 2:
+        return [block]
+    rows = []  # the block's rows from the top, each with the stretches that stand on it
+    for m in sorted(members, key=lambda m: (m.box[1] + m.box[3]) / 2):
+        top, bottom = (min(o.box[1] for o in rows[-1]), max(o.box[3] for o in rows[-1])) if rows else (0, 0)
+        if rows and min(m.box[3], bottom) - max(m.box[1], top) > 0.5 * min(m.box[3] - m.box[1], bottom - top):
+            rows[-1].append(m)
+        else:
+            rows.append([m])
+    if len(rows) != len(said):
+        return [block]
+    rows = [sorted(row, key=lambda m: m.box[0]) for row in rows]
+    same = [_says_the_same(" ".join(m.text for m in row), line) for row, line in zip(rows, said)]
+    if all(same) or not any(same):
+        return [block]
+    return [types.SimpleNamespace(line_ids=[m.id for m in row], translation=line.strip(), align=getattr(block, "align", None))
+            for row, line, kept in zip(rows, said, same) if not kept]
+
+
+def _says_the_same(source, line):
+    """Does a line of a translation say what its row of the source says: code, copied as it stands? The OCR's
+    reading of a row of code is seldom letter for letter what stands there (a sign misread, a space too many):
+    signs and spaces are not compared (normalize), and what is left is the same line when all but a letter or two
+    in thirty agree (a name in another script inside a line of code is read as anything). A line that is
+    translated has less left of its row: into another script nothing; into a kindred language, "Messages et
+    notifications" into English, nine letters in ten at the most."""
+    a, b = normalize(source), normalize(line)
+    if a == b:
+        return True
+    return bool(a and b) and difflib.SequenceMatcher(None, a, b).ratio() >= 0.93
+
+
 def _kinds_apart(block, by_id, sizes):
     """A model sometimes gives two kinds of text as one block: a heading and the smaller, paler note under it, the
     translation in two lines. Set as one block, all of it is in one size and one colour: the note as big and as dark
@@ -1190,7 +1238,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
     by_id = {l.id: l for l in lines}
     memo = {} if memo is None else memo
     _begin(img, lines, memo, afresh=onto is None)
-    blocks = [each for block in blocks for each in _kinds_apart(block, by_id, memo["sizes"])]
+    blocks = [each for block in blocks for part in _rows_apart(block, by_id) for each in _kinds_apart(part, by_id, memo["sizes"])]
     plans = []
     framed = [l for l in lines if getattr(l, "frame", None)]
 
@@ -1293,14 +1341,16 @@ def _what(img, block, by_id, framed, memo):
     marks += [m for m in members if m not in marks and len(m.text.strip()) <= 3 and sum(c.isalnum() for c in m.text) <= 1
               and not getattr(m, "frame", None) and getattr(m, "after", None) is None and getattr(m, "before", None) in key
               and not _said_again(m, members, block.translation)]
+    said = block.translation
     if marks and len(marks) < len(members):
         members = [m for m in members if m not in marks]
+        said = _marks_once(marks, members, said)
     # what stands on the same row as the block's text without being of the block (see _analyze)
     beside = [by_id[i].box for m in members for i in (getattr(m, "after", None), getattr(m, "before", None))
               if i is not None and i in by_id and i not in {n.id for n in members}]
     alone = members[0] if len(members) == 1 and getattr(members[0], "frame", None) else None  # a framed tag in a block of its own
     moved = memo["carried"].get(alone.id) if alone else None
-    members, translation, tags = _carried(members, block.translation, framed, memo)
+    members, translation, tags = _carried(members, said, framed, memo)
     whole = _as_one_line(members, memo["sizes"], memo["baselines"])
     members = _past_marks(img, whole, memo)
     if len(members) == 1 and members[0] is not whole[0] and _sign_before(whole[0].text.lstrip()) is not None:
@@ -1328,6 +1378,24 @@ def _what(img, block, by_id, framed, memo):
     if not any(c.isalpha() for c in translation):
         return None
     return key, members, beside, alone, moved, source, translation, tags
+
+
+def _marks_once(marks, members, translation):
+    """A mark the OCR gave as a stretch of its own stays as the picture has it (see _what). A translation that begins
+    with the same mark would write it a second time beside it: "# # 策略" for a comment in a block of code, whose
+    sign the OCR cut off its line and the model, rightly, kept. The translation's is left out, for each mark that
+    stands before the block's text, in the order they stand. Only a sign (nothing of it a letter or a digit), and
+    only of a translation in one line: a block of several rows is set as it was (its list marks: _strip_dup_bullets)."""
+    if len(translation.strip().splitlines()) != 1:
+        return translation
+    begins = min(m.box[0] for m in members)
+    rest = translation.lstrip()
+    for mark in sorted((m for m in marks if m.box[2] <= begins), key=lambda m: m.box[0]):
+        sign = mark.text.strip()
+        if not sign or any(c.isalnum() for c in sign) or not rest.startswith(sign):
+            break
+        rest = rest[len(sign):].lstrip()
+    return rest if rest.strip() else translation
 
 
 def _said_again(stretch, members, translation):
