@@ -1355,10 +1355,15 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None):
             # A line that is set at the right with other lines of the picture (see _shared_end): its translation
             # ends where it ended, and may run back to the left for as far as its row is free
             end = _shared_end(lines, key, (x0, y0, x1, y1), source_size, img.width)
+            if end is None:
+                # ... or by itself at the right end of the ground it stands on, a card, a cell (see _at_right_end)
+                end = _at_right_end(px, img.size, [(x0, y0, x1, y1)], source_size, bold, members[0].text, bg)
             if end is not None:
                 area = (min(cover[0] + 1, span[0] + before), cover[2] - 1)
     else:
-        area, label, left_of, before, middle, end = (cover[0] + 1, cover[2] - 1), False, None, None, None, None
+        area, label, left_of, before, middle = (cover[0] + 1, cover[2] - 1), False, None, None, None
+        # (a paragraph set at the right: its lines end at one place and begin at several, see _at_right_end)
+        end = None if centered or beside else _at_right_end(px, img.size, _row_boxes(members), source_size, bold, None, bg)
     center_x = middle if middle is not None else (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
     extra = None
     if tags:  # what is carried along takes room in the line, and the room it stood in is free
@@ -1569,6 +1574,112 @@ def _middle_of_two(lines, key, box, size):
             continue
         return middle
     return None
+
+
+def _ground_ends(px, size, box, bg):
+    """How far the ground a line stands on runs to each side of it, on the line's own rows:
+    (where it ends at the left, where at the right, how at the left, how at the right, where the line's own ink
+    begins, where it ends). How: "edge" when the ground
+    itself ends there, at something that is as tall as the line and goes on above or below it (the rim of a card,
+    another colour); "open" when the picture ends first; "row" when something else stands on the row on the way (a
+    sign, another word, a time): the line is then one of several things in a row, and where its ground ends says
+    nothing about how it is set.
+
+    The ground is followed from pixel to pixel, begun with the colour of the line's ground (bg), each pixel compared
+    with the one before it: a ground that shades off is one ground. (The thought is the user's, of 2026-12-03: find the block a text stands on first, then judge.)
+
+    The box is what the OCR read, and that is not always the whole line: of a line in a language it has no pack
+    for it reads a piece, and a mark at the end is often left out. Ink that stands no further from the box than
+    words of one line stand apart is the line's own, and the line begins and ends with it."""
+    width, height = size
+    x0, y0, x1, y1 = (int(v) for v in box)
+    tall = max(1, y1 - y0)
+    rows = sorted({max(0, min(height - 1, y)) for y in (y0, y0 + tall // 3, y0 + 2 * tall // 3, y1 - 1)})
+    # (just clear of the line's own rows: a letter does not reach there, the rim of a card does. Further off, in a
+    # button no higher than its text and a little, the rows looked at lie outside the button, and every close-set
+    # letter of the line was taken for the button's end)
+    clear = max(2, tall // 4)
+    above, below = max(0, y0 - clear), min(height - 1, y1 - 1 + clear)
+    far, word = max(12, 3 * tall), max(3, round(0.6 * tall))
+
+    def alike(p, q):
+        return max(abs(p[0] - q[0]), abs(p[1] - q[1]), abs(p[2] - q[2])) <= BG_TOLERANCE
+
+    def walk(x, step):
+        # (begun at the last pixel of the box, with the ground's colour: the pixels next to it may be the soft edge of
+        # a letter, or more of the line, and where two of them are alike it may be along a stroke)
+        ground, beside, own = [tuple(bg[:3])] * len(rows), False, x
+        while True:
+            nx = x + step
+            if not 0 <= nx < width:
+                return x, "row" if beside else "open", own
+            here = [px[nx, y] for y in rows]
+            if all(alike(p, q) for p, q in zip(here, ground)):
+                ground, x = here, nx
+                continue
+            runs_on = not any(alike(p, q) for p, q in zip(here, ground)) and not (alike(px[nx, above], ground[0]) and alike(px[nx, below], ground[-1]))
+            ahead = None if runs_on else next((k for k in range(2, far) if 0 <= nx + k * step < width
+                                               and all(alike(px[nx + k * step, y], q) for y, q in zip(rows, ground))), None)
+            if ahead is None:
+                return x, "row" if beside else "edge", own
+            x = nx + ahead * step
+            if not beside and abs(nx - own) <= word:
+                own = x - step       # (more of the line itself: the OCR's box fell short of it)
+            else:
+                beside = True
+
+    left, how_left, begins = walk(x0, -1)
+    right, how_right, ends = walk(x1 - 1, 1)
+    return left, right + 1, how_left, how_right, begins, ends + 1
+
+
+def _row_boxes(members):
+    """The rows of a block as boxes (left, top, right, bottom), top to bottom: the stretches of one row are one box."""
+    rows = []
+    for m in sorted(members, key=lambda m: (m.box[1] + m.box[3]) / 2):
+        a, b, c, d = m.box
+        if rows and (b + d) / 2 < rows[-1][3] and (rows[-1][1] + rows[-1][3]) / 2 < d:
+            rows[-1] = (min(rows[-1][0], a), min(rows[-1][1], b), max(rows[-1][2], c), max(rows[-1][3], d))
+        else:
+            rows.append((a, b, c, d))
+    return rows
+
+
+def _at_right_end(px, size, rows, text_size, bold, text, bg):
+    """The x at which a line, or a paragraph, ends when it is set at the right end of the ground it stands on; None
+    when it is not.
+
+    A line by itself (rows: its one box): its ground ends on both sides at an edge (_ground_ends), close after the
+    line and far before it: three times as far and the height of a line more. A card with one line at its right, a
+    cell of numbers. No other line need end where it ends (_shared_end asks for two). Not so a line that fills its
+    ground, one with as much room on both sides, one with another thing on its row, one whose ground runs out of
+    the picture.
+
+    A paragraph (rows: one box for each of its rows): its rows end at one place and begin at several, and one of
+    these holds: a row after the first begins to the right of where the first begins (at the left, only the first
+    row of a paragraph may be set in); or it has three rows and more, and the rows after the first do not all
+    begin at one place; or its ground says the same as above, of the row that begins furthest left. (A first row
+    that is set in, with a second that happens to end where it ends, is a paragraph at the left.)
+
+    text: the source of a single line. Its ink ends short of where the line ends when it ends with a full-width
+    mark (_ends_blank): the empty side of the mark is counted to the line, not to the room after it."""
+    little = max(3, 0.15 * text_size)
+    blank = _ends_blank(_font(max(10, round(text_size)), bold), text)[1] if text else 0
+    if len(rows) > 1:
+        lefts, rights = [r[0] for r in rows], [r[2] for r in rows]
+        if max(rights) - min(rights) > little + 0.6 * text_size or max(lefts) - min(lefts) <= 2 * little:
+            return None       # (rows of a paragraph in Chinese or Japanese end a mark's empty side apart: 0.6 of the size at most)
+        if max(lefts[1:]) - lefts[0] > 2 * little or (len(rows) >= 3 and max(lefts[1:]) - min(lefts[1:]) > 2 * little):
+            return max(rights)
+    widest = min(rows, key=lambda r: r[0])
+    left, right, how_left, how_right, begins, ends = _ground_ends(px, size, widest, bg)
+    if how_left != "edge" or how_right != "edge":
+        return None
+    begins, ends = min(begins, widest[0]), max(ends, max(r[2] for r in rows))
+    before, after = begins - left, right - ends - blank
+    if ends - begins >= 0.9 * (right - left) or before < 3 * max(0, after) + text_size:
+        return None
+    return ends
 
 
 def _shared_end(lines, key, box, size, width):
