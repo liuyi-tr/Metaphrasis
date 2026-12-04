@@ -34,6 +34,23 @@ FONT_CANDIDATES = {  # PIL fallback: font files per target language, (regular, b
 }
 _current_lang = "zh"  # set by render_translation per call; _font picks the family from it
 BOLD_THRESHOLD = 0.13  # stroke width / font size above this counts as bold. Measured on 5,000 sans-serif lines of known weight (browser-drawn and GDI-drawn): on light backgrounds 0% of regular text and 94% of bold lie above it, on dark ones 4% and 99% (light-on-dark text is drawn heavier, so semibold stays regular on light backgrounds and turns bold on dark)
+# ... and between regular and bold: half bold (weight 600: the titles of rows, the labels of buttons, small headings).
+# Dark text on a light ground whose strokes are wider than this for its size, and not wide enough for bold, is half
+# bold, when they are also a quarter wider than those of the picture's regular text (_plain_strokes).
+# Measured 2026-12-04. On the 32 reference pages drawn by a browser (350 lines the OCR reads), on a light ground:
+# regular text never above 0.093 (186 lines; English, French, Chinese alike); of the 45 lines of weight 600, 25
+# between this mark and the one for bold and 11 above that (bold, as before): 9 stay regular, where 34 did. On 500
+# made-up pages drawn by Windows in five typefaces, inks and grounds of several colours (2,382 lines read by the
+# OCR): of 1,031 regular lines none is taken for half bold; of 159 lines of weight 600, 32 stay regular where 83
+# did; of the bold lines that fell under the mark for bold and were written regular, seven in ten are half bold
+# now. Not on a dark ground: regular text reaches 0.12 there, and the two weights stay two.
+# Neither condition does alone. The mark: regular text in some typefaces, sizes and inks comes up to it (Georgia,
+# Verdana, Trebuchet MS: 0.103; red Arial at 18 pixels 0.106). The quarter: text of weight 600 is a third wider
+# than the regular of its own typeface (0.107 against 0.081 at the middle), but so is regular text of one typeface
+# and size against that of another, where Windows draws the stems of the one two pixels wide and of the other one.
+# A line of one or two characters says nothing (a number before an entry, a bullet): its few strokes measure anything
+SEMI_THRESHOLD = 0.105
+SEMI_WIDER = 1.25
 BG_TOLERANCE = 10  # colour distance to the background that still counts as background (screenshots are lossless, so a flat background is exactly uniform)
 
 # Words, numbers and URLs are not split. A word: letters of the Latin, Greek and Cyrillic alphabets with their marks
@@ -631,9 +648,35 @@ def _centered(members, text_box, span, size):
     return max(centers) - min(centers) <= max(3, size * 0.3) and max(widths) - min(widths) > size
 
 
-def _analyze(img, px, members, sizes, baselines, beside=()):
+def _plain_strokes(img, lines, sizes):
+    """How wide the strokes of a picture's regular text are for its size: of its lines of dark text on a light
+    ground whose strokes are regular beyond doubt (SEMI_THRESHOLD or under), the middle one, each counting for as
+    much as it is wide. None for a picture with no such line: there is nothing then to call other text bolder than."""
+    found = []
+    for l in lines:
+        x0, y0, x1, y1 = l.box
+        size = sizes.get(l.id)
+        if not size or y1 - y0 < 6 or sum(c.isalnum() for c in l.text) < 3 and x1 - x0 < 3 * (y1 - y0):
+            continue
+        pad = max(2, round((y1 - y0) * 0.15))
+        bg, fg = _colors(img, l.box, (max(0, x0 - pad), max(0, y0 - pad), min(img.width, x1 + pad), min(img.height, y1 + pad)))
+        wide = _stroke_width(img, l.box, bg, fg) / size
+        if sum(bg) > sum(fg) and 0 < wide <= SEMI_THRESHOLD:
+            found.append((wide, x1 - x0))
+    if not found:
+        return None
+    found.sort()
+    half, run = sum(w for _, w in found) / 2, 0
+    for wide, w in found:
+        run += w
+        if run >= half:
+            return wide
+
+
+def _analyze(img, px, members, sizes, baselines, beside=(), plain=None):
     """Position, font size, colours, weight, alignment and row baselines of one text block (computed once per translation).
-    beside: the boxes of what stands on the same row as the block's text and is not in the block."""
+    beside: the boxes of what stands on the same row as the block's text and is not in the block.
+    plain: how wide the strokes of the picture's regular text are for its size (_plain_strokes), to tell half bold by."""
     width, height = img.size
     x0 = min(m.box[0] for m in members)
     y0 = min(m.box[1] for m in members)
@@ -646,7 +689,18 @@ def _analyze(img, px, members, sizes, baselines, beside=()):
     if all(m.text[:1] in _BULLETS for m in members) and x0 + 1.5 * size < x1 - size:
         sample = (round(x0 + 1.5 * size), y0, x1, y1)  # a leading "bullet" is often a coloured icon: keep it out of the text colour
     bg, fg = _colors(img, sample, cover)
-    bold = sum(_stroke_width(img, m.box, bg, fg) / sizes[m.id] > BOLD_THRESHOLD for m in members) * 2 > len(members)
+    strokes = [_stroke_width(img, m.box, bg, fg) / sizes[m.id] for m in members]
+    bold = sum(s > BOLD_THRESHOLD for s in strokes) * 2 > len(members)
+    if not bold and plain and sum(bg) > sum(fg):   # (half bold: see SEMI_THRESHOLD)
+        mark = max(SEMI_THRESHOLD, SEMI_WIDER * plain)
+        told = [(m, s) for m, s in zip(members, strokes) if sum(c.isalnum() for c in m.text) >= 3]
+        if told and sum(s > mark for _, s in told) * 2 > len(told):
+            # (the size of a line is that of the lines like it, to a few per cent (_row_sizes): a line a size bigger
+            # than the text about it, taken for their size, has strokes too wide for it and is no heavier than they.
+            # So against its own size too, as its own ink gives it, where that is the bigger)
+            own = [s * sizes[m.id] / max(sizes[m.id], _size(m, _level(img, m, _ink_rows(img, m.box)))) for m, s in told]
+            if sum(s > mark for s in own) * 2 > len(own):
+                bold = gdi_text.SEMIBOLD
     if len(members) == 1:  # (a single line that fades out at its end: the pale last letters are covered with it)
         cover = (cover[0], cover[1], max(cover[2], min(width, _fades_out(img, (x0, y0, x1, y1), bg, fg) + pad)), cover[3])
     span = _free_span(px, img.size, cover, bg)
@@ -1441,7 +1495,9 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
     the other. Where the place is, is still measured here: the middle of the block's own text, the end of it.
     "left" changes nothing: what was found by measuring stays."""
     if key not in memo:
-        memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside)
+        if "plain strokes" not in memo:  # (once for a picture: what its regular text is like)
+            memo["plain strokes"] = _plain_strokes(img, lines, memo["sizes"])
+        memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside, memo["plain strokes"])
     (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
     if ("most", key) not in memo:
         memo["most", key] = _most_of(img, members, bg, fg)

@@ -83,9 +83,16 @@ def _quality():
     return CLEARTYPE_QUALITY if on.value and kind.value == FE_FONTSMOOTHINGCLEARTYPE else ANTIALIASED_QUALITY
 
 
+# A weight between regular and bold: the titles of rows, the labels of buttons, many small headings. Given as `bold`
+# where True and False are given, it is drawn in the face's own weight of that number (Segoe UI Semibold, Yu Gothic UI
+# Semibold); a face that has none (Microsoft YaHei UI, Malgun Gothic) is drawn by Windows in the nearest it has: bold
+SEMIBOLD = 600
+
+
 @lru_cache(maxsize=None)  # never evicted: a font handle that falls out of the cache would leak
 def _hfont(size, bold, face):
-    handle = gdi32.CreateFontW(-int(size), 0, 0, 0, 700 if bold else 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, _quality(), 0, face)
+    weight = 700 if bold is True else SEMIBOLD if bold == SEMIBOLD else 700 if bold else 400
+    handle = gdi32.CreateFontW(-int(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, _quality(), 0, face)
     if not handle:
         raise OSError("CreateFontW failed")
     return handle
@@ -113,7 +120,7 @@ class Font:
     __slots__ = ("size", "bold", "face", "handle", "ascent", "descent")
 
     def __init__(self, size, bold, lang):
-        self.size, self.bold = int(size), bool(bold)
+        self.size, self.bold = int(size), (SEMIBOLD if bold == SEMIBOLD and bold is not True else bool(bold))   # (False, SEMIBOLD or True)
         self.face = FACES.get(lang, FACES["latin"])
         self.handle = _hfont(self.size, self.bold, self.face)
         with _lock:
