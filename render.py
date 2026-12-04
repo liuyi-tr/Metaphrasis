@@ -1012,6 +1012,14 @@ def _strip_dup_bullets(members, translation):
 
 _WORD_MARKS = set(".,'’-")   # what a word of text carries besides its letters and figures
 _TAILLESS = str.maketrans("pqyjg", "PQYJG")   # small letters with a tail below the line whose capital the OCR may have read so
+_OF_TEXT = set("$€£¥#%&§№°")   # signs that are text's own: of money, of number, of a paragraph (and what the OCR makes of Ş)
+
+
+def _of_text(token):
+    """A word with one of the signs that are text's own and a letter or a figure: "$5", "#1", "5%", "§2" (and "$u", what
+    the OCR makes of Şu). Text, whatever a translation writes of it. (Such a sign by itself, the "#" before a comment in
+    a block of code that the OCR cut off its line, is no word of that kind)"""
+    return any(c in _OF_TEXT for c in token) and any(c.isalnum() for c in token)
 
 
 def _sign_band(text):
@@ -1027,6 +1035,8 @@ def _sign_band(text):
         top = 0.72
     if any(c.isalpha() and not c.isascii() for c in text):
         top = 0.94
+    if any(c in "$§" for c in text):
+        top = max(top, 0.84)   # (signs of text that rise above the capitals)
     drop = _drop(both)
     if any(c.isdigit() for c in text):
         drop = max(drop, 0.22)
@@ -1146,10 +1156,49 @@ def _common_word(token):
     return len(word) >= 2 and word in _ENGLISH
 
 
+def _below_marks(img, box, base, size):
+    """The top of the ink in box (a word at an end of a line, see _end_sign) without the marks above its letters: the
+    accent over É and À, the dot over Ż, which the OCR may read the letter without ("E", "Z"). A mark is a small piece
+    of ink by itself (not joined to the rest), all of it above where the small letters end, not as high as a fifth of
+    the size: what is left is the letter. A sign is one piece, or pieces that reach down to the letters (little bars),
+    and keeps its top."""
+    x0, y0, x1, y1 = box
+    region = img.crop(box)
+    w, h = region.size
+    around = img.crop((max(0, x0 - 3), max(0, y0 - 3), min(img.width, x1 + 3), min(img.height, y1 + 3)))
+    background = tuple(int(v) for v in ImageStat.Stat(around).median)
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, background)).split()
+    diff = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    strongest = diff.getextrema()[1]
+    ink = diff.point(lambda v: 255 if v > strongest * 0.35 else 0).tobytes()
+    seen, pieces = set(), []
+    for start in range(w * h):
+        if not ink[start] or start in seen:
+            continue
+        todo, piece = [start], []
+        seen.add(start)
+        while todo:
+            at = todo.pop()
+            piece.append(at)
+            x, y = at % w, at // w
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nx, ny = x + dx, y + dy
+                    if 0 <= nx < w and 0 <= ny < h and ink[ny * w + nx] and ny * w + nx not in seen:
+                        seen.add(ny * w + nx)
+                        todo.append(ny * w + nx)
+        pieces.append((min(p // w for p in piece) + y0, max(p // w for p in piece) + y0))
+    line = base - 0.55 * size   # (above the small letters: an accent, a dot)
+    kept = [top for top, bottom in pieces if not (bottom < line and bottom - top < 0.2 * size)]
+    return min(kept) if kept else y0
+
+
 def _said_in(token, said):
-    """Does the translation say this piece of the source, as a piece of its own?"""
-    token = token.strip()
-    return bool(token) and re.search(r"(?<![0-9A-Za-z.,])%s(?![0-9A-Za-z]|[.,][0-9])" % re.escape(token), said or "") is not None
+    """Does the translation say this piece of the source, as a piece of its own? (In letters and signs of the full
+    width or not: a translation into Chinese writes "(a)" as "（a）")"""
+    token = unicodedata.normalize("NFKC", token).strip()
+    said = unicodedata.normalize("NFKC", said or "")
+    return bool(token) and re.search(r"(?<![0-9A-Za-z.,])%s(?![0-9A-Za-z]|[.,][0-9])" % re.escape(token), said) is not None
 
 
 def _end_sign(img, line, end, said=None):
@@ -1209,12 +1258,23 @@ def _end_sign(img, line, end, said=None):
     if mark is None or text is None or mark[2] - mark[0] > 1.6 * min(s for s, _ in measures):
         return None
     top, drop = _sign_band(token)
+    # (a letter may have a mark below it, or stand after a sign of the text that hangs below the line, which the OCR
+    # read without it: Ç, Ş, Ę as C, S, E, ¿Te as iTe; and what begins a line may be such a sign read as one of its
+    # own, ¿ as "&". As far down as the tail of a letter goes is in its band)
+    if any(c.isalpha() for c in token) or end == 0:
+        drop = max(drop, 0.22)
     # (above its band as the rest is read; below it, however the rest is read. Read as capitals, a rest with a tail
     # under it, "Save changes", is measured as though the tail were the foot of its letters: no measure for above)
     size, base = measures[0]
-    out = (base - mark[1]) / size - top > 0.08 or all((mark[3] - b) / s - drop > 0.13 for s, b in measures)
+    out = (base - _below_marks(img, mark, base, size)) / size - top > 0.08 or all((mark[3] - b) / s - drop > 0.13 for s, b in measures)
     if not out and said is not None and not _said_in(token, said):
-        out = any(not (c.isalnum() or c in _WORD_MARKS) for c in token)
+        # (no word: a character in it is neither a letter nor a figure nor what a word carries. Not a word of figures,
+        # nor one with a sign of its own that text has, "$5", "#1", "5%", which a translation may write otherwise, nor
+        # one of letters: what the OCR makes of a letter with a mark, "$u" for Şu, or of a sign of text, "&" for ¿; nor
+        # the letter of an item of a list)
+        out = (any(not (c.isalnum() or c in _WORD_MARKS) for c in token) and not any(c.isdigit() for c in token)
+               and sum(c.isalpha() for c in token) <= 1 and not any(c in _OF_TEXT for c in token)
+               and not re.fullmatch(r"[(\[]\w[)\]]", token))   # (nor the letter of an item of a list, "(a)", "[b]")
     if not out:
         return None
     whole = _all_of(img, mark, size) or mark
@@ -1780,7 +1840,7 @@ def _what(img, block, by_id, framed, memo):
     # (not a number of the sentence, which the translation says too: see _said_again)
     marks += [m for m in members if m not in marks and len(m.text.strip()) <= 3 and sum(c.isalnum() for c in m.text) <= 1
               and not getattr(m, "frame", None) and getattr(m, "after", None) is None and getattr(m, "before", None) in key
-              and not _said_again(m, members, block.translation)]
+              and not _said_again(m, members, block.translation) and not _of_text(m.text)]   # (not "#1", "$5")
     said = block.translation
     if marks and len(marks) < len(members):
         members = [m for m in members if m not in marks]

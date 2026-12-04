@@ -15,6 +15,8 @@ the OCR reads them as is not looked at.
 4. what is no sign is not taken for one: a real word of one character at either end of a line is translated with
    the rest of its line
 5. nor is a character of a line in another script, or one beside it (Chinese; Korean read by the engine for Chinese)
+6. nor is a short word with a mark the OCR read it without ("Ze" for Że, "iTe" for ¿Te), nor one of figures with a sign
+   of its own ("$5", "#1")
 
 No request: the lines are read by the computer's own OCR, the translations are given here."""
 import re
@@ -253,4 +255,43 @@ for size in (14, 18, 26):
             l.text, size, memo.get("signs", {}).get(l.id) or part["stamps"])
         asked += 1
 print("5 OK a line in another script is covered whole, none of its characters taken for a sign (%d lines)" % asked)
+
+# 6 ---- nor is a short word whose letters have a mark above or below them, or a sign of the text before it, that the
+# OCR read without it ("Ze" for Że, "Ca" for Ça, "iTe" for ¿Te, "$u" for Şu): the mark stands where the letter it is
+# read as has no ink, and is no sign for that. Nor is a word of figures with a sign of its own ("$5", "#1", "5%"), nor
+# the letter or the figure of an item of a list in brackets ("(a)", "[1]"), though the translation writes them
+# otherwise: in other figures, or in brackets of the full width ("（a）")
+MARKED = {"¿Te ha sido útil?": "对你有帮助吗？", "Ça marche très bien": "效果很好", "Że nie wiem tego": "我不知道这个",
+          "Şu anda meşgulüm": "我现在很忙", "É preciso salvar": "需要保存", "Él no lo sabe": "他不知道", "À bientôt les amis": "朋友们，回头见",
+          "Tout va bien, ça": "一切都好", "Qué bien, eso sí": "那太好了", "Vad gör du då": "那你在做什么", "$5 off today": "今天减 5 美元",
+          "#1 in sales now": "销量第一", "Only 5%": "只有 5%", "(a) the first item": "（a）第一项", "[1] See below": "[1] 见下文"}
+asked, unread = 0, []
+for size in (14, 18, 22):
+    for name in ("Segoe UI", "Arial", "Verdana"):
+        img = Image.new("RGB", (900, 44 * len(MARKED) + 40), WHITE)
+        font = face(size, False, name)
+        items = [(40, 44 + 44 * i, text, font, GREY) for i, text in enumerate(MARKED)]
+        img = gdi_text.draw(img, items)
+        lines = ocr_win.recognize(img)
+        blocks = []
+        for i, text in enumerate(MARKED):   # (a block of the lines on the row of each)
+            ids = [l.id for l in lines if 44 + 44 * i - size - 6 < (l.box[1] + l.box[3]) / 2 < 44 + 44 * i + 10]
+            if ids:
+                blocks.append(NS(line_ids=ids, translation=MARKED[text]))
+        parts = []
+        render.render_translation(img, lines, blocks, {}, lang="zh", parts=parts)
+        for i, text in enumerate(MARKED):
+            band = (0, 44 + 44 * i - size - 6, 900, 44 + 44 * i + 10)
+            ink = ImageChops.difference(img.crop(band), Image.new("RGB", (band[2], band[3] - band[1]), WHITE)).getbbox()
+            mine = [l for l in lines if band[1] < (l.box[1] + l.box[3]) / 2 < band[3]]
+            # (asked only where the OCR read the line from end to end: a word it did not read is no word to cover)
+            if not mine or min(l.box[0] for l in mine) > ink[0] + 0.5 * size or max(l.box[2] for l in mine) < ink[2] - 0.5 * size:
+                unread.append((text, name, size))
+                continue
+            asked += 1
+            covered = [p["cover"] for p in parts if band[1] < (p["cover"][1] + p["cover"][3]) / 2 < band[3]]
+            assert covered and min(c[0] for c in covered) <= ink[0] + 1 and max(c[2] for c in covered) >= ink[2] - 1,                 "%r (size %d, %s) read %r: its text is not all covered: %r, the ink runs %d..%d" % (
+                    text, size, name, [l.text for l in mine], covered, ink[0], ink[2])
+assert asked >= 60, "(the OCR read too few of the lines from end to end to tell anything: %d)" % asked
+print("6 OK a short word with a mark, or of figures with a sign, is translated with its line (%d lines; not read whole by the OCR: %d)" % (asked, len(unread)))
 print("OK")
