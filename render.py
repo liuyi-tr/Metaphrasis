@@ -539,7 +539,11 @@ def _row_sizes(lines, ink, img=None):
     # the characters it happens to have. Drawn by that, one line of a paragraph comes out a size smaller than the
     # next. Sizes within a few per cent of each other are one size: that of most of the text among them
     wide = {l.id: max(1, l.box[2] - l.box[0]) for l in lines}
-    left = dict(result)
+    # (... among the lines that tell a size. One that tells little of it, a sign the OCR read as a character or two,
+    # gives none to the text about it here either: a ring read as "0", measured by its own ink a size or two away from
+    # the text beside it, drew the size of the text of the whole picture after it. It takes the size of the text of
+    # its row, or of the picture, below. In a picture with no line that tells a size, they are all the text there is)
+    left = {i: v for i, v in result.items() if i in telling} or dict(result)
     while left:
         anchor = max(left.values(), key=lambda s: sum(wide[i] for i, v in left.items() if abs(v - s) <= 0.07 * s))
         group = sorted((v, i) for i, v in left.items() if abs(v - anchor) <= 0.07 * anchor)
@@ -551,6 +555,20 @@ def _row_sizes(lines, ink, img=None):
         for _, i in group:
             result[i] = v
             del left[i]
+    if any(l.id in telling for l in lines):
+        sizes = sorted({result[i] for i in telling})
+        for a in lines:
+            if a.id in telling:
+                continue
+            ha, ca = a.box[3] - a.box[1], (a.box[1] + a.box[3]) / 2
+            row = [result[b.id] for b in lines if b.id in telling and abs(ca - (b.box[1] + b.box[3]) / 2) <= 0.3 * min(ha, b.box[3] - b.box[1])
+                   and max(ha, b.box[3] - b.box[1]) <= 1.4 * min(ha, b.box[3] - b.box[1])]
+            if row:
+                result[a.id] = statistics.median(row)
+            else:
+                near = [v for v in sizes if abs(result[a.id] - v) <= 0.07 * v]
+                if near:
+                    result[a.id] = min(near, key=lambda v: abs(v - result[a.id]))
     # A stretch whose own ink gives no size: a dash one pixel high, which the OCR gives in a box two high. A stroke
     # from end to end of its box is a rule and no ink (_ink_rows), so nothing is left to measure; and no text is as
     # flat as that box, so the rule at the top finds it no text to take a size from. It takes the size of the text
@@ -769,7 +787,7 @@ def _plain_strokes(img, lines, sizes):
             return wide
 
 
-def _analyze(img, px, members, sizes, baselines, beside=(), plain=None):
+def _analyze(img, px, members, sizes, baselines, beside=(), plain=None, keep=()):
     """Position, font size, colours, weight, alignment and row baselines of one text block (computed once per translation).
     beside: the boxes of what stands on the same row as the block's text and is not in the block.
     plain: how wide the strokes of the picture's regular text are for its size (_plain_strokes), to tell half bold by."""
@@ -781,6 +799,13 @@ def _analyze(img, px, members, sizes, baselines, beside=(), plain=None):
     size = statistics.median(sizes[m.id] for m in members)
     pad = max(2, round((y1 - y0) / len(members) * 0.15))
     cover = (max(0, x0 - pad), max(0, y0 - pad), min(width, x1 + pad), min(height, y1 + pad))
+    # (a sign at an end of a line that is the picture's, not text (see _end_sign: keep), is not covered: the cover
+    # stops short of it however close it stands)
+    for k in keep:
+        if k[2] <= x0 + 1:
+            cover = (max(cover[0], k[2]), cover[1], cover[2], cover[3])
+        elif k[0] >= x1 - 1:
+            cover = (cover[0], cover[1], min(cover[2], k[0]), cover[3])
     sample = (x0, y0, x1, y1)
     if all(m.text[:1] in _BULLETS for m in members) and x0 + 1.5 * size < x1 - size:
         sample = (round(x0 + 1.5 * size), y0, x1, y1)  # a leading "bullet" is often a coloured icon: keep it out of the text colour
@@ -817,7 +842,8 @@ def _analyze(img, px, members, sizes, baselines, beside=(), plain=None):
     # own: a sign before the line, the arrow at the end of a row, a time after it)
     if centered and len(members) == 1 and not _shut_in(px, img.size, cover, bg, span, max(3, round(0.6 * size))):
         centered = False
-    return (x0, y0, x1, y1), size, pad, cover, bg, fg, bold, span, centered, _cut_shapes(img, cover, bg, size), _rows(members, baselines, size)
+    more = [m for m in _cut_shapes(img, cover, bg, size) if not any(m[0] < k[2] and k[0] < m[2] and m[1] < k[3] and k[1] < m[3] for k in keep)]
+    return (x0, y0, x1, y1), size, pad, cover, bg, fg, bold, span, centered, more, _rows(members, baselines, size)
 
 
 def _cut_shapes(img, cover, bg, size):
@@ -960,7 +986,8 @@ def _as_one_line(members, sizes, baselines):
     row = sorted(members, key=lambda m: m.box[0])
     if max(marks) - min(marks) > 0.5 * statistics.median(sizes[m.id] for m in members) or any(b.box[0] < a.box[2] for a, b in zip(row, row[1:])):
         return members
-    return [types.SimpleNamespace(id=row[0].id, text=" ".join(m.text for m in row),
+    words = tuple(w for m in row for w in (getattr(m, "words", None) or ())) if all(getattr(m, "words", None) for m in row) else None
+    return [types.SimpleNamespace(id=row[0].id, text=" ".join(m.text for m in row), words=words, slant=getattr(row[0], "slant", 0.0),
                                   box=(row[0].box[0], min(m.box[1] for m in row), row[-1].box[2], max(m.box[3] for m in row)))]
 
 
@@ -981,6 +1008,229 @@ def _strip_dup_bullets(members, translation):
     if len(rows) == len(members) > 1:
         return "\n".join(_strip_dup_bullet(m.text, row) for m, row in zip(members, rows))
     return _strip_dup_bullet(" ".join(m.text for m in members), translation)
+
+
+_WORD_MARKS = set(".,'’-")   # what a word of text carries besides its letters and figures
+_TAILLESS = str.maketrans("pqyjg", "PQYJG")   # small letters with a tail below the line whose capital the OCR may have read so
+
+
+def _sign_band(text):
+    """How far above the baseline (of the size) the ink of these characters may reach, and how far below it, read
+    loosely: whatever case the OCR gave them (it reads y as Y, P as p), with figures that hang below the line (as
+    Georgia's do) and letters with a mark above them. Ink of a piece that goes well beyond that is no such character."""
+    both = text + text.swapcase()
+    if any(c.isalnum() or c in _BRACKETS for c in both):
+        top = 0.74
+    elif all(c in _X_HEIGHT for c in text):
+        top = 0.52 if any(c in _PLAIN_LOWER for c in text) else 0.56
+    else:
+        top = 0.72
+    if any(c.isalpha() and not c.isascii() for c in text):
+        top = 0.94
+    drop = _drop(both)
+    if any(c.isdigit() for c in text):
+        drop = max(drop, 0.22)
+    return top, drop
+
+
+def _ink_box(img, box, faint=False):
+    """The box round the ink inside a box of the picture (of what stands out from the colour most of it has), or None.
+    faint: with the palest edge of it too (what the smoothing of its edges left), not only its strokes."""
+    x0, y0, x1, y1 = (int(v) for v in box)
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(img.width, x1), min(img.height, y1)
+    if x1 - x0 < 1 or y1 - y0 < 1:
+        return None
+    region = img.crop((x0, y0, x1, y1))
+    around = img.crop((max(0, x0 - 3), max(0, y0 - 3), min(img.width, x1 + 3), min(img.height, y1 + 3)))
+    background = tuple(int(v) for v in ImageStat.Stat(around).median)
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, background)).split()
+    diff = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    strongest = diff.getextrema()[1]
+    if strongest < 40:
+        return None
+    least = BG_TOLERANCE if faint else strongest * 0.35
+    found = diff.point(lambda v: 255 if v > least else 0).getbbox()
+    return None if found is None else (x0 + found[0], y0 + found[1], x0 + found[2], y0 + found[3])
+
+
+def _all_of(img, mark, size, far=0.5):
+    """The box of all of a sign whose strokes are in mark: the ink that hangs together with them, to its palest edge.
+    The OCR's box of a sign may leave out a part of it (the tail of a speech bubble below the line); what is kept or
+    carried along is the whole of it. Looked for no further than `far` times the size of the text round the strokes
+    (where only an edge of the sign is known, as far as the sign may be wide). None for ink that runs on further."""
+    reach = max(2, round(far * size))
+    x0, y0 = max(0, mark[0] - reach), max(0, mark[1] - reach)
+    x1, y1 = min(img.width, mark[2] + reach), min(img.height, mark[3] + reach)
+    region = img.crop((x0, y0, x1, y1))
+    w, h = region.size
+    if w < 1 or h < 1:
+        return None
+    background = tuple(int(v) for v in ImageStat.Stat(region).median)
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, background)).split()
+    ink = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > BG_TOLERANCE else 0).tobytes()
+    todo = [(x, y) for y in range(mark[1] - y0, mark[3] - y0) for x in range(mark[0] - x0, mark[2] - x0) if 0 <= x < w and 0 <= y < h and ink[y * w + x]]
+    seen = set(todo)
+    while todo:
+        x, y = todo.pop()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                q = (x + dx, y + dy)
+                if 0 <= q[0] < w and 0 <= q[1] < h and q not in seen and ink[q[1] * w + q[0]]:
+                    seen.add(q)
+                    todo.append(q)
+    if not seen:
+        return None
+    xs, ys = [p[0] for p in seen], [p[1] for p in seen]
+    if min(xs) == 0 or min(ys) == 0 or max(xs) == w - 1 or max(ys) == h - 1:
+        return None   # (it runs on: a rule, a frame, what stands round it. Not taken whole)
+    return x0 + min(xs), y0 + min(ys), x0 + max(xs) + 1, y0 + max(ys) + 1
+
+
+def _unread_sign(img, line, size, others=(), after=True):
+    """A small sign right after a line (after) or right before it that the OCR did not read at all (a heart after a
+    count, a ring before a word): (where the line's text ends, or begins, the box of the sign, the room between the
+    two), or None.
+
+    Not read, it was not known to be there. After the text, a translation longer than the line ran up to it and had
+    to be made a size smaller to end before it, and with it all text of that size in the picture (see _fit_in).
+    Before the text, it was taken for the end of the ground the text stands on, and the line for one set at the
+    right (see _at_right_end). It is taken for a sign when it stands no further from the text than a wide space
+    between words, is no bigger than a sign is (twice the size of the text high at most, 1.6 times wide, and half of
+    it high at least, so not a full stop), stands about the line's middle, is no part of any line the OCR did read, and has room on its far
+    side (it is not where more text begins or ends)."""
+    x0, y0, x1, y1 = line.box
+    reach = math.ceil(0.66 * size)
+    text = _ink_box(img, line.box)
+    # (only beside a line in Latin letters: where the engine for Chinese read a script it has no pack for, Korean, the
+    # first letters of a word may stand outside its box, a few pixels from the rest, and they are text)
+    if text is None or (x1 + 1 >= img.width if after else x0 < 2) or _script(line.text) != "latin":
+        return None
+    # (looked for from a little way past the text's own ink, and its palest edge: never a letter of the line itself,
+    # nor one the OCR left out of its box right beside it)
+    apart = max(2, math.ceil(0.12 * size))
+    start, end = max(x1, text[2]) + apart, min(x0, text[0]) - apart
+    look = (start, y0, min(img.width, start + reach), y1) if after else (max(0, end - reach), y0, end, y1)
+    if look[2] <= look[0]:
+        return None
+    first = _ink_box(img, look, faint=True)
+    if first is None:
+        return None
+    edge = first[0] if after else first[2] - 1
+    seed = (edge, y0, edge + 1, y1)
+    blob = _all_of(img, _ink_box(img, seed) or seed, size, far=2.2)   # (from one edge of it: a sign is twice the size wide at most)
+    if blob is None or (blob[0] < start if after else blob[2] > end):
+        return None
+    bw, bh = blob[2] - blob[0], blob[3] - blob[1]
+    middle = (blob[1] + blob[3]) / 2
+    if not (0.5 * size <= bh <= 2 * size and bw <= 1.6 * size and text[1] - 0.2 * size <= middle <= text[3] + 0.2 * size):
+        return None
+    if any(o.id != line.id and o.box[0] < blob[2] and blob[0] < o.box[2] and o.box[1] < blob[3] and blob[1] < o.box[3] for o in others):
+        return None
+    far = math.ceil(0.5 * size)
+    beyond = (blob[2] + 1, y0, min(img.width, blob[2] + 1 + far), y1) if after else (max(0, blob[0] - 1 - far), y0, blob[0] - 1, y1)
+    if beyond[2] > beyond[0] and _ink_box(img, beyond, faint=True) is not None:
+        return None
+    sign = (blob[0] - 1, blob[1] - 1, blob[2] + 1, blob[3] + 1)
+    return (x1, sign, blob[0] - text[2]) if after else (x0, sign, text[0] - blob[2])
+
+
+def _common_word(token):
+    """Is it a word of everyday English ("it", "Log", "Top")? Such a word at an end of a line is text, whatever its ink
+    is like against a rest of the line that is too short to measure well ("Log out", "Get it"). The OCR spells no
+    sign as one of them: what it makes of a sign is a character or two, or a run of letters that is no word."""
+    try:
+        from ocr_win import _ENGLISH
+    except Exception:   # (no OCR on this computer: then there are no words of the OCR's to ask about either)
+        return False
+    word = token.lower().strip("".join(_WORD_MARKS))
+    return len(word) >= 2 and word in _ENGLISH
+
+
+def _said_in(token, said):
+    """Does the translation say this piece of the source, as a piece of its own?"""
+    token = token.strip()
+    return bool(token) and re.search(r"(?<![0-9A-Za-z.,])%s(?![0-9A-Za-z]|[.,][0-9])" % re.escape(token), said or "") is not None
+
+
+def _end_sign(img, line, end, said=None):
+    """The small sign the OCR read into a line as its first word (end 0) or its last (end -1), whatever it read it
+    as; None when that word is text.
+
+    The OCR takes a sign that stands close to text into the text's line and reads it as some character or other: a
+    ring as O, 0 or Q, an eye as @, little bars as llll, a speech bubble as 卩. What it reads depends on the sign, its
+    size, the gap, the scale of the screen, and no list of readings holds them all (fourteen signs drawn in a few
+    sizes beside a few words were read in 108 ways). What a sign is, the picture and the translation say:
+    - its ink goes well beyond where the characters the OCR claims for it have theirs (_sign_band), against the size
+      and the baseline of the rest of its line: a sign is drawn to its own measure, most of all taller than the
+      letters beside it, and standing about their middle;
+    - or it is no word (a character in it is neither a letter nor a figure nor what a word carries, "@", "s/") and
+      the translation, which the model made from the picture, leaves it out. (Only where the translation is known.)
+    A word of the line's text is neither: it stands in its band, and where it is a figure or a sign of the text the
+    translation says it. The words of the line are the OCR's own (OcrLine.words): a line without them (made from ink,
+    or by hand) is not asked.
+
+    -> (where the rest of the line begins (end 0) or ends (end -1), the box of the sign's ink, the room between the
+       two in pixels)"""
+    words = getattr(line, "words", None)
+    if not words or len(words) < 2:
+        return None
+    piece, rest = words[end], (words[1:] if end == 0 else words[:-1])
+    token = piece[0]
+    rtext = " ".join(t for t, _ in rest)
+    # (only a line in Latin letters: the bands are theirs. A line read by the engine for Chinese has a word to every
+    # character, and a character of it stands higher than any Latin letter does; such lines are asked as before)
+    if len(token) > 4 or sum(c.isalnum() for c in rtext) < 3 or _common_word(token) or _script(rtext) != "latin":
+        return None
+    rbox = (min(b[0] for _, b in rest), min(b[1] for _, b in rest), max(b[2] for _, b in rest), max(b[3] for _, b in rest))
+    like = types.SimpleNamespace(text=rtext, box=rbox, slant=getattr(line, "slant", 0.0))
+    # (the rows its ink takes. Not as _ink_rows finds them: that leaves out a row inked from end to end as a rule
+    # under the text, and the foot of a short word in bold is such a row. Text that is not level: as _level finds them)
+    tight = _ink_box(img, rbox)
+    if tight is None:
+        return None
+    ink = (tight[1], tight[3]) if abs(like.slant) * (rbox[2] - rbox[0]) < 2 else _level(img, like, _ink_rows(img, rbox))
+    # (the size and the baseline of the rest, read as the OCR read it, and with the letters whose capital has no tail
+    # read as capitals: it reads P as p, Y as y, and a baseline set under a tail that is not there makes the last word
+    # of "Part I" hang below the line)
+    shapes = [rtext] + ([rtext.translate(_TAILLESS)] if rtext.translate(_TAILLESS) != rtext else [])
+    measures = []
+    for read in shapes:
+        as_read = types.SimpleNamespace(text=read, box=rbox, slant=like.slant)
+        size = _size(as_read, ink)
+        if size < LEAST_SIZE:
+            return None
+        measures.append((size, _baseline(as_read, ink, size)))
+    size = measures[0][0]
+    low, high = min(piece[1][1], rbox[1]) - 2, max(piece[1][3], rbox[3]) + 2
+    mark = _ink_box(img, (piece[1][0], low, piece[1][2], high))
+    text = _ink_box(img, (rbox[0], low, rbox[2], high))
+    # (a sign is a small thing, about as wide as it is high: no wider than 1.6 times the size of the text. A word the
+    # OCR misread, "Weew" for Weekly, has letters that go where those it is read as do not, and is far wider)
+    if mark is None or text is None or mark[2] - mark[0] > 1.6 * min(s for s, _ in measures):
+        return None
+    top, drop = _sign_band(token)
+    # (above its band as the rest is read; below it, however the rest is read. Read as capitals, a rest with a tail
+    # under it, "Save changes", is measured as though the tail were the foot of its letters: no measure for above)
+    size, base = measures[0]
+    out = (base - mark[1]) / size - top > 0.08 or all((mark[3] - b) / s - drop > 0.13 for s, b in measures)
+    if not out and said is not None and not _said_in(token, said):
+        out = any(not (c.isalnum() or c in _WORD_MARKS) for c in token)
+    if not out:
+        return None
+    whole = _all_of(img, mark, size) or mark
+    sign = (whole[0] - 1, whole[1] - 1, whole[2] + 1, whole[3] + 1)
+    if end == 0:
+        return rbox[0], sign, text[0] - mark[2]
+    return rbox[2], sign, mark[0] - text[2]
+
+
+def _own_text(line, end, found):
+    """A line without the sign at one end of it (see _end_sign): its rest, with the words that are left."""
+    words = line.words[1:] if end == 0 else line.words[:-1]
+    x0, y0, x1, y1 = line.box
+    box = (found[0], y0, x1, y1) if end == 0 else (x0, y0, found[0], y1)
+    return types.SimpleNamespace(id=line.id, text=" ".join(t for t, _ in words), box=box, words=words, slant=getattr(line, "slant", 0.0),
+                                 frame=getattr(line, "frame", None), after=getattr(line, "after", None), before=getattr(line, "before", None))
 
 
 def _text_start(img, line):
@@ -1063,20 +1313,34 @@ def _sign_before(text):
     return token
 
 
-def _past_marks(img, members, memo):
-    """The lines of a block, each beginning where its own text begins (see _text_start). They are returned as they
-    came when a mark would end up under what the block covers: a line that begins under the mark of the line above
-    (a paragraph with no hanging indent), or lines indented differently."""
-    starts = memo.setdefault("text starts", {})
+def _past_marks(img, members, memo, said=None):
+    """The lines of a block, each beginning where its own text begins (see _end_sign, and _text_start for a line
+    without its words). They are returned as they came when a mark would end up under what the block covers: a line
+    that begins under the mark of the line above (a paragraph with no hanging indent), or lines indented differently.
+    said: the block's translation."""
+    starts, found = memo.setdefault("text starts", {}), memo.setdefault("signs before", {})
     for m in members:
         if m.id not in starts:
-            starts[m.id] = _text_start(img, m)
+            if getattr(m, "words", None):
+                found[m.id] = _end_sign(img, m, 0, said)
+                starts[m.id] = found[m.id][0] if found[m.id] else None
+            else:
+                starts[m.id] = _text_start(img, m)
     if not any(starts[m.id] is not None for m in members):
         return members
     left = min(m.box[0] if starts[m.id] is None else starts[m.id] for m in members)
     if any(starts[m.id] is not None and starts[m.id] - left > 2 for m in members):
         return members
-    return [m if starts[m.id] is None else _from_its_text(m, starts[m.id]) for m in members]
+    out = []
+    for m in members:
+        if starts[m.id] is None:
+            out.append(m)
+        elif found.get(m.id):
+            memo.setdefault("signs", {}).setdefault(m.id, []).append(found[m.id][1])
+            out.append(_own_text(m, 0, found[m.id]))
+        else:
+            out.append(_from_its_text(m, starts[m.id]))
+    return out
 
 
 def _from_its_text(line, start):
@@ -1143,8 +1407,10 @@ def _text_end(img, line):
     return left + x + 2, (left + gap, y0, min(img.width, left + mark + 2), y1), gap - x
 
 
-def _before_sign(img, members, memo):
-    """A block of one line, ending where its own text ends (see _text_end): (the line, without the sign after it; the
+def _before_sign(img, members, memo, said=None, others=()):
+    """A block of one line, ending where its own text ends (see _end_sign, and _text_end for a line without its
+    words; said: the block's translation; a sign the OCR did not read at all: _unread_sign, among the other lines
+    of the picture, others): (the line, without the sign after it; the
     box of that sign, None when there is none; does the sign go with the text). Lines of a paragraph are returned
     as they came: what a paragraph covers is all of its lines, and a sign after one of them would be under it
     either way.
@@ -1157,14 +1423,24 @@ def _before_sign(img, members, memo):
     if len(members) != 1:
         return members, None, False
     ends, m = memo.setdefault("text ends", {}), members[0]
+    words = getattr(m, "words", None)
+    unread = memo.setdefault("unread ends", set())
     if m.id not in ends:
-        ends[m.id] = _text_end(img, m)
+        ends[m.id] = _end_sign(img, m, -1, said) if words else _text_end(img, m)
+        if ends[m.id] is None and words:
+            ends[m.id] = _unread_sign(img, m, memo["sizes"][m.id], others)
+            if ends[m.id]:
+                unread.add(m.id)
     if ends[m.id] is None or ends[m.id][0] <= m.box[0] + 2:
         return members, None, False
     end, sign, room = ends[m.id]
     # (right after the text: no further from it than a wide space between words. Measured by the size of the text,
     # which is the same for every line of that kind, not by how tall this line's own letters happen to be)
     near = room <= 0.66 * memo["sizes"][m.id]
+    if m.id in unread:
+        return members, sign, near   # (the line ends where its text ends already)
+    if words:
+        return [_own_text(m, -1, ends[m.id])], sign, near
     return [types.SimpleNamespace(id=m.id, text=m.text.rstrip()[:-1].rstrip(), box=(m.box[0], m.box[1], end, m.box[3]))], sign, near
 
 
@@ -1426,18 +1702,31 @@ def _begin(img, lines, memo, afresh):
         ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
         memo["sizes"] = _row_sizes(lines, ink, img)
         memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
-        # A line that begins with a sign the OCR read into it ("O Reply") is measured from where its own text begins:
-        # the sign may stand taller than the letters, and the text would come out a size bigger than the text
-        # beside it. Only such a line takes what is measured that way; every other line is measured as before
-        signed = {l.id: start for l, start in ((l, _text_start(img, l) if _sign_before(l.text.lstrip()) is not None else None) for l in lines)
-                  if start is not None}
+        # A line with a sign the OCR read into it, before its text or after it ("O Reply", "4.3K Q"), is measured as
+        # its own text alone: the sign may stand taller than the letters, and the text came out a size or two bigger
+        # than the text beside it. (A line read with its words: whatever the OCR read the sign as, see _end_sign. One
+        # without its words, made by hand: by the sign before it only, as it was found before, _text_start)
+        signed = {}
+        for l in lines:
+            if getattr(l, "words", None):
+                own = l
+                for end in (0, -1):
+                    found = _end_sign(img, l, end)
+                    if found:
+                        own = _own_text(own, end, found)
+                if own is not l:
+                    signed[l.id] = own
+            elif _sign_before(l.text.lstrip()) is not None:
+                start = _text_start(img, l)
+                if start is not None:
+                    signed[l.id] = _from_its_text(l, start)
         if signed:
-            measured = [_from_its_text(l, signed[l.id]) if l.id in signed else l for l in lines]
-            ink = {l.id: _ink_rows(img, l.box) for l in measured}
-            sizes = _row_sizes(measured, ink, img)
-            baselines = _row_baselines(measured, ink, sizes)
-            for i in signed:
-                memo["sizes"][i], memo["baselines"][i] = sizes[i], baselines[i]
+            # (every line, not only those: measured with a sign, a line drew the size of the text about it, see
+            # _row_sizes. Those without one are measured as they were: only what they are made one size with changes)
+            measured = [signed.get(l.id, l) for l in lines]
+            ink = {l.id: _ink_rows(img, l.box) if l.id in signed else _level(img, l, _ink_rows(img, l.box)) for l in measured}
+            memo["sizes"] = _row_sizes(measured, ink, img)
+            memo["baselines"] = _row_baselines(measured, ink, memo["sizes"])
     elif any(l.id not in memo["sizes"] for l in lines):
         # lines that have come to the picture since it was measured (text the OCR left out: ocr_win.missed_lines):
         # they are measured among all its lines; what was measured before stays as it is
@@ -1503,14 +1792,26 @@ def _what(img, block, by_id, framed, memo):
     moved = memo["carried"].get(alone.id) if alone else None
     members, translation, tags = _carried(members, said, framed, memo)
     whole = _as_one_line(members, memo["sizes"], memo["baselines"])
-    members = _past_marks(img, whole, memo)
-    if len(members) == 1 and members[0] is not whole[0] and _sign_before(whole[0].text.lstrip()) is not None:
+    members = _past_marks(img, whole, memo, translation)
+    if len(members) == 1 and members[0] is whole[0] and getattr(members[0], "words", None):
+        # (a sign before the line that the OCR did not read: it stays where it is, and stands beside the text, see _unread_sign)
+        before = memo.setdefault("unread starts", {})
+        if members[0].id not in before:
+            before[members[0].id] = _unread_sign(img, members[0], memo["sizes"][members[0].id], by_id.values(), after=False)
+            if before[members[0].id]:
+                memo.setdefault("signs", {}).setdefault(members[0].id, []).append(before[members[0].id][1])
+    if len(members) == 1 and members[0] is not whole[0] and (getattr(whole[0], "words", None) or _sign_before(whole[0].text.lstrip()) is not None):
         # (a sign before the text stays as the picture has it: where the model put a sign of its own before the
         # translation, "♡ 回复", that is not written out as well)
         first = translation.lstrip().split(None, 1)
         if len(first) == 2 and len(first[0]) <= 2 and not any(c.isalnum() for c in first[0]):
             translation = first[1]
-    members, sign, goes_along = _before_sign(img, members, memo)
+    members, sign, goes_along = _before_sign(img, members, memo, translation, by_id.values())
+    if sign and getattr(members[0], "words", None):
+        memo.setdefault("signs", {}).setdefault(members[0].id, []).append(sign)   # (not covered with the text: see _analyze)
+    # (a sign at an end of a line stands beside the text on its row as much as a stretch of its own does: a line that
+    # runs up to it is no centred label, and is not set at the right for it, see _where)
+    beside = beside + [k for m in members for k in memo.get("signs", {}).get(m.id, ()) if k not in beside]
     source = " ".join(m.text for m in members)
     translation = _strip_dup_bullets(members, translation)
     if sign and _TAIL_GONE.sub("", translation).strip():
@@ -1595,7 +1896,8 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
     if key not in memo:
         if "plain strokes" not in memo:  # (once for a picture: what its regular text is like)
             memo["plain strokes"] = _plain_strokes(img, lines, memo["sizes"])
-        memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside, memo["plain strokes"])
+        keep = [k for m in members for k in memo.get("signs", {}).get(m.id, ())]
+        memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside + keep, memo["plain strokes"], keep)
     (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
     if ("most", key) not in memo:
         memo["most", key] = _most_of(img, members, bg, fg)
