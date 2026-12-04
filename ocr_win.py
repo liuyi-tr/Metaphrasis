@@ -223,7 +223,13 @@ def _frames(img, boxes):
         above = next(((y, found) for y in range(y0 - 1, max(-1, y0 - reach - 1), -1) for found in [run(y, sx0, sx1, least)] if found), None)
         below = next(((y, found) for y in range(y1, min(h, y1 + reach)) for found in [run(y, sx0, sx1, least)] if found), None)
         frame = None
-        if above and below and abs(above[1][0] - below[1][0]) <= 4 and abs(above[1][1] - below[1][1]) <= 4:
+        # (A frame holds its words: its two lines run over all of the word, from its beginning to its end. Two
+        # strokes of the text in the rows above and below, one over the other, are as long as a letter: of the
+        # three entries of a numbered list, the "2." of the second had the foot of the "1" above it and the top
+        # of the "3" below it, each as long as the digit and neither reaching over the full stop. Taken for a
+        # frame as tall as three rows, the "2" was cut out with those two strokes and set down after its full stop)
+        holds = above and below and max(above[1][0], below[1][0]) <= x0 + 2 and min(above[1][1], below[1][1]) >= x1 - 2
+        if holds and abs(above[1][0] - below[1][0]) <= 4 and abs(above[1][1] - below[1][1]) <= 4:
             ya, yb = above[0], below[0]
             a, b = min(above[1][0], below[1][0]), max(above[1][1], below[1][1])
             # (a patch of colour behind the words, not a line round them, goes on above and below the rows right
