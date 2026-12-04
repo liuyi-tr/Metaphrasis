@@ -125,6 +125,16 @@ ALIGN_RULE = """
 - 每个块（blocks 和 extra 里的都算）再给出 align：这个块的文字在它所在的区域（卡片、按钮、单元格、一栏，或者整页）里是靠左（left）、居中（center）还是靠右（right）排的。按截图里看到的排法判断，不要按文字内容猜；多行的块看各行是左边对齐、中线对齐还是右边对齐。"""
 ALIGNMENTS = ("left", "center", "right")
 
+# Small signs the OCR read as characters of a line. A sign close to text (a heart before a count, a ring after a word)
+# is read into the text's line as some character or other ("0", "O", "Q", "@", "p"); and a letter with a mark the OCR
+# read without it ("Ze" for Że) can look like a sign by its ink alone. The model sees the picture: it names, for each
+# block, what of its lines' text is such a sign (render._what goes by its word where there is one). (A try, 12-04)
+SIGN_RULE = """
+
+补充规则（被 OCR 读成字符的小图标）：
+- 每个块（blocks 里的）再给出 signs：这个块的行里，开头或结尾有没有一个小图标、符号或装饰图形（例如心形、圆圈、对话框、眼睛、时钟、放大镜、箭头、对勾、条形图、星星），被 OCR 读成了一两个字符。有的话，把 OCR 给出的那几个字符原样写进 signs（一个图标一项，照 OCR 行里的写法，不要改正）；没有就给空数组 []。
+- 只有截图里确实是图形、不是文字的才算。真正的文字不算：字母上带重音、点、小钩或圆圈的（É、Ż、Ç、Å、İ 等）、¿ ¡、列表编号（(a)、[1]、1.）、#1、$5、5% 这类，即使 OCR 读错了，也都是文字，不要写进 signs。"""
+
 SCHEMA_EXTRA = {
     "type": "object",
     "properties": {
@@ -136,8 +146,9 @@ SCHEMA_EXTRA = {
                     "line_ids": {"type": "array", "items": {"type": "integer"}},
                     "translation": {"type": "string"},
                     "align": {"type": "string", "enum": list(ALIGNMENTS)},
+                    "signs": {"type": "array", "items": {"type": "string"}},
                 },
-                "required": ["line_ids", "translation", "align"],
+                "required": ["line_ids", "translation", "align", "signs"],
                 "additionalProperties": False,
             },
         },
@@ -205,6 +216,7 @@ class Block:
     line_ids: list
     translation: str
     align: str = None  # how the model says the block is set: "left", "center", "right"; None when it does not say (see ALIGN_RULE)
+    signs: list = None  # what of its lines' text the model says is a small sign the OCR read as characters (see SIGN_RULE); None when it does not say
 
 
 @dataclass
@@ -671,7 +683,9 @@ def _blocks_from(items, lines, used):
                 ids.append(i)
         translation = str(item.get("translation") or "").strip()
         if translation:
-            blocks.append(Block(ids, translation, _said(item)))
+            named = item.get("signs")
+            named = [str(v).strip() for v in named if str(v).strip()] if isinstance(named, list) else None
+            blocks.append(Block(ids, translation, _said(item), named))
     return blocks
 
 
@@ -792,7 +806,7 @@ def _restore_blocks(blocks, table, masked):
         if missing:  # in the punctuation of the translation: Chinese and Japanese have brackets and a comma of their own
             wide = _HAN_OR_KANA.search(PLACEHOLDER_RE.sub("", b.translation))
             text += ("（" + "、".join(missing) + "）") if wide else (" (" + ", ".join(missing) + ")")
-        out.append(Block(b.line_ids, text, getattr(b, "align", None)))
+        out.append(Block(b.line_ids, text, getattr(b, "align", None), getattr(b, "signs", None)))
     return out
 
 
@@ -864,7 +878,7 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
     params = {
         "model": cfg.model,
         "max_tokens": CLAUDE_OUTPUT if claude else OUTPUT,  # (room for the thinking as well: see CLAUDE_OUTPUT)
-        "system": system + (OWN_RULES if own else EXTRA_RULES if more else "") + (ALIGN_RULE if more else ""),
+        "system": system + (OWN_RULES if own else EXTRA_RULES if more else "") + (ALIGN_RULE + SIGN_RULE if more else ""),
         "messages": [{
             "role": "user",
             "content": [_image_block(image), {"type": "text", "text": said}],

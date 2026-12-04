@@ -1193,6 +1193,12 @@ def _below_marks(img, box, base, size):
     return min(kept) if kept else y0
 
 
+def _same_sign(token, named):
+    """Is the word the OCR read the one the model names as a sign (in characters of the full width or not)?"""
+    a, b = (unicodedata.normalize("NFKC", v).replace(" ", "") for v in (token, named))
+    return bool(a) and a == b
+
+
 def _said_in(token, said):
     """Does the translation say this piece of the source, as a piece of its own? (In letters and signs of the full
     width or not: a translation into Chinese writes "(a)" as "（a）")"""
@@ -1201,7 +1207,7 @@ def _said_in(token, said):
     return bool(token) and re.search(r"(?<![0-9A-Za-z.,])%s(?![0-9A-Za-z]|[.,][0-9])" % re.escape(token), said) is not None
 
 
-def _end_sign(img, line, end, said=None):
+def _end_sign(img, line, end, said=None, named=None):
     """The small sign the OCR read into a line as its first word (end 0) or its last (end -1), whatever it read it
     as; None when that word is text.
 
@@ -1228,7 +1234,13 @@ def _end_sign(img, line, end, said=None):
     rtext = " ".join(t for t, _ in rest)
     # (only a line in Latin letters: the bands are theirs. A line read by the engine for Chinese has a word to every
     # character, and a character of it stands higher than any Latin letter does; such lines are asked as before)
-    if len(token) > 4 or sum(c.isalnum() for c in rtext) < 3 or _common_word(token) or _script(rtext) != "latin":
+    # (named: what the model, which sees the picture, says of the block's text is a small sign, when it says it
+    # (translator.SIGN_RULE). Its word goes: a word it names is a sign whatever its ink is like, one it does not name
+    # is text. Without it, the ink is all there is to go by)
+    told = named is not None and any(_same_sign(token, n) for n in named)
+    if named is not None and not told:
+        return None
+    if (not told and (len(token) > 4 or _common_word(token))) or sum(c.isalnum() for c in rtext) < 3 or _script(rtext) != "latin":
         return None
     rbox = (min(b[0] for _, b in rest), min(b[1] for _, b in rest), max(b[2] for _, b in rest), max(b[3] for _, b in rest))
     like = types.SimpleNamespace(text=rtext, box=rbox, slant=getattr(line, "slant", 0.0))
@@ -1266,7 +1278,7 @@ def _end_sign(img, line, end, said=None):
     # (above its band as the rest is read; below it, however the rest is read. Read as capitals, a rest with a tail
     # under it, "Save changes", is measured as though the tail were the foot of its letters: no measure for above)
     size, base = measures[0]
-    out = (base - _below_marks(img, mark, base, size)) / size - top > 0.08 or all((mark[3] - b) / s - drop > 0.13 for s, b in measures)
+    out = told or (base - _below_marks(img, mark, base, size)) / size - top > 0.08 or all((mark[3] - b) / s - drop > 0.13 for s, b in measures)
     if not out and said is not None and not _said_in(token, said):
         # (no word: a character in it is neither a letter nor a figure nor what a word carries. Not a word of figures,
         # nor one with a sign of its own that text has, "$5", "#1", "5%", which a translation may write otherwise, nor
@@ -1373,7 +1385,7 @@ def _sign_before(text):
     return token
 
 
-def _past_marks(img, members, memo, said=None):
+def _past_marks(img, members, memo, said=None, named=None):
     """The lines of a block, each beginning where its own text begins (see _end_sign, and _text_start for a line
     without its words). They are returned as they came when a mark would end up under what the block covers: a line
     that begins under the mark of the line above (a paragraph with no hanging indent), or lines indented differently.
@@ -1382,7 +1394,7 @@ def _past_marks(img, members, memo, said=None):
     for m in members:
         if m.id not in starts:
             if getattr(m, "words", None):
-                found[m.id] = _end_sign(img, m, 0, said)
+                found[m.id] = _end_sign(img, m, 0, said, named)
                 starts[m.id] = found[m.id][0] if found[m.id] else None
             else:
                 starts[m.id] = _text_start(img, m)
@@ -1467,7 +1479,7 @@ def _text_end(img, line):
     return left + x + 2, (left + gap, y0, min(img.width, left + mark + 2), y1), gap - x
 
 
-def _before_sign(img, members, memo, said=None, others=()):
+def _before_sign(img, members, memo, said=None, others=(), named=None):
     """A block of one line, ending where its own text ends (see _end_sign, and _text_end for a line without its
     words; said: the block's translation; a sign the OCR did not read at all: _unread_sign, among the other lines
     of the picture, others): (the line, without the sign after it; the
@@ -1486,7 +1498,7 @@ def _before_sign(img, members, memo, said=None, others=()):
     words = getattr(m, "words", None)
     unread = memo.setdefault("unread ends", set())
     if m.id not in ends:
-        ends[m.id] = _end_sign(img, m, -1, said) if words else _text_end(img, m)
+        ends[m.id] = _end_sign(img, m, -1, said, named) if words else _text_end(img, m)
         if ends[m.id] is None and words:
             ends[m.id] = _unread_sign(img, m, memo["sizes"][m.id], others)
             if ends[m.id]:
@@ -1724,7 +1736,9 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
     width, height = img.size
     by_id = {l.id: l for l in lines}
     memo = {} if memo is None else memo
-    _begin(img, lines, memo, afresh=onto is None)
+    # (what the model says is a small sign, translator.SIGN_RULE: {line id: the signs it names in the line's block})
+    named = {i: b.signs for b in blocks if getattr(b, "signs", None) for i in b.line_ids}
+    _begin(img, lines, memo, afresh=onto is None, named=named)
     blocks = [each for block in blocks for part in _rows_apart(block, by_id) for each in _kinds_apart(part, by_id, memo["sizes"])]
     plans = []
     framed = [l for l in lines if getattr(l, "frame", None)]
@@ -1751,7 +1765,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
     return _paint(img, out, plans, parts, memo)
 
 
-def _begin(img, lines, memo, afresh):
+def _begin(img, lines, memo, afresh, named=None):
     """What is kept in memo, from block to block and from one drawing of a picture to the next, as it is at the start.
 
     Measured once for a picture: the size of the text of every line and its baseline ("sizes", "baselines"). Begun
@@ -1771,7 +1785,9 @@ def _begin(img, lines, memo, afresh):
             if getattr(l, "words", None):
                 own = l
                 for end in (0, -1):
-                    found = _end_sign(img, l, end)
+                    # (measured without a word its ink takes for a sign, or the model names as one: taken for a sign by
+                    # mistake, a word only leaves the rest of its line to be measured by)
+                    found = _end_sign(img, l, end) or ((named or {}).get(l.id) and _end_sign(img, l, end, named=named[l.id]))
                     if found:
                         own = _own_text(own, end, found)
                 if own is not l:
@@ -1838,9 +1854,15 @@ def _what(img, block, by_id, framed, memo):
     # ... and so is a small sign before a line that the OCR read as a character or two ("(7)" for a clock), when the
     # model takes it into the block with the line: it stays as the picture has it
     # (not a number of the sentence, which the translation says too: see _said_again)
-    marks += [m for m in members if m not in marks and len(m.text.strip()) <= 3 and sum(c.isalnum() for c in m.text) <= 1
-              and not getattr(m, "frame", None) and getattr(m, "after", None) is None and getattr(m, "before", None) in key
-              and not _said_again(m, members, block.translation) and not _of_text(m.text)]   # (not "#1", "$5")
+    # (where the model says which of the block's text is a small sign, translator.SIGN_RULE, by its word)
+    named = getattr(block, "signs", None)
+    if named is not None:
+        marks += [m for m in members if m not in marks and not getattr(m, "frame", None) and getattr(m, "after", None) is None
+                  and getattr(m, "before", None) in key and any(_same_sign(m.text, n) for n in named)]
+    else:
+        marks += [m for m in members if m not in marks and len(m.text.strip()) <= 3 and sum(c.isalnum() for c in m.text) <= 1
+                  and not getattr(m, "frame", None) and getattr(m, "after", None) is None and getattr(m, "before", None) in key
+                  and not _said_again(m, members, block.translation) and not _of_text(m.text)]   # (not "#1", "$5")
     said = block.translation
     if marks and len(marks) < len(members):
         members = [m for m in members if m not in marks]
@@ -1852,7 +1874,7 @@ def _what(img, block, by_id, framed, memo):
     moved = memo["carried"].get(alone.id) if alone else None
     members, translation, tags = _carried(members, said, framed, memo)
     whole = _as_one_line(members, memo["sizes"], memo["baselines"])
-    members = _past_marks(img, whole, memo, translation)
+    members = _past_marks(img, whole, memo, translation, named)
     if len(members) == 1 and members[0] is whole[0] and getattr(members[0], "words", None):
         # (a sign before the line that the OCR did not read: it stays where it is, and stands beside the text, see _unread_sign)
         before = memo.setdefault("unread starts", {})
@@ -1866,7 +1888,7 @@ def _what(img, block, by_id, framed, memo):
         first = translation.lstrip().split(None, 1)
         if len(first) == 2 and len(first[0]) <= 2 and not any(c.isalnum() for c in first[0]):
             translation = first[1]
-    members, sign, goes_along = _before_sign(img, members, memo, translation, by_id.values())
+    members, sign, goes_along = _before_sign(img, members, memo, translation, by_id.values(), named)
     if sign and getattr(members[0], "words", None):
         memo.setdefault("signs", {}).setdefault(members[0].id, []).append(sign)   # (not covered with the text: see _analyze)
     # (a sign at an end of a line stands beside the text on its row as much as a stretch of its own does: a line that
