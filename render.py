@@ -1291,9 +1291,44 @@ def _end_sign(img, line, end, said=None, named=None):
         return None
     whole = _all_of(img, mark, size) or mark
     sign = (whole[0] - 1, whole[1] - 1, whole[2] + 1, whole[3] + 1)
+    # (Between the sign and the word the OCR read next to it may stand text it did not read at all: the count after
+    # an eye, "◉ 5,2 mil" read as "@" and "mil". It is the line's text, and the model, which sees the picture,
+    # translates it with the line: the line begins (ends) where its ink does next to the sign. Taken to begin at the
+    # word, the count was left standing beside a translation that said it again, "◉ 5,2 5,2 千". Only where the line
+    # is laid out (said): its size is measured by the words the OCR read, whose letters are known)
+    if said is not None:
+        # (looked for no nearer the word than a narrow space between words: the pale edge of its first letter is no text)
+        space = max(2, round(0.12 * size))
+        between = _ink_box(img, (sign[2] + 1, low, text[0] - space, high) if end == 0 else (text[2] + space, low, sign[0] - 1, high))
+        if between is not None and between[2] - between[0] >= max(2, 0.15 * size) and between[3] - between[1] >= 0.3 * size:
+            if end == 0:
+                return between[0] - (text[0] - rbox[0]), sign, between[0] - mark[2]
+            return between[2] + (rbox[2] - text[2]), sign, mark[0] - between[2]
     if end == 0:
         return rbox[0], sign, text[0] - mark[2]
     return rbox[2], sign, mark[0] - text[2]
+
+
+def _after_mark(img, line, marks, size):
+    """A line of a block that a mark the OCR read as a stretch of its own stands before (see _what), beginning where
+    its text does: when the OCR left out text between the two, at that text. The count after an eye, "◉ 5,2 mil", is
+    read as "@" and "mil", and the model, which sees the picture, gives the block "5,2 千". The mark stays; begun at
+    "mil", the line left the count standing beside a translation that said it again, "◉ 5,2 5,2 千" (as _end_sign
+    finds it for a sign read into the line). The line as it is when nothing stands between them."""
+    if not marks or not size:
+        return line
+    mark = marks[-1]
+    low, high = min(mark.box[1], line.box[1]) - 2, max(mark.box[3], line.box[3]) + 2
+    text, ink = _ink_box(img, (line.box[0], low, line.box[2], high)), _ink_box(img, (mark.box[0], low, mark.box[2], high))
+    if text is None or ink is None:
+        return line
+    whole = _all_of(img, ink, size) or ink
+    # (no nearer the line's first word than a narrow space between words: the pale edge of its first letter is no text)
+    between = _ink_box(img, (whole[2] + 2, low, text[0] - max(2, round(0.12 * size)), high))
+    if between is None or between[2] - between[0] < max(2, 0.15 * size) or between[3] - between[1] < 0.3 * size:
+        return line
+    start = between[0] - (text[0] - line.box[0])
+    return types.SimpleNamespace(**{**vars(line), "box": (start,) + tuple(line.box[1:])})
 
 
 def _own_text(line, end, found):
@@ -1867,6 +1902,8 @@ def _what(img, block, by_id, framed, memo):
     if marks and len(marks) < len(members):
         members = [m for m in members if m not in marks]
         said = _marks_once(marks, members, said)
+        # (text the OCR did not read between a mark and the line it stands before is the line's: see _after_mark)
+        members = [_after_mark(img, m, [k for k in marks if getattr(k, "before", None) == m.id], memo["sizes"].get(m.id)) for m in members]
     # what stands on the same row as the block's text without being of the block (see _analyze)
     beside = [by_id[i].box for m in members for i in (getattr(m, "after", None), getattr(m, "before", None))
               if i is not None and i in by_id and i not in {n.id for n in members}]
