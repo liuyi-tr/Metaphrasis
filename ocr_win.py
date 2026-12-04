@@ -20,6 +20,7 @@ class OcrLine:
     after: int = None    # the id of the stretch just before it on the same row of the picture, if there is one
     before: int = None   # ... and of the one just after it
     slant: float = 0.0   # how far the text of the picture runs off the level: pixels down for a pixel to the right (see _slant)
+    words: tuple = None  # the engine's own words of it, in order: ((text, box), ...); None for a line not read so (made from ink)
 
 
 def _engine_for(prefix):
@@ -102,10 +103,13 @@ def _lines_from(result, factor, img):
                   min(img.width, math.ceil(r[2] / factor)), min(img.height, math.ceil(r[3] / factor))) for r in rects]
         rows.append(boxes)
         row = []
-        for text, part, frame in _stretches([w.text for w in line.words], boxes, text, _frames(img, boxes)):
+        said, at = [w.text for w in line.words], 0
+        for text, part, frame in _stretches(said, boxes, text, _frames(img, boxes)):
             x0, y0, x1, y1 = min(b[0] for b in part), min(b[1] for b in part), max(b[2] for b in part), max(b[3] for b in part)
+            own = tuple(zip(said[at:at + len(part)], part))   # (the stretches are the line's words in order, a run of them each)
+            at += len(part)
             if x1 > x0 and y1 > y0:
-                row.append(OcrLine(len(lines) + len(row), text, (x0, y0, x1, y1), frame))
+                row.append(OcrLine(len(lines) + len(row), text, (x0, y0, x1, y1), frame, words=own))
         for a, b in zip(row, row[1:]):
             a.before, b.after = b.id, a.id
         lines += row
