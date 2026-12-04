@@ -400,19 +400,96 @@ def _drop(text):
     return 0.16 if any(c in _SHALLOW for c in text) else 0.0
 
 
-def _size(line, ink):
+_HIGH_MARKS = {0x0300, 0x0301, 0x0302, 0x030B, 0x030C, 0x030A, 0x0306}  # grave, acute, circumflex, double acute, caron, ring, breve
+_LOW_MARKS = {0x0308, 0x0303, 0x0304, 0x0307}                            # dieresis, tilde, macron, dot above
+
+
+def _capital_top(text):
+    """How far above the baseline (of the size) the ink of a line reaches for a capital letter with a mark above it
+    (É, Ó, Š; Ü, Ñ); None for a line with none.
+
+    Such a letter reaches further than anything else in a line, and was counted as a tall letter (0.74): the line
+    measured 15 to 27 of a hundred too big. Of three row titles of one size, the one with "Übersicht" came back a
+    size bigger than the two beside it, and thinner, its strokes held against a size it did not have; a small
+    heading in capitals, "DESCRIPCIÓN", came back half as big again as the headings like it. Measured on text drawn
+    by Windows (Segoe UI, Arial): an acute, a grave, a circumflex or a caron reaches 0.90 to 0.94 of the size, a
+    dieresis or a tilde 0.85 to 0.89; a capital without, 0.70 to 0.75.
+    The OCR reads such a capital as a small letter in a word of capitals, and not always with the mark it has
+    ("DESCRIPClöN" for DESCRIPCIÓN): a small letter with a mark, in a word whose other letters are mostly capitals,
+    is such a capital, with one mark or the other (0.90)."""
+    return max((reach for _, _, reach in _marked_capitals(text)), default=None)
+
+
+def _marked_capitals(text):
+    """The capitals of a text that have a mark above them: (where in the text, the letter without its mark, how far
+    it reaches above the baseline, of the size)."""
+    at = 0
+    for word in re.split(r"(\s+)", text):
+        capitals = sum(c.isupper() for c in word)
+        shouting = capitals >= 3 and capitals * 2 > sum(c.isalpha() for c in word)
+        for i, c in enumerate(word, at):
+            if c.isascii() or not c.isalpha() or not (c.isupper() or shouting):
+                continue
+            bare = unicodedata.normalize("NFD", c)
+            marks = {ord(m) for m in bare[1:]}
+            if marks & (_HIGH_MARKS | _LOW_MARKS):
+                yield i, bare[0].upper(), 0.90 if not c.isupper() else 0.92 if marks & _HIGH_MARKS else 0.87
+        at += len(word)
+
+
+def _mark_rows(img, line, ink):
+    """How many of the topmost rows of a line's ink are the marks above its capitals, where the picture shows it;
+    0 for a line with no such capital, and where it does not show.
+
+    How far such a mark reaches is not the same in every typeface and size (the acute of an Ó drawn by a browser at
+    15 pixels: 0.98 of the size, where Windows draws it at 0.92; Verdana's 1.05): by the usual reach alone a small
+    heading in capitals still came back a size bigger than the one like it without a mark. The picture says it
+    better. Above the capitals and the tall letters of a line there is nothing but these marks, a few pixels to a
+    row, and then the letters begin: after a row with no ink at all, or with three times the ink of any row above.
+    That row is looked for no deeper than marks go (a third of the size), and what it gives is taken only when it
+    is near what the usual reach gives: where the first such row is the top of the small letters, it is not."""
+    reach = _capital_top(line.text)
+    x0, y0, x1, y1 = line.box
+    top, bottom = ink
+    if not reach or getattr(line, "slant", 0) or bottom - top < 8 or x1 <= x0:
+        return 0
+    region = img.crop((x0, top, x1, bottom))
+    background = tuple(int(v) for v in ImageStat.Stat(region).median)
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, background)).split()
+    diff = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    strongest = diff.getextrema()[1]
+    if strongest < 40:
+        return 0
+    data = diff.point(lambda v: 255 if v > strongest * 0.35 else 0).tobytes()
+    w = region.width
+    counts = [data.count(b"\xff", row * w, (row + 1) * w) for row in range(region.height)]
+    usual = (bottom - top) / (reach + _drop(line.text))
+    for k in range(1, min(len(counts) - 1, int(0.36 * usual)) + 1):
+        if counts[k] and (counts[k - 1] == 0 or counts[k] >= 3 * max(counts[:k])):
+            return k if 0.85 * usual <= _size(line, ink, k) <= 1.08 * usual else 0
+    return 0
+
+
+def _size(line, ink, marks=0):
     """Estimate the font size of a source line from the height of its ink.
 
     How tall the ink is depends on the letters in the line: ink height = (top + drop) * size, with top = 0.74 when there are ascenders or brackets, 0.72 with capitals, digits or dotted letters, 0.52 with nothing but a/c/e-type lowercase. Checked against 16,000 lines of known size (browser-drawn and GDI-drawn, 8 fonts, 12-24 px) and centred on Segoe UI and Arial, whose proportions most interface fonts share: those come out within 1 px 95% of the time, wide faces like Verdana about half a pixel large, serif and narrow faces about 1 px small. Chinese text: ink height = 0.94 * size.
+    marks: how many of the topmost rows of the ink are the marks above its capitals (_mark_rows), when that is known: the line is then measured without them, as the same line with bare capitals.
     """
-    h = ink[1] - ink[0]
+    h = ink[1] - ink[0] - marks
     text = line.text
     script = _script(text)
     if script == "cjk":
         return h / 0.94
     if script == "other":  # not measured: take the ink as spanning ascender to descender
         return h / 0.96
-    if any(c in _ASCENDERS or c in _BRACKETS or (c.isalpha() and not c.isascii()) for c in text):
+    marked = _capital_top(text)
+    if marked and marks:
+        bare = dict((i, c) for i, c, _ in _marked_capitals(text))
+        text, marked = "".join(bare.get(i, c) for i, c in enumerate(text)), None
+    if marked:
+        top = marked
+    elif any(c in _ASCENDERS or c in _BRACKETS or (c.isalpha() and not c.isascii()) for c in text):
         top = 0.74
     elif all(c in _X_HEIGHT for c in text) and any(c in _PLAIN_LOWER for c in text):
         top = 0.52
@@ -424,9 +501,10 @@ def _size(line, ink):
 LEAST_SIZE = 4  # (pixels) what measures smaller than this is no text: nothing so small is read
 
 
-def _row_sizes(lines, ink):
-    """Font size of every source line. Text on one row with similar height usually shares a size (a row of buttons, a table header), and the row's median is steadier than any single line."""
-    own = {l.id: _size(l, ink[l.id]) for l in lines}
+def _row_sizes(lines, ink, img=None):
+    """Font size of every source line. Text on one row with similar height usually shares a size (a row of buttons, a table header), and the row's median is steadier than any single line.
+    img: the picture, to see in it how many rows the marks above capitals take (_mark_rows); without it, by their usual reach."""
+    own = {l.id: _size(l, ink[l.id], _mark_rows(img, l, ink[l.id]) if img is not None else 0) for l in lines}
     # a character or two say little about a size: an icon the OCR took for a letter, a bullet, "OK". Such a line
     # takes the size of the text beside it, and gives none to it
     telling = {l.id for l in lines if sum(c.isalnum() for c in l.text) >= 3}
@@ -698,7 +776,8 @@ def _analyze(img, px, members, sizes, baselines, beside=(), plain=None):
             # (the size of a line is that of the lines like it, to a few per cent (_row_sizes): a line a size bigger
             # than the text about it, taken for their size, has strokes too wide for it and is no heavier than they.
             # So against its own size too, as its own ink gives it, where that is the bigger)
-            own = [s * sizes[m.id] / max(sizes[m.id], _size(m, _level(img, m, _ink_rows(img, m.box)))) for m, s in told]
+            rows = {m.id: _level(img, m, _ink_rows(img, m.box)) for m, _ in told}
+            own = [s * sizes[m.id] / max(sizes[m.id], _size(m, rows[m.id], _mark_rows(img, m, rows[m.id]))) for m, s in told]
             if sum(s > mark for s in own) * 2 > len(own):
                 bold = gdi_text.SEMIBOLD
     if len(members) == 1:  # (a single line that fades out at its end: the pale last letters are covered with it)
@@ -1327,7 +1406,7 @@ def _begin(img, lines, memo, afresh):
     end and begin ("ends", "begins"). The steps add what they measure for a block under the block's line ids."""
     if "sizes" not in memo:
         ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
-        memo["sizes"] = _row_sizes(lines, ink)
+        memo["sizes"] = _row_sizes(lines, ink, img)
         memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
         # A line that begins with a sign the OCR read into it ("O Reply") is measured from where its own text begins:
         # the sign may stand taller than the letters, and the text would come out a size bigger than the text
@@ -1337,7 +1416,7 @@ def _begin(img, lines, memo, afresh):
         if signed:
             measured = [_from_its_text(l, signed[l.id]) if l.id in signed else l for l in lines]
             ink = {l.id: _ink_rows(img, l.box) for l in measured}
-            sizes = _row_sizes(measured, ink)
+            sizes = _row_sizes(measured, ink, img)
             baselines = _row_baselines(measured, ink, sizes)
             for i in signed:
                 memo["sizes"][i], memo["baselines"][i] = sizes[i], baselines[i]
@@ -1345,7 +1424,7 @@ def _begin(img, lines, memo, afresh):
         # lines that have come to the picture since it was measured (text the OCR left out: ocr_win.missed_lines):
         # they are measured among all its lines; what was measured before stays as it is
         ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
-        sizes = _row_sizes(lines, ink)
+        sizes = _row_sizes(lines, ink, img)
         baselines = _row_baselines(lines, ink, sizes)
         for l in lines:
             if l.id not in memo["sizes"]:
