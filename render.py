@@ -123,6 +123,24 @@ def _more_read(source, translation):
     return not (bracketed and normalize(bracketed.group(1)) == was)
 
 
+_READ_AS = str.maketrans({"0": "o", "ø": "o", "1": "l", "i": "l", "ı": "l"})
+
+
+def _read_otherwise(source, translation):
+    """Is the translation the source as it stands, which the OCR only read a little otherwise? A line that is not
+    translated (code, a name, what a command printed) comes back from the model as it stands in the picture; the
+    model sees the picture, and the OCR's reading of such a line is seldom letter for letter what stands there:
+    "http://10ca1host:8Ø8Ø" for http://localhost:8080. Asked letter for letter, the line was "translated", and was
+    written anew: the same words in the typeface of the page's text, in a block of code. The same line it is when
+    the letters are the same once those the OCR takes for one another are taken for one (l, I, 1 and i; o, 0 and
+    ø; a letter with its mark and without). Not by how much of the two agrees: a word put into a kindred language
+    ("Dokumentation", "Documentation") agrees with its source as far as a line with three letters misread does."""
+    def read(text):
+        return "".join(c for c in unicodedata.normalize("NFD", normalize(text)) if not unicodedata.combining(c)).translate(_READ_AS)
+    was, now = read(source), read(translation)
+    return len(was) >= 4 and was == now
+
+
 def _without_gloss(source, translation):
     """The translation without its own source in brackets at its end ("动态工作流（Dynamic workflow）": "动态工作流"),
     if that is how it ends; else None. (Its own source: the same word, give or take an ending, "Agents" and "Agent".)"""
@@ -1503,7 +1521,8 @@ def _what(img, block, by_id, framed, memo):
         tags[mark] = types.SimpleNamespace(id=("sign", members[0].id), frame=sign)
         memo["baselines"][("sign", members[0].id)] = memo["baselines"][members[0].id]
         translation = translation.rstrip() + mark
-    if normalize(source) == normalize(translation) or _sign_gone(source, translation) or _more_read(source, translation):
+    if (normalize(source) == normalize(translation) or _sign_gone(source, translation) or _more_read(source, translation)
+            or _read_otherwise(source, translation)):
         return None
     # A translation without a single letter in it (a number, a sign) translates nothing. Where it is not what the
     # OCR read, the model has read the picture another way: a small sign the OCR took for a "0", for which the
