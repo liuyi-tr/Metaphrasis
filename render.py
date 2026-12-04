@@ -1626,6 +1626,14 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
                 end = _at_right_end(px, img.size, [(x0, y0, x1, y1)], source_size, bold, members[0].text, bg)
             if end is not None:
                 area = (min(cover[0] + 1, span[0] + before), cover[2] - 1)
+        elif not centered and not getattr(members[0], "frame", None):
+            # An item of a row that is set at the right with the items over and under it: the heading of a column
+            # of numbers, a number in it (see _column_end). It ends where it ended, and may run back to the left as
+            # far as the item before it leaves room: to where that now ends, if it has been written already
+            end = _column_end(lines, key, (x0, y0, x1, y1), source_size)
+            if end is not None:
+                room = (memo["ends"].get(left_of.id, span[0]) if left_of else span[0]) + before
+                area = (min(cover[0] + 1, math.ceil(room)), cover[2] - 1)
         if said in ("center", "right") and left_of is None and right_of is None and not beside and not getattr(members[0], "frame", None):
             if said == "center" and middle is None and (not centered or loose):
                 # about the middle of its own text, in the room there is on both sides of that alike
@@ -1986,6 +1994,36 @@ def _shared_end(lines, key, box, size, width):
     if (margin >= 4 and sum(abs(o[0] - margin) <= little for o in others) >= 2
             and abs((width - x1) - margin) <= max(4, 0.25 * size) and x0 - margin > 3 * size
             and 2 * (x1 - x0) <= width - 2 * margin):
+        return x1
+    return None
+
+
+def _column_end(lines, key, box, size):
+    """The x at which an item of a row ends together with the items over and under it, when they are set at the
+    right: a column of numbers and its heading. None when it is not.
+
+    The cells of a table are items of a row, and an item of a row began where it began in the picture: the heading
+    of a column of numbers, longer in the translation than in the source, ran on past the end of its numbers and up
+    to the next heading, and one with the next heading close after it was made small to fit before that.
+    It is set at the right when two of the items over or under it (what stands in its column: above or below it,
+    and across some of its own width) end where it ends, within a little, and begin elsewhere than it does, and
+    none of them begins where it begins and ends elsewhere: that one says text at the left. An item as long as this
+    one, that begins and ends with it, says neither (a heading as long as one of its numbers). The items are taken
+    each by itself here, not as the line they were on (_other_lines): a column is made of cells.
+    Two ends that meet are often chance: the last of a row of labels over a line that ends at the same margin, a
+    word of a heading over the words of the paragraphs below. So what stands in the column must be a column: of
+    its items that are no long lines (a sentence that runs across is none of its cells), two in three end here.
+
+    key: the line ids of the item; box: where it stands; size: of its text."""
+    x0, y0, x1, y1 = box
+    little = max(3, 0.15 * size)
+    widest = max(4 * (x1 - x0), 8 * size)
+    column = [l.box for l in lines if l.id not in key and (l.box[3] <= y0 or l.box[1] >= y1) and min(x1, l.box[2]) > max(x0, l.box[0])
+              and l.box[2] - l.box[0] <= widest]
+    begin, end = [abs(c[0] - x0) <= little for c in column], [abs(c[2] - x1) <= little for c in column]
+    if any(b and not e for b, e in zip(begin, end)) or 3 * sum(end) < 2 * len(column):
+        return None
+    if sum(e and abs(c[0] - x0) > 2 * little for c, e in zip(column, end)) >= 2:
         return x1
     return None
 
