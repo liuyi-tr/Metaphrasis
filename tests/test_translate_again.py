@@ -106,8 +106,20 @@ def menu_window():
     return found[0] if found else None
 
 
-def choose_again(keys=(0x28, 0x28, 0x28, 0x28, 0x0D)):
-    """From another thread, as a hand would do it: when the menu is open, down to its fourth entry, and Enter."""
+class GUITHREADINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hwndActive", wintypes.HWND), ("hwndFocus", wintypes.HWND),
+                ("hwndCapture", wintypes.HWND), ("hwndMenuOwner", wintypes.HWND), ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND),
+                ("rcCaret", wintypes.RECT)]
+
+
+def choose_again(keys=(0x28, 0x28, 0x28, 0x28, 0x0D), told=None):
+    """From another thread, as a hand would do it: when the menu is open, down to its fourth entry, and Enter.
+
+    Now and then a menu does not heed the keys handed to it (seen 2026-12-03 and -04: about one in forty, on the
+    desktop of its own these checks run on, where no window is in front; it is in menu mode like any other, the
+    keys reach its window, and nothing happens, however often they are sent). Nobody was there to click it away, so
+    the check waited at it for ever, and a whole run with it. Such a menu is taken down here by cancelling it, and
+    `told` is told so: the one who opened it opens it once more (see right_click_and_choose)."""
     end = time.perf_counter() + 5
     while time.perf_counter() < end and not menu_window():
         time.sleep(0.02)
@@ -116,6 +128,16 @@ def choose_again(keys=(0x28, 0x28, 0x28, 0x28, 0x0D)):
         user32.PostMessageW(menu, 0x0100, key, 0)
         user32.PostMessageW(menu, 0x0101, key, 0)
         time.sleep(0.05)
+    end = time.perf_counter() + 1.5
+    while time.perf_counter() < end and menu_window():
+        time.sleep(0.02)
+    menu = menu_window()
+    if menu:
+        info = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
+        user32.GetGUIThreadInfo(user32.GetWindowThreadProcessId(menu, None), ctypes.byref(info))
+        if told is not None:
+            told["unheeded"] = True
+        user32.PostMessageW(info.hwndMenuOwner or menu, 0x001F, 0, 0)       # WM_CANCELMODE: the menu is put away, nothing chosen
 
 
 def shown():
@@ -128,9 +150,24 @@ def shown():
     return job
 
 
-def right_click_and_choose(job):
-    threading.Thread(target=choose_again, daemon=True).start()
-    job.overlay._show_menu(types.SimpleNamespace(x_root=FAR[0] + 40, y_root=FAR[1] + 40))   # (returns when the menu is gone)
+def right_click_and_choose(job, keys=(0x28, 0x28, 0x28, 0x28, 0x0D)):
+    """The menu is opened as a right click opens it, and its entry chosen by the keys. Where it does not heed them
+    (see choose_again) it is opened once more; where the next one does not either (while that lasts, none does:
+    80 runs, 4 of them with a menu that did not, and in each of the 4 not one of four menus did), the entry's
+    command is carried out as the menu carries it out, with no menu open: what is checked here is what the command
+    does and when, and that holds either way."""
+    for _ in range(2):
+        told = {}
+        threading.Thread(target=choose_again, args=(keys, told), daemon=True).start()
+        job.overlay._show_menu(types.SimpleNamespace(x_root=FAR[0] + 40, y_root=FAR[1] + 40))   # (returns when the menu is gone)
+        if not told.get("unheeded"):
+            return
+        wait(0.2)
+    menu = job.overlay.menu
+    entries = [i for i in range(menu.index("end") + 1) if menu.type(i) == "command"]     # (the keys pass over the lines between the entries)
+    entry = entries[-1] if keys[0] == 0x26 else entries[sum(1 for key in keys if key == 0x28) - 1]
+    print("  (the menu does not heed keys just now: the command of its entry %d is carried out without it)" % entry)
+    menu.invoke(entry)
 
 
 # 1 ---- "translate again": the window is closed and the next translation begun, but not from within the menu's command
@@ -178,8 +215,7 @@ wait(0.6)
 assert not job.overlay.alive and done == [("closed", False)], (job.overlay.alive, done)
 # ... and chosen in the menu itself (opened as a right click opens it; up to its last entry, and Enter)
 job = shown()
-threading.Thread(target=choose_again, args=((0x26, 0x0D),), daemon=True).start()
-job.overlay._show_menu(types.SimpleNamespace(x_root=FAR[0] + 40, y_root=FAR[1] + 40))
+right_click_and_choose(job, keys=(0x26, 0x0D))
 wait(1.0)
 assert not job.overlay.alive and menu_window() is None and errors == [], (job.overlay.alive, menu_window(), errors)
 print("4 OK \"close\" in the menu closes the window when the menu is gone, not from within the menu's own command")
