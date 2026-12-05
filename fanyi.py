@@ -1616,7 +1616,11 @@ class App:
             # (Korean, as far as the picture tells: it is read with the pack for Korean, never with the one for Japanese)
             korean = cfg.source_language == "auto" and insp is not None and getattr(insp, "korean", False)
             chinese = insp is not None and insp.chinese and not japanese
-            if chinese and (target != "zh" or not cfg.skip_chinese):
+            # (Chinese that is in the target language already: any Chinese, into Simplified Chinese, as it always was;
+            # into Traditional Chinese, Chinese with no character of Simplified Chinese in it, ocr_win.traditional_already.
+            # Into Traditional Chinese a selection of it was sent, paid for, and came back as it was)
+            as_wanted = target == "zh" or (target == "zh-tw" and chinese and ocr_win.traditional_already(" ".join(l.text for l in insp.lines)))
+            if chinese and (not as_wanted or not cfg.skip_chinese):
                 lines = insp.lines or lines  # Chinese source (translating to another language, or skip turned off): the English engine can't read hanzi, use the Chinese engine's lines
             if japanese:
                 pack, tongue = ("ko", "Korean") if korean else ("ja", "Japanese")
@@ -1636,22 +1640,24 @@ class App:
             # for English makes scraps of them, and what the model made of those was written over the line. They are
             # left out (see ocr_win.not_chinese_already); when nothing else is left, nothing is translated
             nothing_left = False
-            if target == "zh" and cfg.skip_chinese and insp is not None and not chinese and not japanese and lines:
-                kept = ocr_win.not_chinese_already(lines, insp.lines)
+            if target in ("zh", "zh-tw") and cfg.skip_chinese and insp is not None and not chinese and not japanese and lines:
+                # (into Traditional Chinese, the lines in Traditional Chinese: one with characters of Simplified Chinese is translated)
+                ours = insp.lines if target == "zh" else [l for l in insp.lines if ocr_win.traditional_already(l.text)]
+                kept = ocr_win.not_chinese_already(lines, ours)
                 if len(kept) < len(lines):
                     log.info("Job %d: %d of the %d lines are in Chinese already and are left as they are", job.id, len(lines) - len(kept), len(lines))
                 lines, nothing_left = kept, not kept
             # Into Chinese, a picture that is Chinese as a whole may still have lines in another language (a sentence
             # above a picture of a Chinese window, the buttons of a card): those are translated, the rest is left as
             # it is (see ocr_win.foreign_among_chinese). With none of them, it is Chinese already, as before
-            if target == "zh" and cfg.skip_chinese and chinese and lines:
+            if as_wanted and cfg.skip_chinese and chinese and lines:
                 apart = ocr_win.foreign_among_chinese(lines, insp.lines)
                 if apart:
                     log.info("Job %d: Chinese but for %d lines in another language; only those are translated", job.id, len(apart))
                     lines, chinese = apart, False
             t1 = time.perf_counter()
             # already in the target language: skip (only decided for Chinese, Japanese and English targets; other targets always translate)
-            already = (chinese and target == "zh") or (japanese and not korean and target == "ja") or nothing_left \
+            already = (chinese and as_wanted) or (japanese and not korean and target == "ja") or nothing_left \
                 or (target == "en" and not chinese and not japanese and ocr_win.is_english(lines))
             if cfg.skip_chinese and already:
                 log.info("Job %d: already %s, no API call", job.id, cfg.target_language)

@@ -340,6 +340,36 @@ def is_korean_text(text):
     return not kana and hanzi >= 4 and hanzi >= 3 * words and odd >= max(2, hanzi * 0.1)
 
 
+_LCMAP_SIMPLIFIED, _LCMAP_TRADITIONAL = 0x02000000, 0x04000000
+_written_as = {}
+
+
+def _as_written(char, flag):
+    """A character as Windows writes it in Simplified (flag _LCMAP_SIMPLIFIED) or Traditional Chinese."""
+    if (char, flag) not in _written_as:
+        import ctypes
+        from ctypes import wintypes as wt
+        f = ctypes.windll.kernel32.LCMapStringEx
+        f.restype = ctypes.c_int
+        f.argtypes = [wt.LPCWSTR, wt.DWORD, wt.LPCWSTR, ctypes.c_int, wt.LPWSTR, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, wt.LPARAM]
+        place = "zh-CN" if flag == _LCMAP_SIMPLIFIED else "zh-TW"
+        buf = ctypes.create_unicode_buffer(8)
+        n = f(place, flag, char, len(char), buf, 8, None, None, 0)
+        _written_as[char, flag] = buf.value[:n] if n > 0 else char
+    return _written_as[char, flag]
+
+
+def traditional_already(text):
+    """Is a text in Chinese that is Traditional Chinese already? It has characters of Chinese, and not one that is
+    written so in Simplified Chinese only: one that Windows writes otherwise in Traditional Chinese, and not otherwise
+    in Simplified Chinese ("经", "关"). A character that is the same in both ("查看") says nothing, and nor does a
+    variant the OCR reads for one ("説"). Into Traditional Chinese, such a text is not translated (fanyi)."""
+    han = [c for c in text if "㐀" <= c <= "鿿" or "豈" <= c <= "﫿"]
+    if not han:
+        return False
+    return not any(_as_written(c, _LCMAP_TRADITIONAL) != c and _as_written(c, _LCMAP_SIMPLIFIED) == c for c in han)
+
+
 def is_chinese_line(text):
     """One line from the Chinese engine: is it Chinese (with at most a name or a number in it)? Not a line of another
     language, of which that engine reads the letters; not a sign or two that it read as characters beside a word;
