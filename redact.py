@@ -42,16 +42,30 @@ def _random_looking(token):
             and any(c.isdigit() for c in token))
 
 
+# The number a service or a gateway gives a request, after its name ("request id: …", "X-Request-Id: …", "trace id"):
+# a long string of hex, and what the user is asked for when they write to the service about a failed request. It is
+# left as it is (a key is not given under that name; the key of the settings is taken out of a service's words whole
+# before this, translator._masked)
+_REQUEST_ID = re.compile(r"(?i)(?<![A-Za-z])(?:x[-_ ]?)?(?:request|req|trace)[-_ ]?id[\"']?\s*[:=]\s*[\"']?(?P<id>[A-Za-z0-9_\-]{8,})")
+
+
 def redact(text):
     lines = []
     previous_hit = False
     for line in text.split("\n"):
         original = line
+        kept = []
+
+        def keep_id(m):
+            kept.append(m.group("id"))
+            return m.group(0)[:m.start("id") - m.start(0)] + "\x00%d\x00" % (len(kept) - 1)
+        line = _REQUEST_ID.sub(keep_id, line)
         for pattern, keep in _PATTERNS:
             line = pattern.sub(lambda m, k=keep: m.group(0)[:k] + "***", line)
         line = _LONG_TOKEN.sub(lambda m: "***" if _random_looking(m.group(0)) else m.group(0), line)
         line = _HEX.sub(lambda m: "***" if _letter_and_digit(m.group(0)) else m.group(0), line)
         line = _SAID.sub(lambda m: m.group("head") + "***" if _letter_and_digit(m.group("value")) else m.group(0), line)
+        line = re.sub("\x00(\\d+)\x00", lambda m: kept[int(m.group(1))], line)
         hit = line != original
         stripped = original.strip()
         if not hit and previous_hit and _TAIL.match(stripped) and _random_looking(stripped):
