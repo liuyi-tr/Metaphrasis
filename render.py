@@ -51,6 +51,14 @@ BOLD_THRESHOLD = 0.13  # stroke width / font size above this counts as bold. Mea
 # A line of one or two characters says nothing (a number before an entry, a bullet): its few strokes measure anything
 SEMI_THRESHOLD = 0.105
 SEMI_WIDER = 1.25
+# ... and on a dark ground (light text, drawn heavier: regular reaches 0.12 there): strokes wider than this for their
+# size and a quarter wider than the middle of the strokes of the lines on a dark ground in the picture (_dark_strokes).
+# Measured 2026-12-05 on 160 pages drawn by Windows here, a dark ground, regular text and headings of weight 600 and
+# 700 in Latin letters, Chinese and Japanese (1,420 lines the OCR reads; tools/local/icon_probe/dark_bold): regular
+# text no wider than 0.104 and 1.23 times the middle of its picture; of 1,063 regular lines none above both marks; of
+# the 159 heavier lines under the mark for bold, 127 above both. The headings of a page of Japanese on a dark ground
+# had come back thin (0.111 to 0.125, bold in Chinese and Japanese having thinner strokes than in Latin letters)
+DARK_SEMI_THRESHOLD = 0.10
 BG_TOLERANCE = 10  # colour distance to the background that still counts as background (screenshots are lossless, so a flat background is exactly uniform)
 
 # Words, numbers and URLs are not split. A word: letters of the Latin, Greek and Cyrillic alphabets with their marks
@@ -882,10 +890,47 @@ def _plain_strokes(img, lines, sizes):
             return wide
 
 
-def _analyze(img, px, members, sizes, baselines, beside=(), plain=None, keep=()):
+def _dark_strokes(img, lines, sizes):
+    """How wide the strokes of the text on a dark ground of a picture are for its size, by script ({_script: width}):
+    of its lines of light text on a dark ground in each script, the middle one, each counting for as much as it is wide
+    (what the program can know: the weights are not; the regular text is most of a page and wider than its headings).
+    By script: Latin letters are heavier for their size than Chinese or Japanese characters are, and on a page of
+    both the headings in Japanese (0.120, 0.125) were no wider than the names and numbers in Latin letters (0.11 to
+    0.13), where its regular Japanese was 0.066 to 0.096. {} for a picture with no such line."""
+    by = {}
+    for l in lines:
+        by.setdefault(_script(l.text), []).append(l)
+    return {script: wide for script, its in by.items() if (wide := _dark_middle(img, its, sizes)) is not None}
+
+
+def _dark_middle(img, lines, sizes):
+    """The middle of the stroke widths of those lines that are light text on a dark ground (see _dark_strokes)."""
+    found = []
+    for l in lines:
+        x0, y0, x1, y1 = l.box
+        size = sizes.get(l.id)
+        if not size or y1 - y0 < 6 or sum(c.isalnum() for c in l.text) < 3 and x1 - x0 < 3 * (y1 - y0):
+            continue
+        pad = max(2, round((y1 - y0) * 0.15))
+        bg, fg = _colors(img, l.box, (max(0, x0 - pad), max(0, y0 - pad), min(img.width, x1 + pad), min(img.height, y1 + pad)))
+        wide = _stroke_width(img, l.box, bg, fg) / size
+        if sum(bg) < sum(fg) and wide > 0:
+            found.append((wide, x1 - x0))
+    if not found:
+        return None
+    found.sort()
+    half, run = sum(w for _, w in found) / 2, 0
+    for wide, w in found:
+        run += w
+        if run >= half:
+            return wide
+
+
+def _analyze(img, px, members, sizes, baselines, beside=(), plain=None, keep=(), dark=None):
     """Position, font size, colours, weight, alignment and row baselines of one text block (computed once per translation).
     beside: the boxes of what stands on the same row as the block's text and is not in the block.
-    plain: how wide the strokes of the picture's regular text are for its size (_plain_strokes), to tell half bold by."""
+    plain: how wide the strokes of the picture's regular text are for its size (_plain_strokes), to tell half bold by.
+    dark: ... and those of its text on a dark ground (_dark_strokes), to tell half bold on a dark ground by."""
     width, height = img.size
     x0 = min(m.box[0] for m in members)
     y0 = min(m.box[1] for m in members)
@@ -907,8 +952,11 @@ def _analyze(img, px, members, sizes, baselines, beside=(), plain=None, keep=())
     bg, fg = _colors(img, sample, cover)
     strokes = [_stroke_width(img, m.box, bg, fg) / sizes[m.id] for m in members]
     bold = sum(s > BOLD_THRESHOLD for s in strokes) * 2 > len(members)
-    if not bold and plain and sum(bg) > sum(fg):   # (half bold: see SEMI_THRESHOLD)
-        mark = max(SEMI_THRESHOLD, SEMI_WIDER * plain)
+    light = sum(bg) > sum(fg)
+    # (half bold: see SEMI_THRESHOLD, DARK_SEMI_THRESHOLD. On a dark ground, against the text of its own script)
+    ground = plain if light else (dark or {}).get(_script(" ".join(m.text for m in members)))
+    if not bold and ground:
+        mark = max(SEMI_THRESHOLD if light else DARK_SEMI_THRESHOLD, SEMI_WIDER * ground)
         told = [(m, s) for m, s in zip(members, strokes) if sum(c.isalnum() for c in m.text) >= 3]
         if told and sum(s > mark for _, s in told) * 2 > len(told):
             # (the size of a line is that of the lines like it, to a few per cent (_row_sizes): a line a size bigger
@@ -2123,7 +2171,9 @@ def _waited_for(img, px, lines, memo, line, patch):
             if other.id not in memo["patches"]:   # (looked at by itself, as the line of a block of its own)
                 if "plain strokes" not in memo:
                     memo["plain strokes"] = _plain_strokes(img, lines, memo["sizes"])
-                _, its_size, _, cover, bg, _, _, span, _, _, _ = _analyze(img, px, [other], memo["sizes"], memo["baselines"], [], memo["plain strokes"], [])
+                    memo["dark strokes"] = _dark_strokes(img, lines, memo["sizes"])
+                _, its_size, _, cover, bg, _, _, span, _, _, _ = _analyze(img, px, [other], memo["sizes"], memo["baselines"], [], memo["plain strokes"], [],
+                                                                         memo["dark strokes"])
                 its = _label_patch(img, px, other, cover, span, bg, its_size)
                 memo["patches"][other.id] = (its[0], its_size) if its else None
             if memo["patches"][other.id] and _alike((patch, size), memo["patches"][other.id]):
@@ -2391,8 +2441,9 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
     if key not in memo:
         if "plain strokes" not in memo:  # (once for a picture: what its regular text is like)
             memo["plain strokes"] = _plain_strokes(img, lines, memo["sizes"])
+            memo["dark strokes"] = _dark_strokes(img, lines, memo["sizes"])
         keep = [k for m in members for k in memo.get("signs", {}).get(m.id, ())]
-        memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside + keep, memo["plain strokes"], keep)
+        memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside + keep, memo["plain strokes"], keep, memo["dark strokes"])
     (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
     if ("most", key) not in memo:
         memo["most", key] = _most_of(img, members, bg, fg)
