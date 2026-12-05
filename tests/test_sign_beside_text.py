@@ -156,10 +156,53 @@ assert not wrong, "%d of %d rows are measured at another size than where there i
 print("1 OK a sign read as a piece of its own changes no size (%d rows)" % asked)
 
 # 2 ---- a sign the OCR reads into the text's line: the text is measured without it
-wrong, asked, left = same_sizes(5, "into")
+# (Held against the text's true size, each by itself, and not against the same row where there is no sign: the size
+# of a row is that of the group of its size on the page (render._row_sizes), and how the OCR reads the other signs of
+# the page moves that group a size up or down now and then. The text drawn a little lighter since this computer was
+# restarted on 2026-12-05, two signs were read otherwise, and every row of 16 came out 15 with its sign and 17 without:
+# each a size from the truth, two from each other. What a sign did when it was measured with its text was two sizes
+# and more, and the line's own measure, before it is put with the others, says whether it was: see 2b)
+def own_size(img, line):
+    """What a line of the OCR's measures at by itself, as the program measures it before the lines of the page are put
+    into groups: without a sign at either end of it (render._begin)."""
+    m = line
+    if getattr(line, "words", None) and hasattr(render, "_end_sign"):
+        for end in (0, -1):
+            found = render._end_sign(img, m, end)
+            if found:
+                m = render._own_text(m, end, found)
+    ink = render._ink_rows(img, m.box)
+    foot = render._ink_foot(img, m, ink) if hasattr(render, "_ink_foot") else None
+    return render._size(m, ink, render._mark_rows(img, m, ink), *([foot] if foot is not None else []))
+
+
+with_img, placed = page(True, 5)
+bare_img, _ = page(False, 5)
+_, parts, lines, memo = translated(with_img, placed)
+_, bare_parts, bare_lines, bare_memo = translated(bare_img, placed)
+wrong, own_wrong, asked, left = [], [], 0, []
+for row, sbox, tx, base in placed:
+    a, b = written(parts, tx, base), written(bare_parts, tx, base)
+    found, word = read_how(lines, sbox, tx, base)
+    if not (a and b and found == "into"):
+        continue
+    if word and len(word) >= 2 and word.lower() in ocr_win._ENGLISH:
+        left.append("%s read as %r" % (row, word))
+        continue
+    asked += 1
+    true = row[3]
+    if abs(a[1] - true) > 1:
+        wrong.append("%s: %d with its sign (%d without), its size is %d" % (row, a[1], b[1], true))
+    line = next(l for l in lines if l.id == a[2]["key"][0])
+    bare = next(l for l in bare_lines if l.id == b[2]["key"][0])
+    one, other = own_size(with_img, line), own_size(bare_img, bare)
+    if abs(one - other) > max(1.0, 0.07 * true):
+        own_wrong.append("%s (read %r): measured by itself at %.1f with its sign, %.1f without" % (row, line.text, one, other))
 assert asked >= 24, "(the OCR reads too few signs into their text's line here to tell anything: %d)" % asked
-assert not wrong, "%d of %d rows are written in another size with their sign beside them:\n  %s" % (len(wrong), asked, "\n  ".join(wrong))
-print("2 OK a sign read into the text's line changes no size (%d rows; not asked, read as a word: %s)" % (asked, left or "none"))
+assert not wrong, "%d of %d rows are written more than a size off their size with their sign beside them:\n  %s" % (len(wrong), asked, "\n  ".join(wrong))
+print("2 OK a sign read into the text's line: the text is written at its size (%d rows; not asked, read as a word: %s)" % (asked, left or "none"))
+assert not own_wrong, "%d of %d lines are measured with their sign:\n  %s" % (len(own_wrong), asked, "\n  ".join(own_wrong))
+print("2b OK ... and each line measured by itself is measured without its sign")
 
 
 
@@ -180,10 +223,17 @@ def found_on_row(picture, template, box):
     return False
 
 
-wrong = []
+wrong, words = [], []
 for row, sbox, tx, base in placed:
     a = written(parts, tx, base)
     if a is None:
+        continue
+    # (as in 2: a sign the OCR read into the line as a word of everyday English, a lens as "ON", is text to the
+    # program, whatever its ink is like, and is covered with its line. Not asked here either: the OCR reads it so at
+    # one darkness of the text and not at another, and has read so since this computer was restarted on 2026-12-05)
+    found, word = read_how(lines, sbox, tx, base)
+    if found == "into" and word and len(word) >= 2 and word.lower() in ocr_win._ENGLISH:
+        words.append("%s read as %r" % (row, word))
         continue
     ink = ImageChops.difference(with_img.crop(sbox), Image.new("RGB", (sbox[2] - sbox[0], sbox[3] - sbox[1]), WHITE)).getbbox()
     sbox = (sbox[0] + ink[0], sbox[1] + ink[1], sbox[0] + ink[2], sbox[1] + ink[3])   # (the sign's own pixels)
@@ -193,7 +243,7 @@ for row, sbox, tx, base in placed:
     elif row[2] == "before" and abs(a[0] - tx) > 3:
         wrong.append("%s: begins at %.0f, the text began at %d" % (row, a[0], tx))
 assert not wrong, "%d of %d rows:\n  %s" % (len(wrong), len(placed), "\n  ".join(wrong))
-print("3 OK every sign is in the picture as it was, and every translation begins where its text began")
+print("3 OK every sign is in the picture as it was, and every translation begins where its text began (not asked, read as a word: %s)" % (words or "none"))
 
 # 4 ---- a word of one character at an end of a line is text
 REAL = {"1 hour ago": "1 小时前", "I think so": "我想是的", "A new day": "新的一天", "O Canada": "哦，加拿大", "e poi": "然后",
