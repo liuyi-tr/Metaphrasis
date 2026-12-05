@@ -218,22 +218,26 @@ print("6 OK with only a little room after it a label is written no smaller and i
 # 7 ---- the margins give, but not all of them
 tried, least = 0, 99
 for size in (13, 15, 17):
-    for on in (30, 44, 60, 80, 110, 150):
-        for chip, said in (("入荷待ち", "Awaiting the next arrival"), ("品切れ", "Out of stock for now"), ("新着", "New arrivals this week")):
+    for on in (30, 44, 60, 80, 110, 150) + tuple(range(96, 216, 6)):
+        # (the last two: a line that ends with a full stop, which is let stand out over the end of the room a line has,
+        # see render.wrap. Of a label's room that is the margin: "不需要安装，删掉文件夹就算卸载。" from one end of
+        # its patch to the other, seen on a made-up page 2026-12-05)
+        for chip, said, into in (("入荷待ち", "Awaiting the next arrival", "en"), ("品切れ", "Out of stock for now", "en"), ("新着", "New arrivals this week", "en"),
+                                 ("Open file", "不需要安装，删掉文件夹就算卸载。", "zh"), ("Open", "打开这个文件夹里的文件。", "zh")):
             white = Image.new("RGB", (700, 120), WHITE)
             bare = white.copy()
             pen = ImageDraw.Draw(bare)
-            font = gdi_text.font(size, False, "ja")
+            font = gdi_text.font(size, False, "ja" if into == "en" else "latin")
             tall = round(size * 2.2)
             x, items = 60, []
-            for text in (chip, "すべて"):
+            for text in (chip, "すべて" if into == "en" else "All"):
                 wide = round(font.getlength(text))
                 pen.rounded_rectangle((x, 40, x + wide + 2 * size, 40 + tall), radius=6, fill=FILL)
                 items.append((x + size, 40 + (tall + size) // 2 - 2, text, font, INK))
                 x += wide + 2 * size + on
             row = gdi_text.draw(bare, items)
             chips = [OcrLine(n, it[2], ImageChops.difference(gdi_text.draw(white, [it]), white).getbbox()) for n, it in enumerate(items)]
-            render.render_translation(row, chips, [NS(line_ids=[0], translation=said)], {}, lang="en", parts=(now := []))
+            render.render_translation(row, chips, [NS(line_ids=[0], translation=said)], {}, lang=into, parts=(now := []))
             ends = now[0]["cover"][2]
             if ends <= chips[0].box[2] + size + 3 or len(now[0]["lines"]) > 1:   # (not drawn wider, or in two lines: another matter)
                 continue

@@ -1822,16 +1822,28 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             # patch to the other). And never less room than it had in the patch as it stood: with a little free
             # room only, a label is not written smaller for being drawn wider.
             least = [min(m, round(0.4 * source_size)) for m in margins]
-            inner = max(area[1] - area[0], patch[2] + room - least[1] - (patch[0] + least[0]))
+            stood = area[1] - area[0]
+            inner = max(stood, patch[2] + room - least[1] - (patch[0] + least[0]))
             area = (patch[0] + least[0], patch[0] + least[0] + inner)
             label, centered, left_of, center_x = True, True, None, (area[0] + area[1]) / 2
 
+        given = translation, cover, area
         translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
             lines, height, memo, key, block.line_ids, source, translation, rows, cover, pad, bold, source_size, area, label,
             left_of, before, centered, span, extra)
         wider = 0
-        if grown:  # (no wider than the text, as big as it is now written, needs with the margins the source had)
+        if grown:
             wide = max(_length(_font(size, bold), line, extra) for line in text_lines)
+            over = math.ceil(wide) - inner
+            if over > 0 and inner - over >= stood:
+                # A mark that may not begin a line is let stand out over the end of the room a line has (see wrap).
+                # Of a label's room that is the margin: a line a size bigger for it, from one end of its patch to
+                # the other. Fitted again in as much less room: with its mark the line is then no longer than the room.
+                translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
+                    lines, height, memo, key, block.line_ids, source, given[0], rows, given[1], pad, bold, source_size,
+                    (given[2][0], given[2][1] - over), label, left_of, before, centered, span, extra)
+                wide = max(_length(_font(size, bold), line, extra) for line in text_lines)
+            # (no wider than the text, as big as it is now written, needs with the margins the source had)
             wider = int(min(room, max(0, math.ceil(margins[0] + wide + margins[1]) - (patch[2] - patch[0]))))
             center_x, area = (patch[0] + patch[2] + wider) / 2, (patch[0] + 1, patch[2] + wider - 1)
         put = _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more, area, center_x, centered, size, bold,
