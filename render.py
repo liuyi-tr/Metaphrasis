@@ -545,13 +545,20 @@ def _size(line, ink, marks=0, foot=None):
     marks: how many of the topmost rows of the ink are the marks above its capitals (_mark_rows), when that is known: the line is then measured without them, as the same line with bare capitals.
     foot: what its characters stand on, as the ink shows it (_ink_foot), when that is known: a line whose ink hangs below it further than the characters read say is measured to it (_standing).
     """
+    rows, ratio = _measure(line, ink, marks, foot)
+    return rows / ratio
+
+
+def _measure(line, ink, marks=0, foot=None):
+    """(how many rows of a line's ink its size is measured by, the part of the size those rows are, as its
+    characters say): see _size. Two lines with the same part whose rows are not as many are not of one size."""
     h = ink[1] - ink[0] - marks
     text = line.text
     script = _script(text)
     if script == "cjk":
-        return h / 0.94
+        return h, 0.94
     if script == "other":  # not measured: take the ink as spanning ascender to descender
-        return h / 0.96
+        return h, 0.96
     marked = _capital_top(text)
     if marked and marks:
         bare = dict((i, c) for i, c, _ in _marked_capitals(text))
@@ -566,8 +573,8 @@ def _size(line, ink, marks=0, foot=None):
         top = 0.72
     above = _standing(text, ink, foot, marks)   # (foot: see _ink_foot)
     if above is not None:
-        return above / top
-    return h / (top + _drop(text))
+        return above, top
+    return h, top + _drop(text)
 
 
 LEAST_SIZE = 4  # (pixels) what measures smaller than this is no text: nothing so small is read
@@ -576,7 +583,19 @@ LEAST_SIZE = 4  # (pixels) what measures smaller than this is no text: nothing s
 def _row_sizes(lines, ink, img=None):
     """Font size of every source line. Text on one row with similar height usually shares a size (a row of buttons, a table header), and the row's median is steadier than any single line.
     img: the picture, to see in it how many rows the marks above capitals take (_mark_rows); without it, by their usual reach."""
-    own = {l.id: _size(l, ink[l.id], _mark_rows(img, l, ink[l.id]) if img is not None else 0, _ink_foot(img, l, ink[l.id])) for l in lines}
+    made = {l.id: _measure(l, ink[l.id], _mark_rows(img, l, ink[l.id]) if img is not None else 0, _ink_foot(img, l, ink[l.id])) for l in lines}
+    own = {i: rows / ratio for i, (rows, ratio) in made.items()}
+    latin = {l.id: _script(l.text) == "latin" for l in lines}
+
+    def apart(i, j):
+        # Two lines whose characters make the same part of a size (_measure), whose ink is not as many rows tall, are
+        # of two sizes, however near: put with each other, on a row or on the page, one was written a size or two off
+        # (15 and 16, 18 and 20 most of all). What is put into one size is lines measured with different parts, where
+        # the part, being had from the letters, is off a little: that is what the putting together is for. (Found by
+        # an outside look at the measures of 400 made pages, 2026-12-05; tests/test_sizes_kept_apart.py)
+        # Latin lines only: the part of a line in Chinese or Japanese is one for every character, and how tall the ink
+        # of each is differs; two lines of one size of them are a row of ink apart now and then (test_layout 19)
+        return latin[i] and latin[j] and abs(made[i][1] - made[j][1]) < 1e-6 and abs(made[i][0] - made[j][0]) >= 1
     # a character or two say little about a size: an icon the OCR took for a letter, a bullet, "OK". Such a line
     # takes the size of the text beside it, and gives none to it
     telling = {l.id for l in lines if sum(c.isalnum() for c in l.text) >= 3}
@@ -586,7 +605,7 @@ def _row_sizes(lines, ink, img=None):
         same = []
         for b in lines:
             hb, cb = b.box[3] - b.box[1], (b.box[1] + b.box[3]) / 2
-            if b.id in telling and abs(ca - cb) <= 0.3 * min(ha, hb) and max(ha, hb) <= 1.4 * min(ha, hb):
+            if b.id in telling and abs(ca - cb) <= 0.3 * min(ha, hb) and max(ha, hb) <= 1.4 * min(ha, hb) and not apart(a.id, b.id):
                 same.append(own[b.id])
         result[a.id] = statistics.median(same) if same else own[a.id]
     # Lines of one size, one under the other, measure a little differently: how tall the ink of a line is depends on
@@ -598,9 +617,28 @@ def _row_sizes(lines, ink, img=None):
     # the text beside it, drew the size of the text of the whole picture after it. It takes the size of the text of
     # its row, or of the picture, below. In a picture with no line that tells a size, they are all the text there is)
     left = {i: v for i, v in result.items() if i in telling} or dict(result)
+
+    def members(i):
+        # (the lines of one size with line i: within a few per cent of it; of those measured with its part of a size,
+        # those of its rows; of each other part, those of the rows of the one nearest it. So no two lines apart are
+        # ever of one size, nor brought together by a third)
+        v = left[i]
+        near = [j for j in left if abs(left[j] - v) <= 0.07 * v]
+        kinds = {}
+        for j in near:
+            kinds.setdefault(round(made[j][1], 4), []).append(j)
+        out = []
+        for kind, js in kinds.items():
+            if kind == round(made[i][1], 4):
+                out += [j for j in js if not apart(i, j)]
+            else:
+                best = min(js, key=lambda j: abs(left[j] - v))
+                out += [j for j in js if not (latin[j] and latin[best]) or abs(made[j][0] - made[best][0]) < 1]
+        return out
+
     while left:
-        anchor = max(left.values(), key=lambda s: sum(wide[i] for i, v in left.items() if abs(v - s) <= 0.07 * s))
-        group = sorted((v, i) for i, v in left.items() if abs(v - anchor) <= 0.07 * anchor)
+        anchor = max(left, key=lambda i: (sum(wide[j] for j in members(i)), -i if isinstance(i, int) else 0))
+        group = sorted((left[i], i) for i in members(anchor))
         half, run = sum(wide[i] for _, i in group) / 2, 0
         for v, i in group:  # (the middle one of them, each counting for as much as it is wide)
             run += wide[i]
