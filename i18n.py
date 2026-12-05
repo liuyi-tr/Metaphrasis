@@ -293,6 +293,16 @@ STRINGS = {
         "en": "Invalid proxy in config.ini: {proxy}\nWrite it as http://address:port, for example http://127.0.0.1:7890",
         "ja": "config.ini の proxy の書き方に誤りがあります：{proxy}\n書き方：http://アドレス:ポート（例：http://127.0.0.1:7890）",
         "ko": "config.ini의 proxy가 잘못 적혀 있습니다: {proxy}\n쓰는 법: http://주소:포트, 예: http://127.0.0.1:7890"},
+    "这个模型看不了图，这段文字本机又没能认出来，所以没有可翻译的内容。\n请换一个能看图的模型（右键托盘图标，在“模型”里选）。": {
+        "zh-tw": "這個模型看不了圖，這段文字本機又沒能認出來，所以沒有可翻譯的內容。\n請換一個能看圖的模型（右鍵系統匣圖示，在「模型」裡選）。",
+        "en": "This model cannot see images, and the text in this selection could not be read on this computer, so there is nothing to translate.\nChoose a model that can see images (right-click the tray icon, under \"Model\").",
+        "ja": "このモデルは画像を見られず、この範囲の文字はこのパソコンでも読み取れなかったため、翻訳するものがありません。\n画像を見られるモデルに切り替えてください（トレイアイコンを右クリックし、「モデル」から選択）。",
+        "ko": "이 모델은 이미지를 볼 수 없고, 이 영역의 글자는 이 컴퓨터에서도 읽지 못해 번역할 내용이 없습니다.\n이미지를 볼 수 있는 모델로 바꿔 주세요(트레이 아이콘을 우클릭한 뒤 \"모델\"에서 선택)."},
+    "config.ini 里写的是 vision = false：这个模型要是其实能看图，请改回 auto。": {
+        "zh-tw": "config.ini 裡寫的是 vision = false：這個模型要是其實能看圖，請改回 auto。",
+        "en": "config.ini says vision = false: if this model can in fact see images, set it back to auto.",
+        "ja": "config.ini に vision = false と書かれています。このモデルが実際には画像を見られる場合は、auto に戻してください。",
+        "ko": "config.ini에 vision = false라고 적혀 있습니다. 이 모델이 실제로 이미지를 볼 수 있다면 auto로 되돌려 주세요."},
     "config.ini 里的 provider 填写有误：{provider}\n可选：claude、openai": {"zh-tw": "config.ini 裡的 provider 填寫有誤：{provider}\n可選：claude、openai", "en": "Invalid provider in config.ini: {provider}\nOptions: claude, openai", "ja": "config.ini の provider が正しくありません：{provider}\n選択肢：claude、openai", "ko": "config.ini의 provider가 잘못되었습니다: {provider}\n선택 가능: claude, openai"},
     "config.ini 里的 model 填写有误：{model}\n可选：{models}": {"zh-tw": "config.ini 裡的 model 填寫有誤：{model}\n可選：{models}", "en": "Invalid model in config.ini: {model}\nOptions: {models}", "ja": "config.ini の model が正しくありません：{model}\n選択肢：{models}", "ko": "config.ini의 model이 잘못되었습니다: {model}\n선택 가능: {models}"},
     "config.ini 里的 base_url 要以 http:// 或 https:// 开头：{url}": {"zh-tw": "config.ini 裡的 base_url 要以 http:// 或 https:// 開頭：{url}", "en": "base_url in config.ini must start with http:// or https://: {url}", "ja": "config.ini の base_url は http:// か https:// で始めてください：{url}", "ko": "config.ini의 base_url은 http:// 또는 https://로 시작해야 합니다: {url}"},

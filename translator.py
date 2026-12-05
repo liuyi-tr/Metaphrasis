@@ -294,21 +294,33 @@ def _image_block(img):
     return {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}}
 
 
+# What the model is told when it has to read the text out of the picture itself: no lines were read here at all, or
+# what was read is scraps (a script there is no pack for). There is nothing else to translate from then: see _must_see.
+_NO_LINES = "OCR 没有识别出文字的位置。请直接阅读截图，把其中的文字按段落分块翻译，每个块的 line_ids 都填空数组 []。"
+_SCRAPS = ("这段内容像是日文（或其他本机 OCR 不支持的文字）：下面各行只有编号和位置可信，"
+           "文字内容是中文 OCR 引擎的误读，不要参考。请直接从截图读出每行的原文，再按位置分组翻译。")
+
+
+def _must_see(params):
+    """Whether a request is nothing without its picture: its words tell the model to read the text from the
+    picture (_NO_LINES, or _SCRAPS as their second line; not where a line of the picture's own text says so)."""
+    said = next((b["text"] for b in params["messages"][0]["content"] if b["type"] == "text"), "")
+    return said.startswith(_NO_LINES) or said.split("\n")[1:2] == [_SCRAPS]
+
+
 def _user_text(size, lines, unreliable=False):
     parts = []
     if lines:
         parts.append(f"截图尺寸：{size[0]}×{size[1]} 像素。")
         if unreliable:
-            parts.append("这段内容像是日文（或其他本机 OCR 不支持的文字）：下面各行只有编号和位置可信，"
-                         "文字内容是中文 OCR 引擎的误读，不要参考。请直接从截图读出每行的原文，再按位置分组翻译。")
+            parts.append(_SCRAPS)
         parts.append("OCR 识别出的文字行，每行格式为「编号 | 左,上,宽,高 | 文字」：")
         for l in lines:
             x0, y0, x1, y1 = l.box
             parts.append(f"{l.id} | {x0},{y0},{x1 - x0},{y1 - y0} | {l.text}")
         parts.append("\n请按规则分组并翻译，line_ids 只能使用上面出现过的编号。")
     else:
-        parts.append("OCR 没有识别出文字的位置。请直接阅读截图，把其中的文字按段落分块翻译，"
-                     "每个块的 line_ids 都填空数组 []。")
+        parts.append(_NO_LINES)
     return "\n".join(parts)
 
 
@@ -481,10 +493,22 @@ def _allowed_output(said, limit):
     return lower if lower >= LEAST_OUTPUT else None
 
 
+def _no_picture(cfg):
+    """What is said when a request would be nothing without its picture, and the model is not shown pictures."""
+    said = t("这个模型看不了图，这段文字本机又没能认出来，所以没有可翻译的内容。\n请换一个能看图的模型（右键托盘图标，在“模型”里选）。")
+    if cfg.vision == "false":
+        said += "\n" + t("config.ini 里写的是 vision = false：这个模型要是其实能看图，请改回 auto。")
+    return TranslateError(said)
+
+
 def _call_openai(cfg, params, on_text, plain=False, alive=None):
     """plain: the answer is ordinary text (a converted message), not the JSON a screenshot translation comes back as.
     alive(): called before each request and as each piece of the answer arrives, thinking included; it may raise
-    Cancelled to drop the request."""
+    Cancelled to drop the request.
+    A request that is nothing without its picture (no lines were read here, or scraps only: _must_see) is not sent
+    to a model that is not shown the picture: the words that tell it to read the picture would go alone, and it
+    would be paid for making something up."""
+    must_see = not plain and _must_see(params)
     clean = _plain_text if plain else _strip_fences
     client = _openai_client(cfg)
     url = cfg.base_url.rstrip("/") + "/chat/completions"
@@ -494,6 +518,8 @@ def _call_openai(cfg, params, on_text, plain=False, alive=None):
         with_image = has_image and cfg.vision == "true"
     else:
         with_image = has_image and _vision_known.get((cfg.base_url, cfg.model), True)
+    if must_see and not with_image:
+        raise _no_picture(cfg)
     use_rf = not plain and _rf_known.get(cfg.base_url, True)
     # the thinking setting chosen in the tray menu, in this company's own parameters ({} = say nothing)
     company, effort = getattr(cfg, "company", ""), getattr(cfg, "effort", "")
@@ -555,6 +581,9 @@ def _call_openai(cfg, params, on_text, plain=False, alive=None):
                             k in low for k in ("image", "vision", "multimodal", "content type")):
                         _vision_known[(cfg.base_url, cfg.model)] = False
                         with_image = False
+                        if must_see:
+                            log.info("This model does not accept images, and there are no lines to send in their place")
+                            raise _no_picture(cfg)
                         log.info("This model does not accept images; sending OCR text only")
                         continue
                     if refused and think:  # no telling what it is about: the thinking setting is the likeliest
