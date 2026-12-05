@@ -27,6 +27,9 @@ picture, a label that fits.
    and in no more lines than in the patch as it stood. It was given the width of its text and that little room,
    where the patch as it stood gave it most of its own margins: "Low stock" at 10 in two lines, 13 in one line
    before (67 of 84 chips drawn to try it, 2026-12-05)
+7. where the room is not enough for the margins of the source, the margins give, but not all of them: two fifths
+   of a size are left before the text and after it. (With the room of 6 by itself the text was made as big as the
+   whole of the widened patch would hold: a size bigger, and from one end of the patch to the other.)
 
 No request and no OCR: the page is drawn by Windows itself and its lines given as the OCR gives them."""
 from types import SimpleNamespace as NS
@@ -211,4 +214,36 @@ for size in (13, 15, 17):
                 said, now[0]["cover"][2], chips[1].box[0] - size)
 assert bigger >= 6, "of %d chips with a little room after them only %d are written bigger than in the patch as it stood" % (tried, bigger)
 print("6 OK with only a little room after it a label is written no smaller and in no more lines than in the patch as it stood (%d chips, %d of them bigger)" % (tried, bigger))
+
+# 7 ---- the margins give, but not all of them
+tried, least = 0, 99
+for size in (13, 15, 17):
+    for on in (30, 44, 60, 80, 110, 150):
+        for chip, said in (("入荷待ち", "Awaiting the next arrival"), ("品切れ", "Out of stock for now"), ("新着", "New arrivals this week")):
+            white = Image.new("RGB", (700, 120), WHITE)
+            bare = white.copy()
+            pen = ImageDraw.Draw(bare)
+            font = gdi_text.font(size, False, "ja")
+            tall = round(size * 2.2)
+            x, items = 60, []
+            for text in (chip, "すべて"):
+                wide = round(font.getlength(text))
+                pen.rounded_rectangle((x, 40, x + wide + 2 * size, 40 + tall), radius=6, fill=FILL)
+                items.append((x + size, 40 + (tall + size) // 2 - 2, text, font, INK))
+                x += wide + 2 * size + on
+            row = gdi_text.draw(bare, items)
+            chips = [OcrLine(n, it[2], ImageChops.difference(gdi_text.draw(white, [it]), white).getbbox()) for n, it in enumerate(items)]
+            render.render_translation(row, chips, [NS(line_ids=[0], translation=said)], {}, lang="en", parts=(now := []))
+            ends = now[0]["cover"][2]
+            if ends <= chips[0].box[2] + size + 3 or len(now[0]["lines"]) > 1:   # (not drawn wider, or in two lines: another matter)
+                continue
+            x0, _, text, face = now[0]["lines"][0]
+            blank = render._ends_blank(face, text)
+            before, after = x0 + blank[0] - 60, ends - (x0 + render._length(face, text) - blank[1])
+            tried += 1
+            least = min(least, before, after)
+            assert min(before, after) >= round(0.4 * size) - 2, "text of %d, the next chip %d on: %r at %d stands %d after the beginning of its patch and %d before its end" % (
+                size, on, said, face.size, before, after)
+assert tried >= 30, "only %d widened labels were looked at" % tried
+print("7 OK the margins of a widened label give, but not all of them: %d pixels at the least before and after the text (%d labels)" % (least, tried))
 print("ALL OK")

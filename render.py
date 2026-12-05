@@ -1816,10 +1816,14 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             grown = _label_room(img, px, lines, memo, key, members[0], cover, span, bg, bold, source_size, translation, extra)
         if grown:
             patch, margins, room = grown
-            # (the room it had in the patch as it stood, and the free room after it: with a little free room only
-            # it is never written smaller for being drawn wider. The margins of the source are kept when the
-            # patch can be made as wide as that takes, see wider below)
-            area = (min(area[0], members[0].box[0]), max(area[1], members[0].box[2]) + room)
+            # The room it is written in: the patch with the free room after it, less a margin at each end. The
+            # margins of the source are kept when the patch can be made as wide as that takes (see wider below).
+            # When it cannot, they give: down to two fifths of a size, not to nothing (a text from one end of its
+            # patch to the other). And never less room than it had in the patch as it stood: with a little free
+            # room only, a label is not written smaller for being drawn wider.
+            least = [min(m, round(0.4 * source_size)) for m in margins]
+            inner = max(area[1] - area[0], patch[2] + room - least[1] - (patch[0] + least[0]))
+            area = (patch[0] + least[0], patch[0] + least[0] + inner)
             label, centered, left_of, center_x = True, True, None, (area[0] + area[1]) / 2
 
         translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
