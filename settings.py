@@ -516,6 +516,43 @@ class ConfigError(Exception):
     pass
 
 
+# What is said about a mistake in config.ini is shown in a window: it may be read off a screen that is shared, or
+# copied into a question for help. It never carries a key. The file holds one, and a key gets where it does not
+# belong: pasted after the wrong name, on a line with no "=", in an address.
+
+def _said(value, most=64):
+    """A wrong value of config.ini as a message may say it back: itself when it is short, one word, and nothing
+    like a key ("claud", "gpt-6.2-sol"); else "…"."""
+    value = value.strip()
+    runs = re.findall(r"[A-Za-z0-9_]+", value)  # (16 letters and digits on end: no name of a provider or a model has that)
+    if value and (len(value) > most or "=" in value or any(c.isspace() for c in value) or redact.contains_secret(value)
+                  or any(len(run) >= 16 and any(c.isdigit() for c in run) and any(c.isalpha() for c in run) for run in runs)):
+        return "…"
+    return value
+
+
+def _said_url(url):
+    """An address as a message may say it back: without a name and password before the host, and without what
+    follows a "?" or a "#" (a key is put there by some). "…" for what is no address at all."""
+    try:
+        parts = urllib.parse.urlsplit(url.strip())
+        host, port = parts.hostname or "", ":%d" % parts.port if parts.port else ""
+    except ValueError:
+        return "…"
+    if not parts.scheme or not host:
+        return _said(url)
+    shown = "%s://%s%s%s" % (parts.scheme, host, port, parts.path)
+    return shown if _said(shown, 120) == shown else "%s://%s%s/…" % (parts.scheme, _said(host), port)
+
+
+def _lines_of(e):
+    """Where the parser could not read config.ini: the numbers of the lines. (Its own message quotes them whole.)"""
+    numbers = {n for n, _ in getattr(e, "errors", None) or ()}
+    if isinstance(getattr(e, "lineno", None), int):
+        numbers.add(e.lineno)
+    return ", ".join(t("第 {n} 行", n=n) for n in sorted(numbers)[:6]) or type(e).__name__
+
+
 _LANG_ALIASES = {
     "zh": ("zh", "zh-cn", "zh-hans", "cn", "中文", "简体中文", "简体", "汉语", "中国语", "chinese", "simplified chinese", "mandarin"),
     "zh-tw": ("zh-tw", "zh-hk", "zh-hant", "繁体中文", "繁體中文", "繁体", "繁體", "traditional chinese"),
@@ -687,9 +724,14 @@ def load_config():
         except OSError:
             pass
     try:
-        parser.read_string(text)
+        # A line is read without the blanks before it. To the parser a line that begins with a blank is the rest of
+        # the line before it: " api_key = …" under "provider = claude" made the provider "claude api_key = …",
+        # which was then said to be wrong, key and all. No setting has a second line, and what writes a line here
+        # (_set_in) takes such a line for the line it is.
+        parser.read_string("\n".join(line.lstrip(" \t") for line in text.split("\n")))
     except configparser.Error as e:
-        raise ConfigError(t("config.ini 格式有误，请检查：\n{e}", e=e)) from e
+        # (from None: the parser's own message quotes the line it could not read, and would be logged with this one)
+        raise ConfigError(t("config.ini 格式有误，请检查：\n{e}", e=_lines_of(e))) from None
 
     def get(section, key, default=""):
         return parser.get(section, key, fallback=default).strip().strip('"').strip("'").strip()
@@ -697,21 +739,21 @@ def load_config():
     sec = "api" if parser.has_section("api") else "claude"  # old config files used [claude]
     provider = get(sec, "provider", "claude").lower()
     if provider not in ("claude", "openai"):
-        raise ConfigError(t("config.ini 里的 provider 填写有误：{provider}\n可选：claude、openai", provider=provider))
+        raise ConfigError(t("config.ini 里的 provider 填写有误：{provider}\n可选：claude、openai", provider=_said(get(sec, "provider"), 16)))
     model = get(sec, "model")
     base_url = get(sec, "base_url")
     if provider == "claude":
         model = model or DEFAULT_MODEL
         if not model.startswith("claude-"):
-            raise ConfigError(t("config.ini 里的 model 填写有误：{model}\n可选：{models}", model=model, models="、".join(SUPPORTED_MODELS)))
+            raise ConfigError(t("config.ini 里的 model 填写有误：{model}\n可选：{models}", model=_said(model), models="、".join(SUPPORTED_MODELS)))
     else:
         if not base_url:
             base_url = "https://api.openai.com/v1"
         if not base_url.startswith(("http://", "https://")):
-            raise ConfigError(t("config.ini 里的 base_url 要以 http:// 或 https:// 开头：{url}", url=base_url))
+            raise ConfigError(t("config.ini 里的 base_url 要以 http:// 或 https:// 开头：{url}", url=_said_url(base_url)))
         if base_url.startswith("http://") and not _is_local_address(base_url):
             raise ConfigError(t("config.ini 里的 base_url 用的是不加密的 http://，API Key 和截图会明文传出去。"
-                                "请改成 https://（只有本机和局域网地址才允许 http）：{url}", url=base_url))
+                                "请改成 https://（只有本机和局域网地址才允许 http）：{url}", url=_said_url(base_url)))
     vision = get(sec, "vision", "auto").lower()
     if vision not in ("auto", "true", "false"):
         vision = "auto"
@@ -793,10 +835,10 @@ def model_name_problem(company, name):
 def url_problem(url):
     """A message if an endpoint address typed by the user cannot be used, else None."""
     if not url.startswith(("http://", "https://")):
-        return t("config.ini 里的 base_url 要以 http:// 或 https:// 开头：{url}", url=url)
+        return t("config.ini 里的 base_url 要以 http:// 或 https:// 开头：{url}", url=_said_url(url))
     if url.startswith("http://") and not _is_local_address(url):
         return t("config.ini 里的 base_url 用的是不加密的 http://，API Key 和截图会明文传出去。"
-                 "请改成 https://（只有本机和局域网地址才允许 http）：{url}", url=url)
+                 "请改成 https://（只有本机和局域网地址才允许 http）：{url}", url=_said_url(url))
     return None
 
 

@@ -282,6 +282,7 @@ STRINGS = {
     "截图里没有找到需要翻译的文字。": {"zh-tw": "截圖裡沒有找到需要翻譯的文字。", "en": "No text to translate was found in the screenshot.", "ja": "翻訳する文字が見つかりませんでした。", "ko": "번역할 텍스트를 찾지 못했습니다."},
     # ---------- config errors (settings.py) ----------
     "config.ini 格式有误，请检查：\n{e}": {"zh-tw": "config.ini 格式有誤，請檢查：\n{e}", "en": "config.ini is malformed:\n{e}", "ja": "config.ini の書式に誤りがあります：\n{e}", "ko": "config.ini 형식에 오류가 있습니다:\n{e}"},
+    "第 {n} 行": {"zh-tw": "第 {n} 行", "en": "line {n}", "ja": "{n} 行目", "ko": "{n}번째 줄"},
     "config.ini 里的 provider 填写有误：{provider}\n可选：claude、openai": {"zh-tw": "config.ini 裡的 provider 填寫有誤：{provider}\n可選：claude、openai", "en": "Invalid provider in config.ini: {provider}\nOptions: claude, openai", "ja": "config.ini の provider が正しくありません：{provider}\n選択肢：claude、openai", "ko": "config.ini의 provider가 잘못되었습니다: {provider}\n선택 가능: claude, openai"},
     "config.ini 里的 model 填写有误：{model}\n可选：{models}": {"zh-tw": "config.ini 裡的 model 填寫有誤：{model}\n可選：{models}", "en": "Invalid model in config.ini: {model}\nOptions: {models}", "ja": "config.ini の model が正しくありません：{model}\n選択肢：{models}", "ko": "config.ini의 model이 잘못되었습니다: {model}\n선택 가능: {models}"},
     "config.ini 里的 base_url 要以 http:// 或 https:// 开头：{url}": {"zh-tw": "config.ini 裡的 base_url 要以 http:// 或 https:// 開頭：{url}", "en": "base_url in config.ini must start with http:// or https://: {url}", "ja": "config.ini の base_url は http:// か https:// で始めてください：{url}", "ko": "config.ini의 base_url은 http:// 또는 https://로 시작해야 합니다: {url}"},
