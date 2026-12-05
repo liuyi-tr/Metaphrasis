@@ -24,7 +24,7 @@ print("1 OK 两份模板结构一致，", len(bz), "个注释块")
 # 2) 新文件按系统语言生成
 tmp = Path(tempfile.mkdtemp())
 orig = i18n.system_language
-for sys_lang, want_lang, want_target in (("en", "en", "English"), ("ja", "en", "日本語"), ("ko", "en", "한국어"), ("zh", "zh", "中文"), ("zh-tw", "zh", "中文")):
+for sys_lang, want_lang, want_target in (("en", "en", "English"), ("ja", "en", "日本語"), ("ko", "en", "한국어"), ("zh", "zh", "中文"), ("zh-tw", "zh", "繁體中文")):  # (a system in Traditional Chinese: 中文 here is Simplified, which it was given until 2026-12-05)
     i18n.system_language = lambda l=sys_lang: l
     settings.CONFIG_PATH = tmp / f"new_{sys_lang}.ini"; c = settings.load_config()
     text = settings.CONFIG_PATH.read_text(encoding="utf-8")

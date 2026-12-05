@@ -419,6 +419,10 @@ def default_config(lang, target=None):
     text = DEFAULT_CONFIG if lang == "zh" else DEFAULT_CONFIG_EN
     if lang != "zh" and target:
         text = text.replace("target_language = English", f"target_language = {target}", 1)
+    elif target == i18n.NAMES["zh-tw"]:
+        # (a system in Traditional Chinese gets the Chinese comments, and translations into Traditional Chinese:
+        # the template's 中文 is Simplified, and that is what such a system was given)
+        text = text.replace("target_language = 中文", f"target_language = {target}", 1)
     return text
 
 
