@@ -81,11 +81,14 @@ out = render.render_translation(img, lines, [NS(line_ids=[l.id], translation=t) 
 broken = []
 for (text, box, patch), t in zip(tags, said):
     x0, y0, x1, y1 = patch
-    for end in ((x0 - 3, y0 - 2, x0 + 5, y1 + 3), (x1 - 4, y0 - 2, x1 + 4, y1 + 3)):
-        if ImageChops.difference(img.crop(end), out.crop(end)).getbbox() is not None:
-            broken.append("%r (%s): an end of its patch, %r" % (text, t, end))
+    first, last = (x0 - 3, y0 - 2, x0 + 5, y1 + 3), (x1 - 4, y0 - 2, x1 + 4, y1 + 3)
+    if ImageChops.difference(img.crop(first), out.crop(first)).getbbox() is not None:
+        broken.append("%r (%s): the end its patch begins with, %r" % (text, t, first))
+    # (the end it ends with is where it was, or further on: the patch of a longer translation is drawn wider, see test_label_grows.py)
+    if not any(ImageChops.difference(img.crop(last), out.crop((last[0] + by, last[1], last[2] + by, last[3]))).getbbox() is None for by in range(0, 90)):
+        broken.append("%r (%s): the round end its patch ends with is nowhere after %d" % (text, t, x1 - 4))
 assert not broken, "the round ends of a patch are not as they were:\n  " + "\n  ".join(broken)
-print("2 OK drawn as what a model names is drawn: the ends of every patch are as they were")
+print("2 OK drawn as what a model names is drawn: the ends of every patch are round as they were")
 
 # 3 ---- on the ground, and on a band across the picture: as before
 plain = ocr_win.missed_lines(img, [], [NS(lines=[(named(box), text)], translation="x", align=None) for text, box in others])

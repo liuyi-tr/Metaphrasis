@@ -1,0 +1,139 @@
+"""A small label on a patch of its own gets a wider patch for a longer translation, where there is free room.
+
+A tag in a table, a chip in a row of filters: one line of text by itself on a small patch of colour. The patch is
+the picture's and was left as wide as it was: a translation longer than the source was made small to fit it,
+"支払い待ち" into "Awaiting payment" at 10 where the source is 14, each label as small as its own patch made it.
+("The text in the small labels is made very small, and not of one size": seen 2026-12-04 on two pages made to try
+the program on.)
+
+Now the patch is drawn wider into the free room beside it (render._label_room): cut in its middle, the half
+after the cut moved on, the gap filled with the column at the cut. The text keeps the size of the source. Only
+into room that is free: the ground the patch stands on, with no ink in it, as far as the next thing less a space.
+Nothing else in the picture is moved. Where the room is too small the patch takes all of it and the text is made
+as small as it then has to be. What is no small label is as before: a button with wide margins, a band across the
+picture, a label that fits.
+
+1. room enough: the translation is written at the source's size, the patch is wider by what it needs, its round
+   end is the source's own, moved; a label that fits is not touched
+2. room too small: the patch stops a space before the next thing, which is as it was; the text is smaller, and
+   bigger than it was in the patch as it stood
+3. a button with wide margins and a band across the picture are as wide as they were
+4. what is noted for the blocks after it: the label ends where its patch now ends; parts gives the widened place
+
+No request and no OCR: the page is drawn by Windows itself and its lines given as the OCR gives them."""
+from types import SimpleNamespace as NS
+from _app import APP
+from PIL import Image, ImageChops, ImageDraw
+import gdi_text
+import render
+from ocr_win import OcrLine
+
+DARK, CARD, PALE = (17, 20, 27), (26, 31, 42), (232, 235, 242)
+FILLS = [((23, 58, 42), (110, 220, 160)), ((59, 48, 22), (240, 190, 90)), ((29, 48, 80), (120, 170, 255)), ((62, 31, 37), (255, 130, 140))]
+
+
+def near(a, b, by=10):
+    return max(abs(x - y) for x, y in zip(a, b)) <= by
+
+
+def page():
+    """-> (the picture, its lines, {name: (line id, patch)})"""
+    bare = Image.new("RGB", (900, 420), CARD)
+    pen = ImageDraw.Draw(bare)
+    tag, body, big = gdi_text.font(15, False, "ja"), gdi_text.font(17, False, "latin"), gdi_text.font(18, True, "ja")
+    items, patches = [], {}
+
+    def label(name, text, x, y, fill, ink, pad=11, font=tag, tall=26):
+        wide = round(font.getlength(text))
+        patch = (x, y, x + wide + 2 * pad, y + tall)
+        pen.rounded_rectangle(patch, radius=tall // 2, fill=fill)
+        items.append((name, (x + pad, y + tall - 8, text, font, ink)))
+        patches[name] = patch
+
+    label("room", "準備中", 300, 40, *FILLS[2])                       # free room after it
+    label("fits", "発送済み", 300, 100, *FILLS[0])                     # its translation fits
+    label("tight", "支払い待ち", 300, 160, *FILLS[1])                   # the next thing stands 34 pixels after it
+    items.append(("amount", (patches["tight"][2] + 34, 160 + 18, "¥46,500", body, PALE)))
+    label("button", "保存", 300, 220, (60, 110, 255), (255, 255, 255), pad=90, font=big, tall=40)   # wide margins: a button
+    pen.rectangle((0, 300, 900, 350), fill=(58, 74, 208))             # a band across the picture
+    items.append(("band", (40, 333, "プランを見る", big, PALE)))
+    for n, name in enumerate(("Aozora Works", "Minato Lab", "Hoshi Parts")):
+        items.append(("name%d" % n, (40, 58 + 60 * n, name, body, PALE)))
+    img = gdi_text.draw(bare, [it for _, it in items])
+    lines, ids = [], {}
+    for n, (name, it) in enumerate(items):
+        lines.append(OcrLine(n, it[2], ImageChops.difference(gdi_text.draw(bare, [it]), bare).getbbox()))
+        ids[name] = n
+    return img, lines, {name: (ids[name], patches.get(name)) for name in ids}
+
+
+SAID = {"room": "Preparing", "fits": "Sent", "tight": "Awaiting payment", "button": "Save all of the changes now", "band": "See the plans"}
+img, lines, at = page()
+memo, parts = {}, []
+out = render.render_translation(img, lines, [NS(line_ids=[at[name][0]], translation=t) for name, t in SAID.items()], memo, lang="en", parts=parts)
+by = {p["key"][0]: p for p in parts}
+size_of = lambda name: by[at[name][0]]["lines"][0][3].size
+source_size = lambda name: round(memo["sizes"][at[name][0]])
+
+
+def right_end(pic, patch, fill):
+    """Where a patch now ends: the last column of its colour along its middle row, from its left end on."""
+    y, x = (patch[1] + patch[3]) // 2, patch[0] + 3
+    last = x
+    while x < pic.width and (near(pic.getpixel((x, y)), fill) or x - last <= 80):
+        if near(pic.getpixel((x, y)), fill):
+            last = x
+        x += 1
+    return last + 1
+
+
+# 1 ---- room enough
+_, patch = at["room"]
+fill = FILLS[2][0]
+assert size_of("room") == source_size("room"), "a label with free room after it: its translation is written at %d, the source is %d" % (size_of("room"), source_size("room"))
+end = right_end(out, patch, fill)
+grew = end - patch[2]
+assert grew >= 10, "the patch of the label with free room is as wide as it was (it ends at %d, as before at %d)" % (end, patch[2])
+cap = (patch[2] - 9, patch[1] - 1, patch[2] + 1, patch[3] + 1)
+# (moved by as much as the patch grew: to the pixel, give or take the one at its soft edge that right_end counts or does not)
+same_end = [ImageChops.difference(img.crop(cap), out.crop((cap[0] + s, cap[1], cap[2] + s, cap[3]))).getbbox() is None for s in (grew - 1, grew, grew + 1)]
+assert any(same_end), "the round end of the widened patch is not the source's own end, moved by %d" % grew
+x, base, text, font = by[at["room"][0]]["lines"][0]
+ink_from, ink_to = x, x + render._length(font, text)
+assert ink_from - patch[0] >= 6 and end - ink_to >= 6 and abs((ink_from - patch[0]) - (end - ink_to)) <= 4, \
+    "the translation does not stand in the middle of its widened patch: %d before it, %d after it" % (ink_from - patch[0], end - ink_to)
+_, patch = at["fits"]
+area = (patch[0] - 2, patch[1] - 2, patch[0] + 6, patch[3] + 2), (patch[2] - 6, patch[1] - 2, patch[2] + 40, patch[3] + 2)
+assert all(ImageChops.difference(img.crop(a), out.crop(a)).getbbox() is None for a in area), "the patch of a label whose translation fits was changed"
+print("1 OK room enough: written at the source's size (%d), the patch wider by %d with its own round end; a label that fits is left" % (size_of("room"), grew))
+
+# 2 ---- room too small
+_, patch = at["tight"]
+fill = FILLS[1][0]
+amount = lines[at["amount"][0]].box
+end = right_end(out, patch, fill)
+around = (amount[0] - 3, amount[1] - 3, amount[2] + 3, amount[3] + 3)
+assert ImageChops.difference(img.crop(around), out.crop(around)).getbbox() is None, "the amount after the label is not as it was"
+assert patch[2] < end <= amount[0] - 6, "the patch ended at %d, the amount begins at %d: the patch now ends at %d" % (patch[2], amount[0], end)
+old = render.render_translation(img, lines, [NS(line_ids=[at["tight"][0]], translation=SAID["tight"], signs=["x"])], {}, lang="en", parts=(held := []))
+assert size_of("tight") > held[0]["lines"][0][3].size, "with too little room the text is no bigger (%d) than in the patch as it stood (%d)" % (size_of("tight"), held[0]["lines"][0][3].size)
+print("2 OK room too small: the patch stops %d before the amount, which is as it was; the text is written at %d (%d in the patch as it stood)" % (
+    amount[0] - end, size_of("tight"), held[0]["lines"][0][3].size))
+
+# 3 ---- no small labels
+for name, colour in (("button", (60, 110, 255)), ("band", (58, 74, 208))):
+    if at[name][1]:
+        patch = at[name][1]
+        edge = (patch[2] - 4, patch[1] - 2, patch[2] + 60, patch[3] + 2)
+        assert ImageChops.difference(img.crop(edge), out.crop(edge)).getbbox() is None, "the %s was made wider" % name
+assert out.getpixel((880, 325)) == img.getpixel((880, 325)) and out.getpixel((880, 290)) == img.getpixel((880, 290))
+print("3 OK a button with wide margins and a band across the picture are as wide as they were")
+
+# 4 ---- what is noted
+i, patch = at["room"]
+end = right_end(out, patch, FILLS[2][0])
+assert memo["ends"][i] >= end - 1, "the label is noted to end at %s, its patch now ends at %d" % (memo["ends"].get(i), end)
+cover = by[i]["cover"]
+assert cover[0] <= patch[0] + 1 and cover[2] >= end - 1, "parts gives %r for the label, its widened patch is %d..%d" % (cover, patch[0], end)
+print("4 OK the label is noted to end where its patch now ends; parts gives the widened place")
+print("ALL OK")

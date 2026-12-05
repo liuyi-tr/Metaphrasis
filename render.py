@@ -1807,18 +1807,105 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra, right_x = _where(
             img, px, lines, memo, key, members, beside, tags, translation, getattr(block, "align", None))
 
+        # A small label on a patch of its own, with a translation too long for the patch: the patch is drawn wider,
+        # into the free room beside it (see _label_room). Not one with a sign in it or carried along: those are set
+        # as they are (the sign's place is reckoned from the patch as it stands).
+        grown = None
+        if (len(block.line_ids) == 1 and len(members) == 1 and not tags and not alone and right_x is None and "\n" not in translation.strip()
+                and not getattr(block, "signs", None) and not memo.get("signs", {}).get(members[0].id) and not getattr(members[0], "frame", None)):
+            grown = _label_room(img, px, lines, memo, key, members[0], cover, span, bg, bold, source_size, translation, extra)
+        if grown:
+            patch, margins, room = grown
+            area = (members[0].box[0], patch[2] + room - margins[1])
+            label, centered, left_of, center_x = True, True, None, (area[0] + area[1]) / 2
+
         translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
             lines, height, memo, key, block.line_ids, source, translation, rows, cover, pad, bold, source_size, area, label,
             left_of, before, centered, span, extra)
+        wider = 0
+        if grown:  # (no wider than the text, as big as it is now written, needs with the margins the source had)
+            wide = max(_length(_font(size, bold), line, extra) for line in text_lines)
+            wider = int(min(room, max(0, math.ceil(margins[0] + wide + margins[1]) - (patch[2] - patch[0]))))
+            center_x, area = (patch[0] + patch[2] + wider) / 2, (patch[0] + 1, patch[2] + wider - 1)
         put = _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more, area, center_x, centered, size, bold,
                    extra, label, fits, full, right_x)
         if put is None:
             continue
         left, middle_x, cover, bases, more = put
+        if wider:  # (what stands after it on its row goes by where the patch now ends, not by where its text does)
+            memo["ends"][members[0].id] = patch[2] + wider
         drawn, stamps, pictures, tints = _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x,
                                                  size, bold, extra, bg, fg, right_x)
-        plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints, source_size))
+        plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints, source_size,
+                      (patch, wider) if wider else None))
     return _paint(img, out, plans, parts, memo)
+
+
+LABEL_TALL = 2.2     # a small label's patch is no taller than this many times the size of its text ...
+LABEL_MARGIN = 1.5   # ... and has no more than this many times the size before the text or after it
+
+
+def _label_room(img, px, lines, memo, key, line, cover, span, bg, bold, size, translation, extra):
+    """For a single line that stands by itself on a small patch of colour (a tag in a table, a chip in a row of
+    filters) and whose translation, as big as the source, is too long for the patch: (the patch, the margins the
+    source keeps before and after its text, how much wider the patch may be drawn). None for any other line.
+
+    The patch is the picture's, and was left as wide as it was: a longer translation was made small to fit it,
+    each label as small as its own patch made it, "Awaiting payment" at 10 where the source is 14. Now the patch is
+    drawn wider (_paint), into the free room after it only: nothing else in the picture is moved.
+    - A small patch: one colour about the text (span, the stretch of its ground along the text), ended on every
+      side by another ground, the same above, below, before and after; no taller than LABEL_TALL sizes and with no
+      more than LABEL_MARGIN sizes before and after the text. A button with wide margins, a band across the
+      picture, the head of a table are none.
+    - Free room: after the patch, over its whole height, nothing but the ground it stands on (no ink, read by the
+      OCR or not; no other patch), as far as the next thing less a space, or the edge of the picture. And no further
+      than where a line after it on its row now begins, if that has been written already and begins before where
+      it stood (memo["begins"]): what was written first has its place."""
+    width, height = img.size
+    x0, y0, x1, y1 = cover
+    left, right = span
+    tx0, tx1 = line.box[0], line.box[2]
+    if tx0 <= left or tx1 >= right:
+        return None
+    xm = (x0 + x1) // 2
+    top, bottom = y0, y1
+    while top > 0 and _is_background(px[xm, top - 1], bg):
+        top -= 1
+    while bottom < height and _is_background(px[xm, bottom], bg):
+        bottom += 1
+    if top <= 2 or bottom >= height - 2 or bottom - top > LABEL_TALL * size:
+        return None
+    ym = (top + bottom) // 2
+    # (span is the stretch that is free on every row of the text; a patch with round ends goes on a little, in its middle)
+    while left > 0 and _is_background(px[left - 1, ym], bg):
+        left -= 1
+    while right < width and _is_background(px[right, ym], bg):
+        right += 1
+    if left <= 2 or right >= width - 2 or tx0 - left > LABEL_MARGIN * size or right - tx1 > LABEL_MARGIN * size:
+        return None
+    # (what it stands on: three pixels out on every side, past a line drawn round it, the same ground and not its own)
+    about = [(left - 3, ym), (right + 2, ym), (xm, top - 3), (xm, bottom + 2)]
+    if any(not (0 <= x < width and 0 <= y < height) for x, y in about):
+        return None
+    ground = px[about[0]]
+    if _is_background(ground, bg) or any(not _is_background(px[at], ground) for at in about[1:]):
+        return None
+    full = max(10, round(size))
+    need = math.ceil(_length(_font(full, bold), translation.strip(), extra)) + (tx0 - left) + (right - tx1)
+    if need <= right - left:
+        return None
+    rows = range(max(0, top - 1), min(height, bottom + 1))
+    x = right + 2
+    while x < width and all(_is_background(px[x, y], ground) for y in rows):
+        x += 1
+    free = x - (2 if x >= width else max(4, round(0.5 * size)))
+    for other in lines:  # (a line after it on its row that now begins further left than it stood)
+        if other.id not in key and other.box[0] >= right and other.box[1] < bottom and other.box[3] > top:
+            free = min(free, int(memo["begins"].get(other.id, other.box[0])) - max(4, round(0.5 * size)))
+    room = free - right
+    if room < 2:
+        return None
+    return (left, top, right, bottom), (tx0 - left, right - tx1), room
 
 
 def _begin(img, lines, memo, afresh, named=None):
@@ -2639,8 +2726,10 @@ def _paint(img, out, plans, parts, memo=None):
     drawn again with every block that arrives)."""
     draw = ImageDraw.Draw(out)
     kept = {} if memo is None else memo.setdefault("clean", {})
+    # (a plan may have one thing more, for a small label whose patch is drawn wider: (the patch, by how much); see _label_room)
+    plans = [plan if len(plan) > 11 else (*plan, None) for plan in plans]
     # all the originals first, then the writing, so that neighbouring blocks do not go over each other's text
-    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints, size in plans:
+    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints, size, wider in plans:
         for box in ([] if late else [cover]) + more:
             if box is cover and (cover, bg, fg) not in kept:
                 kept[cover, bg, fg] = _without_text(img, cover, bg, fg, size) if _uneven(img, cover) else None
@@ -2651,12 +2740,28 @@ def _paint(img, out, plans, parts, memo=None):
     for plan in plans:
         for box, at in plan[7]:
             out.paste(img.crop(box), at)
+    # The patch of a small label that is drawn wider (see _label_room), now that its text is gone from it: cut in
+    # its middle, where it is as tall as it gets, the half after the cut moved on by so much, the gap filled with
+    # the column at the cut (its colour, and the line drawn round it if it has one). What the moved half comes to
+    # lie on is free ground: nothing else is touched.
+    for plan in plans:
+        if plan[11]:
+            (left, top, right, bottom), by = plan[11]
+            cut, r0, r1 = (left + right) // 2, max(0, top - 1), min(out.height, bottom + 1)
+            half = out.crop((cut, r0, min(out.width, right + 2), r1))
+            column = out.crop((cut, r0, cut + 1, r1)).resize((by, r1 - r0))
+            out.paste(half, (cut + by, r0))
+            out.paste(column, (cut, r0))
+            draw = ImageDraw.Draw(out)
     items = []
-    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints, size in plans:
+    for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints, size, wider in plans:
         if late:  # (within the frame that has just been put in its new place)
             draw.rectangle((cover[0], cover[1], cover[2] - 1, cover[3] - 1), fill=bg)
         items += [(x, base, text, font, tints.get(n, fg)) for n, (x, base, text, font) in enumerate(drawn)]
         if parts is not None:
+            if wider:  # (the place of a label with its patch drawn wider is all of the patch as it now is)
+                (left, top, right, bottom), by = wider
+                cover = (min(cover[0], left), min(cover[1], top), max(cover[2], right + by), max(cover[3], bottom))
             parts.append({"key": key, "cover": cover, "more": list(more), "stamps": stamps, "bg": bg, "fg": fg, "lines": drawn, "tints": tints})
     if _use_gdi:
         return gdi_text.draw(out, items)
