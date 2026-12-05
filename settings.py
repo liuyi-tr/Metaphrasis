@@ -4,6 +4,7 @@ import configparser
 import ipaddress
 import os
 import re
+import threading
 import urllib.parse
 from dataclasses import dataclass
 from datetime import datetime
@@ -1108,9 +1109,15 @@ def save_image(img):
     return path
 
 
+_history_lock = threading.Lock()  # one thread writes into the history file at a time
+
+
 def append_history(label, source, translation):
-    """Append one history entry; API keys and similar secrets are masked to *** first."""
+    """Append one history entry; API keys and similar secrets are masked to *** first.
+    Translations (and conversions) that end at the same moment write from threads of their own: an entry is put
+    together first and written at once, one thread at a time, or entries ran into each other (test_history_at_once.py)."""
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    with open(HISTORY_PATH, "a", encoding="utf-8") as f:
-        f.write(f"==================== {stamp}  ({label}) ====================\n")
-        f.write(f"{t('【原文】')}\n{redact.redact(source).strip()}\n\n{t('【译文】')}\n{redact.redact(translation).strip()}\n\n\n")
+    entry = (f"==================== {stamp}  ({label}) ====================\n"
+             f"{t('【原文】')}\n{redact.redact(source).strip()}\n\n{t('【译文】')}\n{redact.redact(translation).strip()}\n\n\n")
+    with _history_lock, open(HISTORY_PATH, "a", encoding="utf-8") as f:
+        f.write(entry)
