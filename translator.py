@@ -15,6 +15,7 @@ import jiter
 from anthropic import DefaultHttpxClient
 from PIL import Image
 
+import redact
 import settings
 from i18n import t
 
@@ -360,7 +361,7 @@ def _stream(client, params, on_text, alive=None):
     except anthropic.BadRequestError as e:
         if params.get("max_tokens", 0) <= OUTPUT or "max_tokens" not in str(e.message).lower():
             raise
-        log.info("%s allows less output than %d tokens; asking for %d from now on: %s", params["model"], params["max_tokens"], OUTPUT, e.message)
+        log.info("%s allows less output than %d tokens; asking for %d from now on: %s", params["model"], params["max_tokens"], OUTPUT, _masked(e.message, client))
         _less_output.add(params["model"])
         return _stream_as_asked(client, dict(params, max_tokens=OUTPUT), on_text, alive)
 
@@ -374,7 +375,7 @@ def _stream_as_asked(client, params, on_text, alive=None):
         except anthropic.BadRequestError as e:
             if "max_tokens" in str(e.message).lower():  # (not about the fallbacks: see _stream)
                 raise
-            log.warning("Request with fallbacks was rejected; retrying without: %s", e.message)
+            log.warning("Request with fallbacks was rejected; retrying without: %s", _masked(e.message, client))
     with client.messages.stream(**params) as stream:
         return _consume(stream, on_text, alive)
 
@@ -438,8 +439,21 @@ def _to_openai_messages(params, with_image, plain=False):
     return [{"role": "system", "content": params["system"] + ("" if plain else JSON_NOTE)}, {"role": "user", "content": content}]
 
 
+def _masked(text, cfg=None):
+    """What a service says about a request that failed, as it is shown and logged: without the key of the settings,
+    whatever that looks like (cfg: the settings, or Claude's client), and with anything else like a key masked as
+    in the history file. Some services, and many gateways, say the key back ("Incorrect API key provided: ..."),
+    and a log is what gets pasted into a question for help. Masked before it is cut to length: half a key at the
+    end of a cut is half a key."""
+    text = str(text)
+    key = (getattr(cfg, "api_key", "") or "").strip()
+    if len(key) >= 6:
+        text = text.replace(key, "***")
+    return redact.redact(text)
+
+
 def _http_error(status, detail, cfg):
-    short = detail.strip()[:200]
+    short = _masked(detail.strip(), cfg)[:200]
     if status in (401, 403):
         return TranslateError(t("API Key 无效或没有权限（{status}），请检查 config.ini 里的 api_key。\n{short}", status=status, short=short), True)
     # The service names the model it was asked for in its refusal: it does not take that model (a name typed wrongly,
@@ -540,7 +554,7 @@ def _call_openai(cfg, params, on_text, plain=False, alive=None):
         nonlocal think, replaced
         think, replaced = (settings.thinking_fallback(company, effort) if think == chosen else {}), True
         log.info("The request was rejected with a thinking setting; sending %s. The answer was: %s",
-                 "the least thinking instead" if think else "without it", why.strip()[:200])
+                 "the least thinking instead" if think else "without it", _masked(why, cfg).strip()[:200])
 
     for _ in range(10):
         if alive:
@@ -621,7 +635,7 @@ def _call_openai(cfg, params, on_text, plain=False, alive=None):
         except httpx2.TimeoutException as e:
             raise TranslateError(t("连接接口超时，请检查网络（必要时在 config.ini 里设置 proxy）。")) from e
         except httpx2.HTTPError as e:
-            raise TranslateError(t("连不上接口 {url}：{e}", url=cfg.base_url, e=e), True) from e
+            raise TranslateError(t("连不上接口 {url}：{e}", url=settings.said_url(cfg.base_url), e=_masked(e, cfg)), True) from e
     raise TranslateError(t("接口反复拒绝请求，请检查 config.ini 里的 base_url 和 model。"), True)
 
 
@@ -637,7 +651,7 @@ def list_models(cfg, limit=40):
     except httpx2.TimeoutException as e:
         raise TranslateError(t("连接接口超时，请检查网络（必要时在 config.ini 里设置 proxy）。")) from e
     except httpx2.HTTPError as e:
-        raise TranslateError(t("连不上接口 {url}：{e}", url=cfg.base_url, e=e), True) from e
+        raise TranslateError(t("连不上接口 {url}：{e}", url=settings.said_url(cfg.base_url), e=_masked(e, cfg)), True) from e
     if r.status_code >= 400:
         raise _http_error(r.status_code, r.text, cfg)
     try:
@@ -686,7 +700,7 @@ def _call(cfg, params, on_text, plain=False, alive=None):
     except anthropic.AuthenticationError as e:
         raise TranslateError(t("API Key 无效或已被停用，请检查 config.ini 里的 api_key。"), True) from e
     except anthropic.PermissionDeniedError as e:  # (the model named is the one this request asked for: not always the one in the settings)
-        raise ModelUnavailable(t("这个 API Key 没有权限使用模型 {model}：{msg}", model=params["model"], msg=e.message), True) from e
+        raise ModelUnavailable(t("这个 API Key 没有权限使用模型 {model}：{msg}", model=params["model"], msg=_masked(e.message, cfg)), True) from e
     except anthropic.NotFoundError as e:
         raise ModelUnavailable(t("找不到模型 {model}，请检查 config.ini 里的 model。", model=params["model"]), True) from e
     except anthropic.RateLimitError as e:
@@ -694,7 +708,7 @@ def _call(cfg, params, on_text, plain=False, alive=None):
     except anthropic.BadRequestError as e:
         if "credit" in e.message.lower():
             raise TranslateError(t("API 账户余额不足，请到 Claude 控制台充值。")) from e
-        raise TranslateError(t("请求被拒绝：{msg}", msg=e.message)) from e
+        raise TranslateError(t("请求被拒绝：{msg}", msg=_masked(e.message, cfg))) from e
     except anthropic.APITimeoutError as e:
         raise TranslateError(t("连接 Claude 超时，请检查网络（必要时在 config.ini 里设置 proxy）。")) from e
     except anthropic.APIConnectionError as e:
@@ -702,7 +716,7 @@ def _call(cfg, params, on_text, plain=False, alive=None):
     except anthropic.APIStatusError as e:
         if e.status_code >= 500:
             raise TranslateError(t("Claude 服务器暂时出错（{status}），请稍后再试。", status=e.status_code)) from e
-        raise TranslateError(t("API 返回错误（{status}）：{msg}", status=e.status_code, msg=e.message)) from e
+        raise TranslateError(t("API 返回错误（{status}）：{msg}", status=e.status_code, msg=_masked(e.message, cfg))) from e
 
 
 def _blocks_from(items, lines, used):

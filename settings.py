@@ -545,6 +545,9 @@ def _said_url(url):
     return shown if _said(shown, 120) == shown else "%s://%s%s/…" % (parts.scheme, _said(host), port)
 
 
+said_url = _said_url   # (for a message of the translator's own that names the address it could not reach)
+
+
 def _lines_of(e):
     """Where the parser could not read config.ini: the numbers of the lines. (Its own message quotes them whole.)"""
     numbers = {n for n, _ in getattr(e, "errors", None) or ()}
