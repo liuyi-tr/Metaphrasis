@@ -291,8 +291,10 @@ def prewarm(cfg):
         if getattr(cfg, "provider", "claude") == "openai":
             _openai_client(cfg).get(cfg.base_url.rstrip("/") + "/models",
                                     headers={"Authorization": f"Bearer {cfg.api_key}"}, timeout=10.0)
-        else:
-            _client(cfg).models.retrieve(cfg.model)
+        else:  # (as with the others: one try, given up after ten seconds. With the client's own waits it was three
+            # tries of two minutes each, and on a bad way out every selection left a thread and one of the client's
+            # connections behind for six: test_prewarm_gives_up.py. The connection made is the client's all the same)
+            _client(cfg).with_options(max_retries=0).models.retrieve(cfg.model, timeout=10.0)
     except Exception as e:  # a failed prewarm doesn't matter; real errors are reported by the translation request
         log.info("Prewarm failed: %s", e)
 
