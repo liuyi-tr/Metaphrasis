@@ -1745,7 +1745,7 @@ def _kinds_apart(block, by_id, sizes):
             for (_, rows), text in zip(kinds, said)]
 
 
-def render_translation(img, lines, blocks, memo=None, lang="zh", parts=None, onto=None):
+def render_translation(img, lines, blocks, memo=None, lang="zh", parts=None, onto=None, more=False):
     """Return a new image with every text block covered and replaced by its translation.
 
     memo: pass the same dict when rendering the same screenshot repeatedly (streaming) to reuse the analysis.
@@ -1759,20 +1759,24 @@ def render_translation(img, lines, blocks, memo=None, lang="zh", parts=None, ont
         The typing effect brings the characters out from these.
     onto: an earlier result for the same screenshot. The blocks are drawn onto a copy of it instead of onto the
         screenshot: for adding blocks as they arrive, without drawing the earlier ones again.
+    more: more blocks of this screenshot are to come (a translation that is still coming in). A small label then
+        waits for the lines of its row and for the labels of its group (see _labels_due): it is not drawn, and
+        not in parts, until a call in which they have all come, or a call without more. That call draws it, and
+        gives it in parts, though its block was given to an earlier one. Without more, everything given is drawn.
     """
     global _use_gdi
     if _use_gdi:
         try:
-            return _render(img, lines, blocks, memo, lang, parts, onto)
+            return _render(img, lines, blocks, memo, lang, parts, onto, more)
         except OSError:
             log.warning("GDI text drawing failed; using PIL from now on", exc_info=True)
             _use_gdi = False
             if parts is not None:
                 del parts[:]
-    return _render(img, lines, blocks, memo, lang, parts, onto)
+    return _render(img, lines, blocks, memo, lang, parts, onto, more)
 
 
-def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
+def _render(img, lines, blocks, memo, lang, parts=None, onto=None, coming=False):
     """One picture with its translation drawn in. For each block, six steps one after the other, each a function
     of its own:
 
@@ -1783,7 +1787,10 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         _pieces   the pieces it is written in (a picture carried along, a word in a colour of its own)
         _paint    all the blocks painted: the originals covered first, then the writing
 
-    What a step finds out and a later block needs is kept in memo (see _begin)."""
+    What a step finds out and a later block needs is kept in memo (see _begin).
+
+    Small labels (a line by itself on a small patch of colour: _small_label) go through the same steps after the
+    other blocks, a group of them together: see _labels_due. coming: more blocks of this picture are to come."""
     global _current_lang
     _current_lang = lang if lang in FONT_CANDIDATES else "latin"
     img = img.convert("RGB")
@@ -1795,27 +1802,35 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
     # (what the model says is a small sign, translator.SIGN_RULE: {line id: the signs it names in the line's block})
     named = {i: b.signs for b in blocks if getattr(b, "signs", None) for i in b.line_ids}
     _begin(img, lines, memo, afresh=onto is None, named=named)
+    memo["seen"].update(i for block in blocks for i in block.line_ids)   # (the lines that have come in a block, drawn or not)
     blocks = [each for block in blocks for part in _rows_apart(block, by_id) for each in _kinds_apart(part, by_id, memo["sizes"])]
     plans = []
     framed = [l for l in lines if getattr(l, "frame", None)]
 
-    for block in blocks:
-        what = _what(img, block, by_id, framed, memo)
-        if what is None:
-            continue
+    def where_of(block, what):
+        key, members, beside, _, _, _, translation, tags = what
+        return _where(img, px, lines, memo, key, members, beside, tags, translation, getattr(block, "align", None))
+
+    def planned(block, what, where=None, small=None, most=None, weight=None, dry=False):
+        """-> (what is painted for one block, the size it is written at); (None, the size) when nothing is painted.
+        small: (the patch, the margins) of a small label, see _label_patch; most, weight: the size and the weight
+        of its group; dry: only the size is asked for, and nothing is noted for the blocks after it."""
         key, members, beside, alone, moved, source, translation, tags = what
-        cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra, right_x = _where(
-            img, px, lines, memo, key, members, beside, tags, translation, getattr(block, "align", None))
+        cover, bg, fg, bold, span, centered, more, rows, source_size, pad, area, label, left_of, before, center_x, extra, right_x = \
+            where or where_of(block, what)
 
         # A small label on a patch of its own, with a translation too long for the patch: the patch is drawn wider,
-        # into the free room beside it (see _label_room). Not one with a sign in it or carried along: those are set
-        # as they are (the sign's place is reckoned from the patch as it stands).
+        # into the free room after it (see _label_free).
         grown = None
-        if (len(block.line_ids) == 1 and len(members) == 1 and not tags and not alone and right_x is None and "\n" not in translation.strip()
-                and not getattr(block, "signs", None) and not memo.get("signs", {}).get(members[0].id) and not getattr(members[0], "frame", None)):
-            grown = _label_room(img, px, lines, memo, key, members[0], cover, span, bg, bold, source_size, translation, extra)
+        if small:
+            patch, margins = small
+            bold = bold if weight is None else weight
+            label = True   # (it has room of its own: it is not made smaller for running text of its size, nor that for it)
+            full = min(max(10, round(source_size)), most or 999)
+            if math.ceil(_length(_font(full, bold), translation.strip(), extra)) + margins[0] + margins[1] > patch[2] - patch[0]:
+                room = _label_free(img, px, lines, memo, key, patch, source_size)
+                grown = room >= 2
         if grown:
-            patch, margins, room = grown
             # The room it is written in: the patch with the free room after it, less a margin at each end. The
             # margins of the source are kept when the patch can be made as wide as that takes (see wider below).
             # When it cannot, they give: down to two fifths of a size, not to nothing (a text from one end of its
@@ -1830,7 +1845,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
         given = translation, cover, area
         translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
             lines, height, memo, key, block.line_ids, source, translation, rows, cover, pad, bold, source_size, area, label,
-            left_of, before, centered, span, extra)
+            left_of, before, centered, span, extra, most)
         wider = 0
         if grown:
             wide = max(_length(_font(size, bold), line, extra) for line in text_lines)
@@ -1841,22 +1856,61 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
                 # the other. Fitted again in as much less room: with its mark the line is then no longer than the room.
                 translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
                     lines, height, memo, key, block.line_ids, source, given[0], rows, given[1], pad, bold, source_size,
-                    (given[2][0], given[2][1] - over), label, left_of, before, centered, span, extra)
+                    (given[2][0], given[2][1] - over), label, left_of, before, centered, span, extra, most)
                 wide = max(_length(_font(size, bold), line, extra) for line in text_lines)
             # (no wider than the text, as big as it is now written, needs with the margins the source had)
             wider = int(min(room, max(0, math.ceil(margins[0] + wide + margins[1]) - (patch[2] - patch[0]))))
             center_x, area = (patch[0] + patch[2] + wider) / 2, (patch[0] + 1, patch[2] + wider - 1)
+        if dry:
+            return None, size
         put = _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more, area, center_x, centered, size, bold,
                    extra, label, fits, full, right_x)
         if put is None:
-            continue
+            return None, size
         left, middle_x, cover, bases, more = put
         if wider:  # (what stands after it on its row goes by where the patch now ends, not by where its text does)
             memo["ends"][members[0].id] = memo["grown"][members[0].id] = patch[2] + wider
         drawn, stamps, pictures, tints = _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x,
                                                  size, bold, extra, bg, fg, right_x)
-        plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints, source_size,
-                      (patch, wider) if wider else None))
+        return (cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints, source_size,
+                (patch, wider) if wider else None), size
+
+    waiting = memo["waiting"]
+    place = {id(block): n for n, block in enumerate(blocks)}   # (parts names the blocks in the order they were given)
+    for block in blocks:
+        what = _what(img, block, by_id, framed, memo)
+        if what is None:
+            continue
+        where = where_of(block, what)
+        small = _small_label(img, px, memo, block, what, where)
+        if small:
+            # A small label is written after the other blocks, and with the labels of its group (see _labels_due)
+            waiting[what[1][0].id] = (block, what, small)
+            continue
+        plan, _ = planned(block, what, where)
+        if plan:
+            plans.append((place[id(block)], plan))
+    for group in _labels_due(img, px, lines, memo, coming):
+        # One size for a group: the smallest any of its labels needs, each in the room it has now that the other
+        # blocks of its row are written. One weight: what most of them have (the bolder, where they are half and
+        # half). The weight, among labels of one make: those in dark text on a pale patch among themselves, those
+        # in light text on a dark patch among themselves. The one chip of a row that is light on dark is the
+        # chosen one, and bold because it is.
+        weight = {}
+        looks = {i: where_of(*waiting[i][:2]) for i in group}
+        for light in (False, True):
+            mates = [i for i in group if (_luminance(looks[i][2]) > _luminance(looks[i][1])) == light]
+            heavy = [looks[i][3] for i in mates if looks[i][3]]
+            weight.update({i: max(set(heavy), key=heavy.count) if 2 * len(heavy) >= len(mates) else False for i in mates})
+        most = min(planned(*waiting[i][:2], small=waiting[i][2], weight=weight[i], dry=True)[1] for i in group)
+        for i in group:
+            block, what, small = waiting.pop(i)
+            plan, _ = planned(block, what, small=small, most=most, weight=weight[i])
+            if plan:   # (a label that waited since an earlier call comes after the blocks of this one)
+                plans.append((place.get(id(block), len(blocks)), plan))
+    # (Worked out last, but painted and named in parts where their blocks were given: what types the translation
+    # in goes down the picture by that order. Sorting keeps what is of one place in the order it came.)
+    plans = [plan for _, plan in sorted(plans, key=lambda each: each[0])]
     return _paint(img, out, plans, parts, memo)
 
 
@@ -1865,22 +1919,29 @@ LABEL_TALL = 3.0     # a small label's patch is no taller than this many times t
 LABEL_MARGIN = 1.5   # ... and has no more than this many times the size before the text or after it
 
 
-def _label_room(img, px, lines, memo, key, line, cover, span, bg, bold, size, translation, extra):
+def _small_label(img, px, memo, block, what, where):
+    """(the patch, the margins) when a block is a small label: one line, by itself on a small patch of colour (see
+    _label_patch). Else None. Not one with a sign in it or carried along, nor a framed tag: those are set as they
+    are (the sign's place is reckoned from the patch as it stands)."""
+    key, members, _, alone, _, _, translation, tags = what
+    cover, bg, _, _, span, _, _, _, source_size, _, _, _, _, _, _, _, right_x = where
+    if (len(block.line_ids) != 1 or len(members) != 1 or tags or alone or right_x is not None or "\n" in translation.strip()
+            or getattr(block, "signs", None) or memo.get("signs", {}).get(members[0].id) or getattr(members[0], "frame", None)):
+        return None
+    return _label_patch(img, px, members[0], cover, span, bg, source_size)
+
+
+def _label_patch(img, px, line, cover, span, bg, size):
     """For a single line that stands by itself on a small patch of colour (a tag in a table, a chip in a row of
-    filters) and whose translation, as big as the source, is too long for the patch: (the patch, the margins the
-    source keeps before and after its text, how much wider the patch may be drawn). None for any other line.
+    filters): (the patch, the margins the source keeps before and after its text). None for any other line.
 
     The patch is the picture's, and was left as wide as it was: a longer translation was made small to fit it,
     each label as small as its own patch made it, "Awaiting payment" at 10 where the source is 14. Now the patch is
-    drawn wider (_paint), into the free room after it only: nothing else in the picture is moved.
-    - A small patch: one colour about the text (span, the stretch of its ground along the text), ended on every
-      side by another ground, the same above, below, before and after; no taller than LABEL_TALL sizes and with no
-      more than LABEL_MARGIN sizes before and after the text. A button with wide margins, a band across the
-      picture, the head of a table are none.
-    - Free room: after the patch, over its whole height, nothing but the ground it stands on (no ink, read by the
-      OCR or not; no other patch), as far as the next thing less a space, or the edge of the picture. And no further
-      than where a line after it on its row now begins, if that has been written already and begins before where
-      it stood (memo["begins"]): what was written first has its place."""
+    drawn wider (_paint), into the free room after it only (_label_free): nothing else in the picture is moved.
+    A small patch: one colour about the text (span, the stretch of its ground along the text), ended on every side
+    by another ground, the same above, below, before and after; no taller than LABEL_TALL sizes and with no more
+    than LABEL_MARGIN sizes before and after the text. A button with wide margins, a band across the picture, the
+    head of a table are none."""
     width, height = img.size
     x0, y0, x1, y1 = cover
     left, right = span
@@ -1910,10 +1971,23 @@ def _label_room(img, px, lines, memo, key, line, cover, span, bg, bold, size, tr
     ground = px[about[0]]
     if _is_background(ground, bg) or any(not _is_background(px[at], ground) for at in about[1:]):
         return None
-    full = max(10, round(size))
-    need = math.ceil(_length(_font(full, bold), translation.strip(), extra)) + (tx0 - left) + (right - tx1)
-    if need <= right - left:
-        return None
+    return (left, top, right, bottom), (tx0 - left, right - tx1)
+
+
+def _label_free(img, px, lines, memo, key, patch, size):
+    """How much wider the patch of a small label may be drawn: the free room after it.
+
+    Free room: after the patch, over its whole height, nothing but the ground it stands on (no ink, read by the
+    OCR or not; no other patch), as far as the next thing less a space, or the edge of the picture. And no further
+    than where a line after it on its row now begins, if that has been written already and begins before where it
+    stood (memo["begins"]): what was written first has its place. Labels are written after the other blocks of
+    their row, so that is what any text set at the right after them has taken.
+    (The room between two labels is the one's that grows towards it. A label grows to the right only: the room
+    after a label is its own as far as the next label. Were both to grow towards it, it would be halved between
+    them by the picture, not given to the one written first.)"""
+    width, height = img.size
+    left, top, right, bottom = patch
+    ground = px[left - 3, (top + bottom) // 2]
     rows = range(max(0, top - 1), min(height, bottom + 1))
     x = right + 2
     while x < width and all(_is_background(px[x, y], ground) for y in rows):
@@ -1922,10 +1996,80 @@ def _label_room(img, px, lines, memo, key, line, cover, span, bg, bold, size, tr
     for other in lines:  # (a line after it on its row that now begins further left than it stood)
         if other.id not in key and other.box[0] >= right and other.box[1] < bottom and other.box[3] > top:
             free = min(free, int(memo["begins"].get(other.id, other.box[0])) - max(4, round(0.5 * size)))
-    room = free - right
-    if room < 2:
-        return None
-    return (left, top, right, bottom), (tx0 - left, right - tx1), room
+    return max(0, free - right)
+
+
+def _alike(a, b):
+    """Whether two small labels are of one group: patches of one height, text of one size, standing in a row (their
+    tops level) or in a column (their beginnings, their ends or their middles in line). By their shape only, not
+    their colours: the tags of a column are often each of its own colour. a, b: (the patch, the size of its text)."""
+    (l0, t0, r0, b0), s0 = a
+    (l1, t1, r1, b1), s1 = b
+    if abs((b0 - t0) - (b1 - t1)) > 2 or abs(s0 - s1) > 1.5:
+        return False
+    return abs(t0 - t1) <= 2 or abs(l0 - l1) <= 2 or abs(r0 - r1) <= 2 or abs((l0 + r0) - (l1 + r1)) <= 4
+
+
+def _waited_for(img, px, lines, memo, line, patch):
+    """The lines a small label waits for while more blocks of the picture are to come: those of its row (they are
+    written first: see _label_free), and those that may be labels of its group (it is written at their size).
+    What may be of its group is found in the picture: a line of its size, in line with it, on a patch like its own."""
+    x0, y0, x1, y1 = line.box
+    size = memo["sizes"].get(line.id, y1 - y0)
+    found = set()
+    for other in lines:
+        a0, b0, a1, b1 = other.box
+        if other.id == line.id:
+            continue
+        if min(y1, b1) - max(y0, b0) > 0.5 * min(y1 - y0, b1 - b0):
+            found.add(other.id)
+        elif (abs(memo["sizes"].get(other.id, b1 - b0) - size) <= 1.5
+              and (abs(a0 - x0) <= 4 or abs(a1 - x1) <= 4 or abs((a0 + a1) - (x0 + x1)) <= 8)):
+            if other.id not in memo["patches"]:   # (looked at by itself, as the line of a block of its own)
+                if "plain strokes" not in memo:
+                    memo["plain strokes"] = _plain_strokes(img, lines, memo["sizes"])
+                _, its_size, _, cover, bg, _, _, span, _, _, _ = _analyze(img, px, [other], memo["sizes"], memo["baselines"], [], memo["plain strokes"], [])
+                its = _label_patch(img, px, other, cover, span, bg, its_size)
+                memo["patches"][other.id] = (its[0], its_size) if its else None
+            if memo["patches"][other.id] and _alike((patch, size), memo["patches"][other.id]):
+                found.add(other.id)
+    return found
+
+
+def _labels_due(img, px, lines, memo, coming):
+    """The small labels that are written now, group by group, each a list of line ids in the order they came.
+
+    A small label is not written when its block comes. It waits (memo["waiting"]) until the other blocks of the
+    call are written, and is written with the labels of its group (_alike, and what is alike a third is of one
+    group with it): at one size and in one weight. "Low stock" at 14 beside "Awaiting arrival" at 12 was what each
+    by itself came to, and a label written before the text after it on its row took the room that text runs back
+    into.
+
+    coming: more blocks of this picture are to come. What is on the screen is not written again in another size,
+    so a label then waits for every line it may depend on to have come in a block (_waited_for; memo["seen"]),
+    and a group is written only when every label of it can be. The picture built up as the blocks come is then
+    the one a single call makes. In a call that is told of no more, every label that waits is written: a line the
+    model never gives a block for is not waited for for ever."""
+    waiting = memo["waiting"]
+    by_id = {l.id: l for l in lines}
+    groups = []
+    for i in waiting:   # (groups: what is alike is of one group, and so is what is alike something of it)
+        mine = (waiting[i][2][0], memo["sizes"].get(i, 0))
+        joined = [g for g in groups if any(_alike(mine, (waiting[j][2][0], memo["sizes"].get(j, 0))) for j in g)]
+        for g in joined[1:]:
+            joined[0].extend(g)
+            groups.remove(g)
+        (joined[0] if joined else groups.append([]) or groups[-1]).append(i)
+    if not coming:
+        return groups
+    due = []
+    for group in groups:
+        for i in group:
+            if i not in memo["waits"]:
+                memo["waits"][i] = _waited_for(img, px, lines, memo, by_id[i], waiting[i][2][0])
+        if all(memo["waits"][i] <= memo["seen"] for i in group):
+            due.append(group)
+    return due
 
 
 def _begin(img, lines, memo, afresh, named=None):
@@ -1936,6 +2080,7 @@ def _begin(img, lines, memo, afresh, named=None):
     ("carried", "drawn"), how small text of each size had to be made ("caps", "capped"), where single lines now
     end and begin ("ends", "begins"). The steps add what they measure for a block under the block's line ids."""
     if "sizes" not in memo:
+        memo["patches"] = {}   # (of lines looked at for a small label's group: {line id: (its patch, its size) or None})
         ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
         memo["sizes"] = _row_sizes(lines, ink, img)
         memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
@@ -1990,8 +2135,12 @@ def _begin(img, lines, memo, afresh, named=None):
         # where the text of a single line now ends, and where it now begins if that is further left than it began
         # (see _fit_in: an item of a row that takes room from the item before it). {line id: x}
         memo["ends"], memo["begins"] = {}, {}
-        # where the patch of a small label now ends that was drawn wider than it was (see _label_room). {line id: x}
+        # where the patch of a small label now ends that was drawn wider than it was (see _label_free). {line id: x}
         memo["grown"] = {}
+        # The lines that have come in a block of this picture, drawn or not; the small labels that are not written
+        # yet, {line id: (its block, what of it is text, its patch and margins)} in the order they came; and what
+        # each of them waits for while more blocks are to come, {line id: line ids}. See _labels_due.
+        memo["seen"], memo["waiting"], memo["waits"] = set(), {}, {}
 
 
 def _what(img, block, by_id, framed, memo):
@@ -2216,7 +2365,7 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
                 centered, label, middle, end = False, False, None, x1
                 area = (min(cover[0] + 1, span[0] + before), cover[2] - 1)
         # A small label before it on its row may have been drawn wider than it was, into the room before this line
-        # (see _label_room). The room here was measured in the picture, where the patch still ends where it did:
+        # (see _label_free). The room here was measured in the picture, where the patch still ends where it did:
         # a line that runs back to the left (set at the right, or about a middle) was written onto the part the
         # patch had been made wider by. What was written first has its place: this line goes back no further than
         # a space after where that patch now ends, and never begins after where its own text began.
@@ -2251,7 +2400,7 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
 
 
 def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover, pad, bold, source_size, area, label, left_of, before,
-            centered, span, extra):
+            centered, span, extra, most=None):
     """The third step for a block: how big its translation is written, in which lines, and on which baselines.
 
     As big as the source and one line on each of the source's rows, when that fits (fewer lines than rows stand a
@@ -2265,6 +2414,8 @@ def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover
     -> (the translation as it is written, its lines, the size, a baseline for each line, whether it fitted its
         place, the area that is covered, from where to where across a line runs, the size of the source rounded)."""
     full = max_size = max(10, round(source_size))
+    if most:  # (a small label is written no bigger than the labels of its group: see _labels_due)
+        max_size = min(max_size, most)
     if not label:
         if key not in memo["capped"]:
             memo["capped"][key] = memo["caps"].get((full, bold), full)  # (no bigger than the text of its size before it)
@@ -2272,16 +2423,21 @@ def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover
     min_size = min(max_size, max(10, round(source_size * 0.5)))
     inner_w = max(8, area[1] - area[0])
     font = _font(max_size, bold)
+    # (the font the source's rows are those of: a small label written no bigger than its group stands with its
+    # middle where the source's was, like one made smaller by itself. On the source's baseline it stood too low.)
+    source_font = _font(full, bold) if most else font
     text_lines = wrap(translation, font, inner_w, extra)
     fits = True
     if len(text_lines) <= len(rows):
         # the usual case: same size as the source, one translated line on each source baseline (fewer lines than
         # the source had stand a little further apart: see _lines_on)
-        size, bases = max_size, _lines_on(rows, len(text_lines))
+        size, bases = max_size, [r - (_mid(source_font) - _mid(font)) for r in _lines_on(rows, len(text_lines))]
     else:
         # needs more lines than the source has: shrink until it fits the height the source occupies.
         # The OCR box hugs the glyphs and can be shorter than a real line: reserve at least the height the original size needs
-        inner_h = max(8, cover[3] - cover[1], len(rows) * _line_height(max_size))
+        # (of a small label written no bigger than its group, the height its source's size needs: so that it is set
+        # as when its own fit came to that size)
+        inner_h = max(8, cover[3] - cover[1], len(rows) * _line_height(full if most else max_size))
         fitted = _fit(translation, inner_w, inner_h, max_size, min_size, bold, extra)
         if fitted is None and left_of is not None and not centered:
             # One of the items of a row (of a navigation bar), and its translation does not fit between where it
@@ -2325,9 +2481,9 @@ def _fit_in(lines, height, memo, key, line_ids, source, translation, rows, cover
             # spread the lines over the height that is there, no wider than the source's own spacing
             source_pitch = (rows[-1] - rows[0]) / (len(rows) - 1) if len(rows) > 1 else 0
             pitch = max(_line_height(size), min(source_pitch, inner_h / len(text_lines)))
-            middle = (rows[0] + rows[-1]) / 2 - _mid(font)  # where the middle of the source text is
+            middle = (rows[0] + rows[-1]) / 2 - _mid(source_font)  # where the middle of the source text is
         if len(text_lines) <= len(rows):  # fits the source's rows after shrinking: keep each line's middle where it was
-            shift = _mid(font) - _mid(_font(size, bold))
+            shift = _mid(source_font) - _mid(_font(size, bold))
             bases = [r - shift for r in _lines_on(rows, len(text_lines))]
         else:
             first = middle - pitch * (len(text_lines) - 1) / 2 + _mid(_font(size, bold))
@@ -2762,7 +2918,7 @@ def _paint(img, out, plans, parts, memo=None):
     drawn again with every block that arrives)."""
     draw = ImageDraw.Draw(out)
     kept = {} if memo is None else memo.setdefault("clean", {})
-    # (a plan may have one thing more, for a small label whose patch is drawn wider: (the patch, by how much); see _label_room)
+    # (a plan may have one thing more, for a small label whose patch is drawn wider: (the patch, by how much); see _label_free)
     plans = [plan if len(plan) > 11 else (*plan, None) for plan in plans]
     # all the originals first, then the writing, so that neighbouring blocks do not go over each other's text
     for cover, bg, fg, key, more, drawn, stamps, pictures, late, tints, size, wider in plans:
@@ -2776,7 +2932,7 @@ def _paint(img, out, plans, parts, memo=None):
     for plan in plans:
         for box, at in plan[7]:
             out.paste(img.crop(box), at)
-    # The patch of a small label that is drawn wider (see _label_room), now that its text is gone from it: cut in
+    # The patch of a small label that is drawn wider (see _label_free), now that its text is gone from it: cut in
     # its middle, where it is as tall as it gets, the half after the cut moved on by so much, the gap filled with
     # the column at the cut (its colour, and the line drawn round it if it has one). What the moved half comes to
     # lie on is free ground: nothing else is touched.

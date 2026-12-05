@@ -19,8 +19,8 @@ picture, a label that fits.
    bigger than it was in the patch as it stood
 3. a button with wide margins and a band across the picture are as wide as they were
 4. what is noted for the blocks after it: the label ends where its patch now ends; parts gives the widened place
-5. what is written after it and runs back to the left (a text set at the right, at the end of each row of a list,
-   with a translation longer than its source) keeps a space to the widened patch. It went by where the patch ended
+5. what is written after it, in a later call, and runs back to the left (a text set at the right, at the end of
+   each row of a list, with a translation longer than its source) keeps a space to the widened patch. It went by where the patch ended
    in the picture, and was written onto the part the patch had been made wider by ("Awaiting arrival" under
    "Updated yesterday": 87 times in 126 lists drawn to try it, 2026-12-05, all with less than 130 pixels between)
 6. a label with only a little free room after it (the next chip of its row a few pixels on) is written no smaller
@@ -62,8 +62,10 @@ def page():
         patches[name] = patch
 
     label("room", "準備中", 300, 40, *FILLS[2])                       # free room after it
-    label("fits", "発送済み", 300, 100, *FILLS[0])                     # its translation fits
-    label("tight", "支払い待ち", 300, 160, *FILLS[1])                   # the next thing stands 34 pixels after it
+    # (the three are of three heights: labels of one height in one column are a group and are written at one size,
+    # see test_label_groups.py. Here each is tried by itself)
+    label("fits", "発送済み", 300, 100, *FILLS[0], tall=30)            # its translation fits
+    label("tight", "支払い待ち", 300, 160, *FILLS[1], tall=34)          # the next thing stands 34 pixels after it
     items.append(("amount", (patches["tight"][2] + 34, 160 + 18, "¥46,500", body, PALE)))
     label("button", "保存", 300, 220, (60, 110, 255), (255, 255, 255), pad=90, font=big, tall=40)   # wide margins: a button
     label("chip", "品切れ", 620, 34, (44, 52, 70), PALE, pad=19, font=gdi_text.font(17, False, "ja"), tall=38)   # a chip of a row of filters: taller for its text
@@ -172,17 +174,24 @@ for size in (13, 15, 17):
             items += [(60 + size, base, chip, font, INK), (ends_at - round(font.getlength(right)), base, right, font, INK)]
         listed = gdi_text.draw(bare, items)
         rows = [OcrLine(n, it[2], ImageChops.difference(gdi_text.draw(white, [it]), white).getbbox()) for n, it in enumerate(items)]
-        said = [NS(line_ids=[n], translation=ROWS[n // 2][1 + 2 * (n % 2)]) for n in range(len(items))]   # (in the order they are read)
-        render.render_translation(listed, rows, said, {}, lang="en", parts=(held := []))
-        got = {p["key"][0]: p for p in held}
+        said = [NS(line_ids=[n], translation=ROWS[n // 2][1 + 2 * (n % 2)]) for n in range(len(items))]
+        # (The labels in one call, the texts after them in the next, onto its picture: as a line the model names
+        # late is drawn onto the finished picture. Given together, the texts are written first and the labels have
+        # what room is left: see test_label_groups.py)
+        notes = {}
+        first = render.render_translation(listed, rows, said[0::2], notes, lang="en", parts=(held := []))
+        render.render_translation(listed, rows, said[1::2], notes, lang="en", parts=(later := []), onto=first)
+        got = {p["key"][0]: p for p in held + later}
         for n in range(len(ROWS)):
             label, after = got[2 * n], got[2 * n + 1]
+            if label["cover"][2] <= rows[2 * n].box[2] + size + 3:   # (not made wider: its translation fits at the size of its group)
+                continue
             tried += 1
             begins = min(x for x, _, _, _ in after["lines"])
-            assert label["cover"][2] > rows[2 * n].box[2] + size + 3, "the label %r was not made wider: this says nothing then" % ROWS[n][1]
             assert begins >= label["cover"][2] + 2, "text of %d, %d between: %r is written from %d on, the widened patch of %r ends at %d" % (
                 size, between, ROWS[n][3], begins, ROWS[n][1], label["cover"][2])
-print("5 OK what is written after a widened patch and runs back to the left keeps a space to it (%d rows, three sizes)" % tried)
+assert tried >= 12, "only %d labels were made wider: this says little then" % tried
+print("5 OK what is written after a widened patch, in a later call, and runs back to the left keeps a space to it (%d widened labels, three sizes)" % tried)
 
 # 6 ---- a little room only
 tried = bigger = 0

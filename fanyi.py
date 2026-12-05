@@ -1673,7 +1673,7 @@ class App:
                     drawn["blocks"].update(tuple(b.line_ids) for b in new)
                     try:  # only the new blocks are drawn, onto the picture so far
                         parts = []
-                        picture = render.render_translation(crop, lines, new, memo, lang=target, parts=parts, onto=drawn["picture"])
+                        picture = render.render_translation(crop, lines, new, memo, lang=target, parts=parts, onto=drawn["picture"], more=True)
                         drawn["picture"], fresh = picture, parts
                         drawn["keys"].update(p["key"] for p in parts)
                     except Exception:  # then these blocks appear with the complete picture at the end

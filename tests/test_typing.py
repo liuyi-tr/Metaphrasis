@@ -394,10 +394,16 @@ done = [e[2] for e in got if e[0] == "job_done"]
 assert len(progress) == 4 and len(done) == 1, [e[0] for e in got]
 assert progress[0].overlay is None and not progress[0].parts and progress[2].overlay is None and not progress[2].parts
 assert [p["key"] for p in progress[1].parts] == [tuple(b.line_ids) for b in mine[:3]]
-assert [p["key"] for p in progress[3].parts] == [tuple(b.line_ids) for b in mine[3:7]]
+# (A small label, a line by itself on a small patch of colour, waits for the lines of its row and the labels of its
+# group to have come: see render._labels_due. Here some lines of its row never come in a block, so it is handed
+# over with what the end brings.)
+keys = [tuple(b.line_ids) for b in mine]
+fourth = [p["key"] for p in progress[3].parts]
+held = [k for k in keys[3:7] if k not in fourth]
+assert fourth == [k for k in keys[3:7] if k not in held] and len(held) <= 1, (fourth, held)
 assert not same(progress[1].overlay, img) and not same(progress[3].overlay, progress[1].overlay)
 whole = render.render_translation(img, ocr_win.recognize(img), mine, {}, lang=settings.lang_code(settings.load_config().target_language))
-assert same(done[0].overlay, whole) and [p["key"] for p in done[0].parts] == [tuple(b.line_ids) for b in mine[7:]]
+assert same(done[0].overlay, whole) and [p["key"] for p in done[0].parts] == held + keys[7:], ([p["key"] for p in done[0].parts], held)
 got, _ = job_events("popup")
 assert all(e[2].overlay is None and not e[2].parts for e in got if e[0] == "job_progress"), "popup mode draws nothing while the text arrives"
 print("3a OK each block is handed over once, when it is finished; the end brings the rest and the complete picture")
