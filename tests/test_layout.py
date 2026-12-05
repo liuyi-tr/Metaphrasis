@@ -591,7 +591,8 @@ print("20 OK text this computer has no OCR for: where its lines are is told by t
 # 21 ---- a note in one row: a small sign, a sentence, and after a wider space a second sentence (a real case: the
 # note about a usage limit). The first sentence stands between the sign and the second one, with as much room before
 # it as after it. That does not make it a centred label: its translation begins where the sentence began, not some
-# way to the right of that
+# way to the right of that. (The second sentence, 10 pixels after the first, follows it to the left where the first
+# comes out shorter, as far after it as it stood: see render._follows)
 used, resets = "You've used 75% of your limit", "Resets Wed, Dec 2, 7:00 PM"
 x1 = round(54 + f14.getlength(used))
 row21 = gdi_text.draw(white, [(54, 68, used, f14, (40, 40, 40)), (x1 + 10, 68, resets, f14, (110, 110, 110))])
@@ -601,7 +602,9 @@ note21 = [OcrLine(0, "(7)", (27, 55, 45, 73), before=1), OcrLine(1, used, (54, 5
 parts = []
 render.render_translation(row21, note21, [NS(line_ids=[1], translation="你已使用 75% 的额度"), NS(line_ids=[2], translation="12 月 2 日周三晚上 7:00 重置")], {}, lang="zh", parts=parts)
 begins = {part["key"]: round(part["lines"][0][0]) for part in parts}
-assert abs(begins[(1,)] - 54) <= 3 and abs(begins[(2,)] - (x1 + 10)) <= 3, (begins, x1)
+first = next(part["lines"][0] for part in parts if part["key"] == (1,))
+ends = first[0] + first[3].getlength(first[2])
+assert abs(begins[(1,)] - 54) <= 3 and abs(begins[(2,)] - (ends + 10)) <= 3, (begins, ends)
 # ... and when the model takes the sign into the block with the two sentences (the OCR read the sign as a character or
 # two; it is no text): the sign stays as the picture has it, and the translation begins where the first sentence began
 parts = []

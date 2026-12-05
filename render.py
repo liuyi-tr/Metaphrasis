@@ -2015,6 +2015,13 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None, coming=False)
             memo["ends"][members[0].id] = memo["grown"][members[0].id] = patch[2] + wider
         drawn, stamps, pictures, tints = _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x,
                                                  size, bold, extra, bg, fg, right_x)
+        if memo["follows"].get(key):
+            # (a line that follows the line before it on its row to the left: the sign between them goes with it,
+            # covered where it stood and put as far to the left, before all of the text. See _follows)
+            by, signs = memo["follows"][key]
+            more = more + signs
+            pictures = [(sign, (sign[0] - by, sign[1])) for sign in signs] + pictures
+            stamps = [(-1, (sign[0] - by, sign[1], sign[2] - by, sign[3])) for sign in signs] + stamps
         return (cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints, source_size,
                 (patch, wider) if wider else None), size
 
@@ -2280,6 +2287,9 @@ def _begin(img, lines, memo, afresh, named=None):
         # where the text of a single line now ends, and where it now begins if that is further left than it began
         # (see _fit_in: an item of a row that takes room from the item before it). {line id: x}
         memo["ends"], memo["begins"] = {}, {}
+        # the single lines set at the left, and of those after one of them on its row, how far they follow it to the
+        # left with the sign between (see _follows). {line ids: (by how much, [the box of the sign])}
+        memo["at left"], memo["follows"] = set(), {}
         # where the patch of a small label now ends that was drawn wider than it was (see _label_free). {line id: x}
         memo["grown"] = {}
         # The lines that have come in a block of this picture, drawn or not; the small labels that are not written
@@ -2524,6 +2534,12 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
                 area = (round(about - half), round(about + half))
             elif least > area[0]:
                 area = (least, area[1])
+        # What stands right after a line written before it on its row (a heading, and what is said of it: "Opinión
+        # destacada · hace 3 días"), where that came out shorter, follows it to the left (see _follows)
+        follow = None if centered or end is not None or patches else _follows(img, px, lines, memo, key, (x0, y0, x1, y1), cover, bg, source_size)
+        memo["follows"][key] = follow
+        if follow:
+            area = (area[0] - follow[0], area[1])
     else:
         area, label, left_of, before, middle = (cover[0] + 1, cover[2] - 1), False, None, None, None
         # (a paragraph set at the right: its lines end at one place and begin at several, see _at_right_end)
@@ -2688,12 +2704,57 @@ def _put(memo, key, members, alone, moved, text_lines, rows, bases, cover, more,
             memo["ends"][i] = begins + widest
             if begins < cover[0]:
                 memo["begins"][i] = begins
+            if right_x is None and middle_x is None:   # (set at the left: what stands after it may follow it, see _follows)
+                memo["at left"].add(i)
     # (A translation into French or German is easily half as long again: three lines where there were two, 12 for
     # 17. That is the size of the text after it, then. Only one that cannot be made to fit its place at all, or
     # comes out under two thirds, is smaller by itself: the others are not made tiny for its sake)
     if not label and fits and 2 * full <= 3 * size and size < memo["caps"].get((full, bold), full):
         memo["caps"][full, bold] = size
     return left, middle_x, cover, bases, more
+
+
+FOLLOW_GAP = 1.0   # what stands after a line on its row no further off than this many times its size follows it (see _follows)
+
+
+def _follows(img, px, lines, memo, key, box, cover, bg, size):
+    """A single line set at the left, right after a line before it on its row, the two on one ground: a heading and
+    what is said of it, "Opinión destacada · hace 3 días · Compra verificada". The OCR reads it as two lines (another
+    weight, another colour) and the model gives two blocks. Where the heading came out shorter ("精选评价"), what
+    follows it stood far off after it, on its own. It follows: it begins as far after where the line before it now
+    ends as it began after where that ended in the picture, and a small sign between the two, which the picture keeps
+    (the dot), goes with it.
+
+    Only to the left: a line before it that came out longer was made smaller to fit as it stood (its room ends at
+    the line after it, see _where), and pushes nothing. Only what stood no further off than its size (a space, the
+    room about a dot; not the items of a bar of links, which stand further apart), with nothing between but the
+    ground of its row and that sign (not a chip on a patch of its own, nor what stands after a button), after a line
+    that is written already, as one line set at the left. What comes after it may follow it in turn.
+
+    -> (by how much it goes to the left, [the box of the sign between, which goes with it]) or None."""
+    x0, y0, x1, y1 = box
+    near = [l for l in lines if l.id not in key and l.box[2] <= x0
+            and min(y1, l.box[3]) - max(y0, l.box[1]) > 0.5 * min(y1 - y0, l.box[3] - l.box[1])]
+    if not near:
+        return None
+    first = max(near, key=lambda l: l.box[2])   # (the line just before it)
+    if first.id not in memo["ends"] or first.id not in memo["at left"]:
+        return None
+    by = first.box[2] - memo["ends"][first.id]
+    if by < max(2, 0.5 * size):
+        return None
+    left, right = first.box[2] + 2, cover[0]   # (the faint edge of the one, the cover of the other left out)
+    sign = _ink_box(img, (left, cover[1], right, cover[3]), faint=True) if right > left else None
+    start = sign[0] if sign else x0
+    if not 3 <= start - first.box[2] <= FOLLOW_GAP * size:
+        return None
+    if sign and (sign[2] - sign[0] > size or sign[3] - sign[1] > 1.2 * size):
+        return None
+    for y in range(max(0, cover[1]), min(img.height, cover[3])):
+        for x in range(left, right):
+            if not (sign and sign[0] <= x < sign[2] and sign[1] <= y < sign[3]) and not _is_background(px[x, y], bg):
+                return None
+    return by, [sign] if sign else []
 
 
 def _shared_middle(lines, key, box, size):
