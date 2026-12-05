@@ -564,14 +564,22 @@ def _proxy(value):
     """The proxy of config.ini as the program uses it ("" for none). It has no place in any window: it is typed
     into the file, and what came of a slip was the network library's own complaint at the first translation
     ("Unknown scheme for proxy URL", "pip install httpx[socks]"). An address with no http:// before it gets one.
-    A socks proxy cannot be used here, and anything else is no address of a proxy: said so, as the file is read."""
-    value = value.strip()
+    A socks proxy cannot be used here, and anything else is no address of a proxy: said so, as the file is read.
+    Typed with a Chinese input method on, its colon and full stops are characters of their own ("：" "。" "．"): read
+    as an address has them. With no http:// before it, an address is a host and a port, as proxy software gives it:
+    "127.0.0.1 7890", "无", "none" were taken for addresses and failed at the first translation."""
+    value = value.strip().translate(_TYPED_WIDE)
     if not value:
         return ""
     if re.match(r"socks\w*://", value, re.I):
         raise ConfigError(t("config.ini 里的 proxy 是 socks 代理，本工具用不了。\n"
                             "请改填 http:// 开头的代理地址（代理软件一般也提供），例如 http://127.0.0.1:7890"))
     if "://" not in value:
+        if not _HOST_AND_PORT.fullmatch(value):
+            # (what was written, when it is nothing like a key: a space in it is no sign of one here)
+            said = value if _said(value.replace(" ", "")) != "…" else "…"
+            raise ConfigError(t("config.ini 里的 proxy 填写有误：{proxy}\n写法：http://地址:端口，例如 http://127.0.0.1:7890", proxy=said)
+                              + "\n" + t("不用代理的话，让 proxy 空着就行。"))
         value = "http://" + value
     try:
         parts = urllib.parse.urlsplit(value)
@@ -581,6 +589,11 @@ def _proxy(value):
     if not right:
         raise ConfigError(t("config.ini 里的 proxy 填写有误：{proxy}\n写法：http://地址:端口，例如 http://127.0.0.1:7890", proxy=_said_url(value)))
     return value
+
+
+_TYPED_WIDE = str.maketrans({"：": ":", "。": ".", "．": "."})   # (a colon and full stops of a Chinese input method)
+# a proxy with no scheme before it: [name[:password]@]host:port, the host a name, an IPv4 address or [an IPv6 one]
+_HOST_AND_PORT = re.compile(r"(?:[^\s@/:]+(?::[^\s@/]*)?@)?(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.\-]+):\d{1,5}")
 
 
 _LANG_ALIASES = {

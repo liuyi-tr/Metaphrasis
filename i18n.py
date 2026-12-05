@@ -293,6 +293,8 @@ STRINGS = {
         "en": "The proxy in config.ini is a SOCKS proxy, which this tool cannot use.\nPut an address that starts with http:// there instead (proxy software usually offers one too), for example http://127.0.0.1:7890",
         "ja": "config.ini の proxy は SOCKS プロキシで、このツールでは使えません。\nhttp:// で始まるプロキシのアドレスに書き換えてください（プロキシソフトはたいていこちらも用意しています）。例：http://127.0.0.1:7890",
         "ko": "config.ini의 proxy가 SOCKS 프록시인데, 이 도구에서는 쓸 수 없습니다.\nhttp://로 시작하는 프록시 주소로 바꿔 주세요(프록시 프로그램은 대개 이것도 제공합니다). 예: http://127.0.0.1:7890"},
+    "不用代理的话，让 proxy 空着就行。": {"zh-tw": "不用代理的話，讓 proxy 空著就行。", "en": "For no proxy, leave proxy empty.",
+                                     "ja": "プロキシを使わない場合は、proxy を空のままにしてください。", "ko": "프록시를 쓰지 않으려면 proxy를 비워 두세요."},
     "config.ini 里的 proxy 填写有误：{proxy}\n写法：http://地址:端口，例如 http://127.0.0.1:7890": {
         "zh-tw": "config.ini 裡的 proxy 填寫有誤：{proxy}\n寫法：http://位址:連接埠，例如 http://127.0.0.1:7890",
         "en": "Invalid proxy in config.ini: {proxy}\nWrite it as http://address:port, for example http://127.0.0.1:7890",
