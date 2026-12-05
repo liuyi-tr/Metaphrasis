@@ -488,11 +488,62 @@ def _mark_rows(img, line, ink):
     return 0
 
 
-def _size(line, ink, marks=0):
+def _ink_foot(img, line, ink):
+    """One past the row of pixels most of the characters of a Latin line stand on, as its ink shows it; None where
+    it cannot be told (a line in another script, a slanted one, one too small). The lowest ink of most of its columns
+    is on that row; what reaches below it hangs, whatever the OCR read it as: a g, a comma, and in some typefaces a
+    3, 4, 5, 7 or 9 (old-style figures: Georgia, Constantia)."""
+    if img is None or _script(line.text) != "latin" or getattr(line, "slant", 0):
+        return None
+    x0, x1 = line.box[0], line.box[2]
+    top, bottom = ink
+    if bottom - top < 6 or x1 - x0 < 6:
+        return None
+    region = img.crop((x0, top, x1, bottom))
+    background = tuple(int(v) for v in ImageStat.Stat(region).median)
+    r, g, b = ImageChops.difference(region, Image.new("RGB", region.size, background)).split()
+    diff = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    strongest = diff.getextrema()[1]
+    if strongest < 40:
+        return None
+    data = diff.point(lambda v: 255 if v > strongest * 0.35 else 0).tobytes()
+    w = region.width
+    lowest = {}
+    for c in range(w):
+        row = data[c::w].rfind(b"\xff")
+        if row >= 0:
+            lowest[row] = lowest.get(row, 0) + 1
+    if sum(lowest.values()) < 6:
+        return None
+    return top + max(lowest, key=lambda row: (lowest[row], row)) + 1
+
+
+def _standing(text, ink, foot, marks=0):
+    """How many rows of a line's ink stand above the line its characters stand on, when its ink hangs below that line
+    further than the characters as read say it does; None otherwise.
+
+    A line none of whose characters as read hangs, whose ink hangs all the same: figures of the old style, 3 4 5 7 9
+    in Georgia or Constantia, or a letter the OCR read otherwise. Its ink was measured as text, a fifth again as tall:
+    "3 of 12 selected" of 36 pixels in Georgia came out 45 (of the blocks of 400 made pages measured 15 per cent or
+    more too big, nine in ten were in Georgia). And a line whose only character that hangs is a comma or the like,
+    which hangs less in one typeface than the usual reach of one (Segoe UI) and more in another. Those are measured to
+    what their characters stand on, as the ink shows it (_ink_foot). Not where a letter that hangs is read: the measure
+    by the letters is the closer one there, its ratios having been taken with what hangs, over many typefaces (by the
+    ink, Verdana and Tahoma came out bigger on four times as many blocks)."""
+    drop = _drop(text)
+    if foot is None or drop >= 0.2 or not ink[0] < foot < ink[1]:
+        return None
+    above, below = foot - ink[0] - marks, ink[1] - foot
+    least = max(2, 0.12 * above) if drop == 0 else 1   # (no less than what a round letter's foot goes below a flat one's)
+    return above if above > 0 and least <= below <= 0.4 * above else None
+
+
+def _size(line, ink, marks=0, foot=None):
     """Estimate the font size of a source line from the height of its ink.
 
     How tall the ink is depends on the letters in the line: ink height = (top + drop) * size, with top = 0.74 when there are ascenders or brackets, 0.72 with capitals, digits or dotted letters, 0.52 with nothing but a/c/e-type lowercase. Checked against 16,000 lines of known size (browser-drawn and GDI-drawn, 8 fonts, 12-24 px) and centred on Segoe UI and Arial, whose proportions most interface fonts share: those come out within 1 px 95% of the time, wide faces like Verdana about half a pixel large, serif and narrow faces about 1 px small. Chinese text: ink height = 0.94 * size.
     marks: how many of the topmost rows of the ink are the marks above its capitals (_mark_rows), when that is known: the line is then measured without them, as the same line with bare capitals.
+    foot: what its characters stand on, as the ink shows it (_ink_foot), when that is known: a line whose ink hangs below it further than the characters read say is measured to it (_standing).
     """
     h = ink[1] - ink[0] - marks
     text = line.text
@@ -513,6 +564,9 @@ def _size(line, ink, marks=0):
         top = 0.52
     else:
         top = 0.72
+    above = _standing(text, ink, foot, marks)   # (foot: see _ink_foot)
+    if above is not None:
+        return above / top
     return h / (top + _drop(text))
 
 
@@ -522,7 +576,7 @@ LEAST_SIZE = 4  # (pixels) what measures smaller than this is no text: nothing s
 def _row_sizes(lines, ink, img=None):
     """Font size of every source line. Text on one row with similar height usually shares a size (a row of buttons, a table header), and the row's median is steadier than any single line.
     img: the picture, to see in it how many rows the marks above capitals take (_mark_rows); without it, by their usual reach."""
-    own = {l.id: _size(l, ink[l.id], _mark_rows(img, l, ink[l.id]) if img is not None else 0) for l in lines}
+    own = {l.id: _size(l, ink[l.id], _mark_rows(img, l, ink[l.id]) if img is not None else 0, _ink_foot(img, l, ink[l.id])) for l in lines}
     # a character or two say little about a size: an icon the OCR took for a letter, a bullet, "OK". Such a line
     # takes the size of the text beside it, and gives none to it
     telling = {l.id for l in lines if sum(c.isalnum() for c in l.text) >= 3}
@@ -594,7 +648,7 @@ def _row_sizes(lines, ink, img=None):
     return result
 
 
-def _baseline(line, ink, size):
+def _baseline(line, ink, size, foot=None):
     """Estimate the baseline of a source line: the bottom of its ink, less whatever hangs below the baseline.
 
     Against the same 16,000 lines, 97% of these estimates land within 1 px of the truth.
@@ -604,12 +658,15 @@ def _baseline(line, ink, size):
         return ink[1] - 0.11 * size
     if script == "other":  # not measured: the middle of the ink is the middle of the line
         return (ink[0] + ink[1]) / 2 + 0.38 * size
+    if _standing(line.text, ink, foot) is not None:   # (where the ink hangs further than what is read says: see _size)
+        return foot
     return ink[1] - _drop(line.text) * size
 
 
-def _row_baselines(lines, ink, sizes):
-    """Baseline of every source line. Lines on one row get a single shared value, so a row of labels cannot come out uneven by the odd pixel."""
-    est = {l.id: _baseline(l, ink[l.id], sizes[l.id]) for l in lines}
+def _row_baselines(lines, ink, sizes, img=None):
+    """Baseline of every source line. Lines on one row get a single shared value, so a row of labels cannot come out uneven by the odd pixel.
+    img: the picture, to see in it what the characters of a line stand on (_ink_foot)."""
+    est = {l.id: _baseline(l, ink[l.id], sizes[l.id], _ink_foot(img, l, ink[l.id])) for l in lines}
     order = sorted(lines, key=lambda l: est[l.id])
     result = {}
     i = 0
@@ -2083,7 +2140,7 @@ def _begin(img, lines, memo, afresh, named=None):
         memo["patches"] = {}   # (of lines looked at for a small label's group: {line id: (its patch, its size) or None})
         ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
         memo["sizes"] = _row_sizes(lines, ink, img)
-        memo["baselines"] = _row_baselines(lines, ink, memo["sizes"])
+        memo["baselines"] = _row_baselines(lines, ink, memo["sizes"], img)
         # A line with a sign the OCR read into it, before its text or after it ("O Reply", "4.3K Q"), is measured as
         # its own text alone: the sign may stand taller than the letters, and the text came out a size or two bigger
         # than the text beside it. (A line read with its words: whatever the OCR read the sign as, see _end_sign. One
@@ -2110,13 +2167,13 @@ def _begin(img, lines, memo, afresh, named=None):
             measured = [signed.get(l.id, l) for l in lines]
             ink = {l.id: _ink_rows(img, l.box) if l.id in signed else _level(img, l, _ink_rows(img, l.box)) for l in measured}
             memo["sizes"] = _row_sizes(measured, ink, img)
-            memo["baselines"] = _row_baselines(measured, ink, memo["sizes"])
+            memo["baselines"] = _row_baselines(measured, ink, memo["sizes"], img)
     elif any(l.id not in memo["sizes"] for l in lines):
         # lines that have come to the picture since it was measured (text the OCR left out: ocr_win.missed_lines):
         # they are measured among all its lines; what was measured before stays as it is
         ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
         sizes = _row_sizes(lines, ink, img)
-        baselines = _row_baselines(lines, ink, sizes)
+        baselines = _row_baselines(lines, ink, sizes, img)
         for l in lines:
             if l.id not in memo["sizes"]:
                 memo["sizes"][l.id], memo["baselines"][l.id] = sizes[l.id], baselines[l.id]
