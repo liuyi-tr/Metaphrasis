@@ -607,9 +607,36 @@ def _runs(flags, gap):
     return out
 
 
-def settle(mask, box):
+def _on_its_patch(mask, img, box):
+    """The ink about a line as it is for that line: without what is of the colour the line stands on.
+
+    The ground of a picture is worked out coarsely (_ground). A tag on a small patch of colour (a state in a
+    table) has the patch for its ground in the middle of it, and at the two ends of the patch the ground of the row
+    it stands in: where the patch is further than _INK from that, its two ends are ink (pale orange on the row of a
+    table: 40 away in its blue; pale green, pink and blue, 27 to 30, are not). They stand a few pixels from the
+    text, and the line was set from one end of the patch to the other, 52 pixels wide where its text is 29;
+    covered as a block of that width, the round ends of the patch came back square.
+    What the line stands on is the colour there is most of, in the place it is named at, among what is no ink
+    there (the middle of the patch; for any other line, the ground): about the line, nothing of that colour is
+    ink. For a line on the ground itself that changes nothing."""
+    l, t, r, b = box
+    here, ink = img.crop(box), mask.crop(box).tobytes()
+    ground = [p for p, m in zip(here.get_flattened_data(), ink) if not m] or list(here.get_flattened_data())
+    most = max(set(ground), key=ground.count) if len(set(ground)) < 64 else max(here.getcolors((r - l) * (b - t)), key=lambda c: c[0])[1]
+    tall = b - t
+    about = (max(0, l - 3 * tall), max(0, t - tall), min(mask.width, r + 3 * tall), min(mask.height, b + tall))
+    part = img.crop(about)
+    away = ImageChops.difference(part, Image.new("RGB", part.size, most)).split()
+    stands_out = ImageChops.lighter(ImageChops.lighter(away[0], away[1]), away[2]).point(lambda v: 255 if v > _INK else 0)
+    out = mask.copy()
+    out.paste(ImageChops.darker(mask.crop(about), stands_out), about[:2])
+    return out
+
+
+def settle(mask, box, img=None):
     """A box that is about where a line of text stands, set on the ink that is really there: (left, top, right,
-    bottom), or None when there is no ink. mask: ink_mask of the picture.
+    bottom), or None when there is no ink. mask: ink_mask of the picture. img: the picture itself (RGB), for a line
+    on a small patch of colour that was taken for ink (_on_its_patch); without it the mask is taken as it is.
 
     The rows first: of the inked rows on and a little above and below the box, the stretch that shares most with
     the box. Then the columns of those rows, from two line heights before the box to as far after it: the stretches
@@ -619,6 +646,8 @@ def settle(mask, box):
     l, t, r, b = max(0, l), max(0, t), min(W, r), min(H, b)
     if r - l < 2 or b - t < 2:
         return None
+    if img is not None:
+        mask = _on_its_patch(mask, img, (l, t, r, b))
     h = b - t
     above = max(3, h // 3)
     y0, y1 = max(0, t - above), min(H, b + above)
@@ -653,6 +682,7 @@ def missed_lines(img, lines, reported):
     room to be written in); its block is taken with its other lines, when it has any. The new lines are numbered
     on from the OCR's."""
     mask = ink_mask(img)
+    picture = img.convert("RGB")
     height = img.size[1]
     there = [l.box for l in lines]
     number = max((l.id for l in lines), default=-1) + 1
@@ -672,7 +702,7 @@ def missed_lines(img, lines, reported):
     for block in reported:
         new = []
         for box, text in block.lines:
-            at = settle(mask, box)
+            at = settle(mask, box, picture)
             if at is not None and (at[1] <= 0 or at[3] >= height):
                 continue
             if at is None or listed(at, there + [n.box for n in new]):
