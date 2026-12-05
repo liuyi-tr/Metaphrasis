@@ -153,5 +153,27 @@ for signs in (["@"], None):
         wrong.append("3 (%s): begins at %s, the text began at %d; the sign %s" % (how, start, ink["mil"][0], "stays" if sign_stays(img, out, ink["sign"]) else "is gone"))
 print("3 checked: a sign right by the word")
 
+# 4 ---- the model gives the block without the count ("千", "回复"): what the OCR did not read is not the
+# translation's, and stays as the picture has it (covered, it was lost: "◉ 千")
+for order, read, translation, count in ((["sign", "5,2", "mil"], {"sign": "@", "mil": "mil"}, "千", "5,2"),
+                                        (["Reply", "12", "sign"], {"Reply": "Reply", "sign": "@"}, "回复", "12")):
+    img, boxes = scene(order)
+    ink = dict(boxes)
+    for signs in (["@"], None):
+        lines = read_as(boxes, read)
+        out, parts = laid(img, lines, translation, signs)
+        how = "named" if signs else "by its ink"
+        kept = out.crop(ink[count]) == img.crop(ink[count])
+        if not kept:
+            wrong.append("4 %r (%s): the count the translation does not say is covered" % (translation, how))
+        if parts and order[0] == "sign":
+            word = order[2]
+            start = min(x for x, _, _, _ in parts[0]["lines"])
+            if abs(start - ink[word][0]) > 3:
+                wrong.append("4 %r (%s): begins at %.0f, the word the OCR read began at %d" % (translation, how, start, ink[word][0]))
+        if not sign_stays(img, out, ink["sign"]):
+            wrong.append("4 %r (%s): the sign is gone" % (translation, how))
+print("4 checked: the translation without what the OCR did not read")
+
 assert not wrong, "\n".join(wrong)
 print("OK: text the OCR did not read between a sign and its line is covered with the line; the sign stays")

@@ -1207,7 +1207,7 @@ def _said_in(token, said):
     return bool(token) and re.search(r"(?<![0-9A-Za-z.,])%s(?![0-9A-Za-z]|[.,][0-9])" % re.escape(token), said) is not None
 
 
-def _end_sign(img, line, end, said=None, named=None):
+def _end_sign(img, line, end, said=None, named=None, source=None):
     """The small sign the OCR read into a line as its first word (end 0) or its last (end -1), whatever it read it
     as; None when that word is text.
 
@@ -1222,7 +1222,7 @@ def _end_sign(img, line, end, said=None, named=None):
       the translation, which the model made from the picture, leaves it out. (Only where the translation is known.)
     A word of the line's text is neither: it stands in its band, and where it is a figure or a sign of the text the
     translation says it. The words of the line are the OCR's own (OcrLine.words): a line without them (made from ink,
-    or by hand) is not asked.
+    or by hand) is not asked. source: what the OCR read of the whole block (the line's own text when not given).
 
     -> (where the rest of the line begins (end 0) or ends (end -1), the box of the sign's ink, the room between the
        two in pixels)"""
@@ -1295,8 +1295,10 @@ def _end_sign(img, line, end, said=None, named=None):
     # an eye, "◉ 5,2 mil" read as "@" and "mil". It is the line's text, and the model, which sees the picture,
     # translates it with the line: the line begins (ends) where its ink does next to the sign. Taken to begin at the
     # word, the count was left standing beside a translation that said it again, "◉ 5,2 5,2 千". Only where the line
-    # is laid out (said): its size is measured by the words the OCR read, whose letters are known)
-    if said is not None:
+    # is laid out (said): its size is measured by the words the OCR read, whose letters are known. And only where the
+    # translation says what the OCR did not read (_says_unread): one that leaves it out, "千", would have it covered
+    # and lost)
+    if said is not None and _says_unread(line.text if source is None else source, said):
         # (looked for no nearer the word than a narrow space between words: the pale edge of its first letter is no text)
         space = max(2, round(0.12 * size))
         between = _ink_box(img, (sign[2] + 1, low, text[0] - space, high) if end == 0 else (text[2] + space, low, sign[0] - 1, high))
@@ -1309,13 +1311,32 @@ def _end_sign(img, line, end, said=None, named=None):
     return rbox[2], sign, mark[0] - text[2]
 
 
-def _after_mark(img, line, marks, size):
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def _says_unread(source, translation):
+    """Does the translation say a number the OCR did not read in the source? The model sees the picture: "5,2 千" for
+    a block the OCR read as "@ mil" says the count it left out ("◉ 5,2 mil"); "千" does not. Only then is text
+    between a sign and its line taken in with the line (see _after_mark, _end_sign): covered when the translation
+    leaves it out, it was lost, "◉ 千". A number is its figures, however a language parts its thousands ("1.284",
+    "1,284")."""
+    figures = lambda text: [re.sub(r"[.,]", "", n) for n in _NUMBER.findall(unicodedata.normalize("NFKC", text))]
+    had = figures(source)
+    for n in figures(translation):
+        if n not in had:
+            return True
+        had.remove(n)
+    return False
+
+
+def _after_mark(img, line, marks, size, source="", said=""):
     """A line of a block that a mark the OCR read as a stretch of its own stands before (see _what), beginning where
     its text does: when the OCR left out text between the two, at that text. The count after an eye, "◉ 5,2 mil", is
     read as "@" and "mil", and the model, which sees the picture, gives the block "5,2 千". The mark stays; begun at
     "mil", the line left the count standing beside a translation that said it again, "◉ 5,2 5,2 千" (as _end_sign
-    finds it for a sign read into the line). The line as it is when nothing stands between them."""
-    if not marks or not size:
+    finds it for a sign read into the line). Only where the translation (said) says what the OCR did not read in the
+    block (source): one that leaves it out, "千", would have it covered and lost. The line as it is otherwise."""
+    if not marks or not size or not _says_unread(source, said):
         return line
     mark = marks[-1]
     low, high = min(mark.box[1], line.box[1]) - 2, max(mark.box[3], line.box[3]) + 2
@@ -1429,7 +1450,7 @@ def _past_marks(img, members, memo, said=None, named=None):
     for m in members:
         if m.id not in starts:
             if getattr(m, "words", None):
-                found[m.id] = _end_sign(img, m, 0, said, named)
+                found[m.id] = _end_sign(img, m, 0, said, named, " ".join(n.text for n in members))
                 starts[m.id] = found[m.id][0] if found[m.id] else None
             else:
                 starts[m.id] = _text_start(img, m)
@@ -1903,7 +1924,9 @@ def _what(img, block, by_id, framed, memo):
         members = [m for m in members if m not in marks]
         said = _marks_once(marks, members, said)
         # (text the OCR did not read between a mark and the line it stands before is the line's: see _after_mark)
-        members = [_after_mark(img, m, [k for k in marks if getattr(k, "before", None) == m.id], memo["sizes"].get(m.id)) for m in members]
+        read = " ".join(m.text for m in marks + members)
+        members = [_after_mark(img, m, [k for k in marks if getattr(k, "before", None) == m.id], memo["sizes"].get(m.id), read, said)
+                   for m in members]
     # what stands on the same row as the block's text without being of the block (see _analyze)
     beside = [by_id[i].box for m in members for i in (getattr(m, "after", None), getattr(m, "before", None))
               if i is not None and i in by_id and i not in {n.id for n in members}]
