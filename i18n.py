@@ -293,6 +293,11 @@ STRINGS = {
         "en": "Invalid proxy in config.ini: {proxy}\nWrite it as http://address:port, for example http://127.0.0.1:7890",
         "ja": "config.ini の proxy の書き方に誤りがあります：{proxy}\n書き方：http://アドレス:ポート（例：http://127.0.0.1:7890）",
         "ko": "config.ini의 proxy가 잘못 적혀 있습니다: {proxy}\n쓰는 법: http://주소:포트, 예: http://127.0.0.1:7890"},
+    "接口没有收下这张截图：{said}\n这段文字本机又没能认出来，所以这次没有可翻译的内容。": {
+        "zh-tw": "介面沒有收下這張截圖：{said}\n這段文字本機又沒能認出來，所以這次沒有可翻譯的內容。",
+        "en": "The service did not take this screenshot: {said}\nThe text in it could not be read on this computer either, so there is nothing to translate this time.",
+        "ja": "サービスがこのスクリーンショットを受け付けませんでした：{said}\nこの範囲の文字はこのパソコンでも読み取れなかったため、今回は翻訳するものがありません。",
+        "ko": "서비스가 이 스크린샷을 받지 않았습니다: {said}\n이 영역의 글자는 이 컴퓨터에서도 읽지 못해 이번에는 번역할 내용이 없습니다."},
     "这个模型看不了图，这段文字本机又没能认出来，所以没有可翻译的内容。\n请换一个能看图的模型（右键托盘图标，在“模型”里选）。": {
         "zh-tw": "這個模型看不了圖，這段文字本機又沒能認出來，所以沒有可翻譯的內容。\n請換一個能看圖的模型（右鍵系統匣圖示，在「模型」裡選）。",
         "en": "This model cannot see images, and the text in this selection could not be read on this computer, so there is nothing to translate.\nChoose a model that can see images (right-click the tray icon, under \"Model\").",

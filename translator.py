@@ -507,6 +507,14 @@ def _allowed_output(said, limit):
     return lower if lower >= LEAST_OUTPUT else None
 
 
+# What a refusal says about a picture that it refuses for what the picture is (its size, its shape, its format), not
+# for being a picture. A model that sees pictures refuses one now and then for that ("Image too large"); taken for a
+# model that cannot see, it was sent no picture for the rest of the run, and the user was told to choose another
+# model (found in a review of 883c956, 2026-12-05)
+_PICTURE_ITSELF = ("too large", "too big", "too small", "exceed", "size", "resolution", "dimension", "aspect", "ratio", "pixel",
+                   "decode", "corrupt", "format", "invalid image", "unable to process", "could not process", "failed to process")
+
+
 def _no_picture(cfg):
     """What is said when a request would be nothing without its picture, and the model is not shown pictures."""
     said = t("这个模型看不了图，这段文字本机又没能认出来，所以没有可翻译的内容。\n请换一个能看图的模型（右键托盘图标，在“模型”里选）。")
@@ -593,8 +601,17 @@ def _call_openai(cfg, params, on_text, plain=False, alive=None):
                         limit, lowered, lowering = asked, False, False  # it was not that: back to what was asked for
                     if refused and with_image and cfg.vision == "auto" and any(
                             k in low for k in ("image", "vision", "multimodal", "content type")):
-                        _vision_known[(cfg.base_url, cfg.model)] = False
                         with_image = False
+                        if any(k in low for k in _PICTURE_ITSELF):
+                            # (refused for what the picture is, not for being a picture: a model that sees pictures
+                            # refuses one now and then. Not remembered: the next selection goes with its picture)
+                            if must_see:
+                                log.info("The service refused this picture for what it is, and there are no lines to send in its place")
+                                raise TranslateError(t("接口没有收下这张截图：{said}\n这段文字本机又没能认出来，所以这次没有可翻译的内容。",
+                                                       said=_masked(_error_message(detail), cfg).strip()[:200]))
+                            log.info("The service refused this picture for what it is; sending OCR text only this time")
+                            continue
+                        _vision_known[(cfg.base_url, cfg.model)] = False
                         if must_see:
                             log.info("This model does not accept images, and there are no lines to send in their place")
                             raise _no_picture(cfg)
