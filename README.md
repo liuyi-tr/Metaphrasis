@@ -306,7 +306,7 @@ AI services sometimes decline a request by mistake, most often when the screensh
 
 ## Privacy, and whether files pile up
 
-Nothing is kept by default. No log of sources and translations, no screenshots. Quit the program and the folder has gained one log file (1 MB at most, in English); it records timings and errors, never the text you translated.
+Nothing is kept by default. No log of sources and translations, no screenshots. Quit the program and the folder has gained its log (in English: the file being written and, once that has reached 1 MB, one older file kept beside it, about 2 MB in all at most); it records timings and errors, never the text you translated.
 
 The selected region is sent as an image, exactly as it looks, to the one endpoint you configured and nowhere else; whatever is visible in the selection, a key or a password included, is seen by that provider. Converting what you typed sends the text of that one input box (the selection, or the whole box) to the endpoint you configured, at the moment you press the hotkey, and nothing else; password fields are never read.
 
@@ -318,7 +318,7 @@ If you want records, there are two options under `[options]` in `config.ini`:
 - `save_history = true` appends each source and translation to `翻译记录.txt`.
 - `save_images = true` saves the rendered screenshot into the `保存的译文` folder, by date. Clean it out now and then, it grows.
 
-Plain `http://` endpoints are refused unless they are on this machine or the local network. The key lives only in `config.ini`; the program never reads or writes environment variables. Anything that looks like a key is masked before it reaches the history file.
+Plain `http://` endpoints are refused unless they are on this machine or the local network. The key is read from `config.ini` only, never from an environment variable (at startup the program also clears, in its own process only, every variable whose name begins with `ANTHROPIC_`, so that a value set for another tool cannot get in). With no proxy set, the system's proxy settings are followed, the `HTTP_PROXY` kind of variable included. Keys of the common kinds are masked before they reach the history file; one of a kind the program does not know is not.
 
 For a conversion the log records only lengths and timings. With `save_history` on, conversions are recorded as well.
 
