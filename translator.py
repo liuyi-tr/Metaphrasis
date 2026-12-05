@@ -28,6 +28,13 @@ MAX_IMAGE_EDGE = 1568
 PROGRESS_INTERVAL = 0.1  # seconds between streaming refreshes (overlay mode types each block in as it is finished)
 # keep idle connections for 2 minutes so each translation doesn't redo the handshake (default is 5 s)
 CONNECTION_LIMITS = httpx2.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=120)
+# How long is waited. For an answer, two minutes: a model that thinks may be silent that long. For the connection
+# itself, a quarter of a minute: where the way out needs a proxy and none is set, the other end takes the
+# connection and never answers, and that was waited for like an answer (with Claude three times over: six minutes
+# with nothing but the waiting light to be seen, before the message that the connection timed out).
+ANSWER_WAIT = 120.0
+CONNECT_WAIT = 15.0
+WAITS = httpx2.Timeout(ANSWER_WAIT, connect=CONNECT_WAIT)
 
 _PROMPT_ZH = """\
 你是一名资深的中文本地化译者，负责把屏幕截图里的外文（通常是英文，也可能是日文、韩文等其他语言）翻译成简体中文。
@@ -247,7 +254,7 @@ def _client(cfg):
         http = {"limits": CONNECTION_LIMITS}
         if cfg.proxy:
             http["proxy"] = cfg.proxy
-        _client_cache = (key, anthropic.Anthropic(api_key=cfg.api_key, base_url=API_BASE_URL, timeout=120.0,
+        _client_cache = (key, anthropic.Anthropic(api_key=cfg.api_key, base_url=API_BASE_URL, timeout=WAITS,
                                                   max_retries=2, http_client=DefaultHttpxClient(**http)))
     return _client_cache[1]
 
@@ -386,7 +393,7 @@ class _Resp:
 def _openai_client(cfg):
     key = (cfg.base_url, cfg.api_key, cfg.proxy)
     if key not in _openai_clients:
-        kw = {"timeout": 120.0, "limits": CONNECTION_LIMITS}
+        kw = {"timeout": WAITS, "limits": CONNECTION_LIMITS}
         if cfg.proxy:
             kw["proxy"] = cfg.proxy
         _openai_clients[key] = httpx2.Client(**kw)
