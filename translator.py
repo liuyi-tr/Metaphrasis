@@ -248,10 +248,33 @@ class Result:
 _client_cache = None
 
 
+def _system_socks(cfg):
+    """With no proxy in config.ini, the network library goes the way the system's settings say: environment
+    variables (HTTP_PROXY, ALL_PROXY…) and Windows' own proxy setting, as urllib reads them. A socks proxy among those
+    cannot be used here. It was the library's own complaint at the first translation, in English ("pip install
+    httpx[socks]"), on the way meant for a crash: now said in the program's words, with what to write into config.ini
+    instead (a proxy written there is used, and the system's settings are not followed). One in config.ini is told
+    as the file is read (settings._proxy)."""
+    if cfg.proxy:
+        return
+    import urllib.request
+    try:
+        found = urllib.request.getproxies()
+    except Exception:
+        return
+    for scheme in ("all", "https", "http"):
+        value = (found.get(scheme) or "").strip()
+        if value.lower().startswith("socks"):
+            raise TranslateError(t("系统的代理设置（环境变量或 Windows 的代理设置）是 socks 代理：{proxy}，本工具用不了。\n"
+                                   "请在 config.ini 的 proxy 里填 http:// 开头的代理地址（填了就不再跟随系统的设置），例如 http://127.0.0.1:7890",
+                                   proxy=settings.said_url(value)), True)
+
+
 def _client(cfg):
     global _client_cache
     key = (cfg.api_key, cfg.proxy)
     if _client_cache is None or _client_cache[0] != key:
+        _system_socks(cfg)
         http = {"limits": CONNECTION_LIMITS}
         if cfg.proxy:
             http["proxy"] = cfg.proxy
@@ -406,6 +429,7 @@ class _Resp:
 def _openai_client(cfg):
     key = (cfg.base_url, cfg.api_key, cfg.proxy)
     if key not in _openai_clients:
+        _system_socks(cfg)
         kw = {"timeout": WAITS, "limits": CONNECTION_LIMITS}
         if cfg.proxy:
             kw["proxy"] = cfg.proxy

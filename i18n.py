@@ -283,6 +283,11 @@ STRINGS = {
     # ---------- config errors (settings.py) ----------
     "config.ini 格式有误，请检查：\n{e}": {"zh-tw": "config.ini 格式有誤，請檢查：\n{e}", "en": "config.ini is malformed:\n{e}", "ja": "config.ini の書式に誤りがあります：\n{e}", "ko": "config.ini 형식에 오류가 있습니다:\n{e}"},
     "第 {n} 行": {"zh-tw": "第 {n} 行", "en": "line {n}", "ja": "{n} 行目", "ko": "{n}번째 줄"},
+    "系统的代理设置（环境变量或 Windows 的代理设置）是 socks 代理：{proxy}，本工具用不了。\n请在 config.ini 的 proxy 里填 http:// 开头的代理地址（填了就不再跟随系统的设置），例如 http://127.0.0.1:7890": {
+        "zh-tw": "系統的代理設定（環境變數或 Windows 的代理設定）是 socks 代理：{proxy}，本工具用不了。\n請在 config.ini 的 proxy 裡填 http:// 開頭的代理位址（填了就不再跟隨系統的設定），例如 http://127.0.0.1:7890",
+        "en": "The system's proxy setting (an environment variable or Windows' proxy setting) is a SOCKS proxy: {proxy}, which this tool cannot use.\nPut a proxy address that starts with http:// into proxy in config.ini (the system's setting is then no longer followed), for example http://127.0.0.1:7890",
+        "ja": "システムのプロキシ設定（環境変数または Windows のプロキシ設定）が SOCKS プロキシです：{proxy}。このツールでは使えません。\nconfig.ini の proxy に http:// で始まるプロキシのアドレスを書いてください（書くとシステムの設定には従わなくなります）。例：http://127.0.0.1:7890",
+        "ko": "시스템의 프록시 설정(환경 변수 또는 Windows 프록시 설정)이 SOCKS 프록시입니다: {proxy}. 이 도구에서는 사용할 수 없습니다.\nconfig.ini의 proxy에 http://로 시작하는 프록시 주소를 입력해 주세요(입력하면 시스템 설정을 더 이상 따르지 않습니다). 예: http://127.0.0.1:7890"},
     "config.ini 里的 proxy 是 socks 代理，本工具用不了。\n请改填 http:// 开头的代理地址（代理软件一般也提供），例如 http://127.0.0.1:7890": {
         "zh-tw": "config.ini 裡的 proxy 是 socks 代理，本工具用不了。\n請改填 http:// 開頭的代理位址（代理軟體一般也提供），例如 http://127.0.0.1:7890",
         "en": "The proxy in config.ini is a SOCKS proxy, which this tool cannot use.\nPut an address that starts with http:// there instead (proxy software usually offers one too), for example http://127.0.0.1:7890",
