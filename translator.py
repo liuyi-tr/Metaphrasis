@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import re
+import threading
 import time
 import types
 from dataclasses import dataclass, field, replace
@@ -279,7 +280,8 @@ def _client(cfg):
         if cfg.proxy:
             http["proxy"] = cfg.proxy
         _client_cache = (key, anthropic.Anthropic(api_key=cfg.api_key, base_url=API_BASE_URL, timeout=WAITS,
-                                                  max_retries=2, http_client=DefaultHttpxClient(**http)))
+                                                  max_retries=2, http_client=DefaultHttpxClient(**http),
+                                                  middleware=[_before_each_try]))
     return _client_cache[1]
 
 
@@ -374,9 +376,32 @@ CLAUDE_OUTPUT = 64000   # a screenshot translated by Claude
 _less_output = set()    # Claude models that refused CLAUDE_OUTPUT as more than they allow (older ones, named by hand)
 
 
+_asking = threading.local()  # .alive: the question "called off?" of the request this thread is making (_stream)
+
+
+def _before_each_try(request, call_next):
+    """Middleware of Claude's client: before each try of a request, the first and those the client makes again by
+    itself (twice, when no answer comes in time or the server is too busy), the request this thread is making is
+    asked whether it has been called off. Cancelled, raised here, reaches the caller as it is: it is not tried again."""
+    alive = getattr(_asking, "alive", None)
+    if alive:
+        alive()
+    return call_next(request)
+
+
 def _stream(client, params, on_text, alive=None):
     """The request, answered as a stream. A model that allows less output than is asked for refuses the request:
-    it is asked once more with the ceiling of before, and that is remembered for it."""
+    it is asked once more with the ceiling of before, and that is remembered for it.
+    alive(): asked before every try and as each piece of the answer arrives; it may raise Cancelled. (A request
+    called off was tried again by the client all the same: test_cancel_claude_retry.py)"""
+    before, _asking.alive = getattr(_asking, "alive", None), alive
+    try:
+        return _stream_now(client, params, on_text, alive)
+    finally:
+        _asking.alive = before
+
+
+def _stream_now(client, params, on_text, alive=None):
     if params["model"] in _less_output and params.get("max_tokens", 0) > OUTPUT:
         params = dict(params, max_tokens=OUTPUT)
     try:
