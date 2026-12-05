@@ -47,7 +47,7 @@ def page():
         wide = round(font.getlength(text))
         patch = (x, y, x + wide + 2 * pad, y + tall)
         pen.rounded_rectangle(patch, radius=tall // 2, fill=fill)
-        items.append((name, (x + pad, y + tall - 8, text, font, ink)))
+        items.append((name, (x + pad, y + (tall + font.size) // 2 - 2, text, font, ink)))
         patches[name] = patch
 
     label("room", "準備中", 300, 40, *FILLS[2])                       # free room after it
@@ -55,6 +55,7 @@ def page():
     label("tight", "支払い待ち", 300, 160, *FILLS[1])                   # the next thing stands 34 pixels after it
     items.append(("amount", (patches["tight"][2] + 34, 160 + 18, "¥46,500", body, PALE)))
     label("button", "保存", 300, 220, (60, 110, 255), (255, 255, 255), pad=90, font=big, tall=40)   # wide margins: a button
+    label("chip", "品切れ", 620, 34, (44, 52, 70), PALE, pad=19, font=gdi_text.font(17, False, "ja"), tall=38)   # a chip of a row of filters: taller for its text
     pen.rectangle((0, 300, 900, 350), fill=(58, 74, 208))             # a band across the picture
     items.append(("band", (40, 333, "プランを見る", big, PALE)))
     for n, name in enumerate(("Aozora Works", "Minato Lab", "Hoshi Parts")):
@@ -67,7 +68,7 @@ def page():
     return img, lines, {name: (ids[name], patches.get(name)) for name in ids}
 
 
-SAID = {"room": "Preparing", "fits": "Sent", "tight": "Awaiting payment", "button": "Save all of the changes now", "band": "See the plans"}
+SAID = {"room": "Preparing", "fits": "Sent", "tight": "Awaiting payment", "button": "Save all of the changes now", "band": "See the plans", "chip": "Out of stock"}
 img, lines, at = page()
 memo, parts = {}, []
 out = render.render_translation(img, lines, [NS(line_ids=[at[name][0]], translation=t) for name, t in SAID.items()], memo, lang="en", parts=parts)
@@ -102,6 +103,8 @@ x, base, text, font = by[at["room"][0]]["lines"][0]
 ink_from, ink_to = x, x + render._length(font, text)
 assert ink_from - patch[0] >= 6 and end - ink_to >= 6 and abs((ink_from - patch[0]) - (end - ink_to)) <= 4, \
     "the translation does not stand in the middle of its widened patch: %d before it, %d after it" % (ink_from - patch[0], end - ink_to)
+assert size_of("chip") == source_size("chip"), "a chip twice and a quarter as tall as its text, with free room after it: written at %d, the source is %d" % (
+    size_of("chip"), source_size("chip"))
 _, patch = at["fits"]
 area = (patch[0] - 2, patch[1] - 2, patch[0] + 6, patch[3] + 2), (patch[2] - 6, patch[1] - 2, patch[2] + 40, patch[3] + 2)
 assert all(ImageChops.difference(img.crop(a), out.crop(a)).getbbox() is None for a in area), "the patch of a label whose translation fits was changed"

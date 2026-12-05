@@ -1841,7 +1841,8 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
     return _paint(img, out, plans, parts, memo)
 
 
-LABEL_TALL = 2.2     # a small label's patch is no taller than this many times the size of its text ...
+LABEL_TALL = 3.0     # a small label's patch is no taller than this many times the size of its text (a tag: 1.7; a chip of a row
+                     # of filters, a button: 2.2 to 2.6; what is taller is a card or a panel with a line in it) ...
 LABEL_MARGIN = 1.5   # ... and has no more than this many times the size before the text or after it
 
 
