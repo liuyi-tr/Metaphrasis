@@ -553,6 +553,29 @@ def _lines_of(e):
     return ", ".join(t("第 {n} 行", n=n) for n in sorted(numbers)[:6]) or type(e).__name__
 
 
+def _proxy(value):
+    """The proxy of config.ini as the program uses it ("" for none). It has no place in any window: it is typed
+    into the file, and what came of a slip was the network library's own complaint at the first translation
+    ("Unknown scheme for proxy URL", "pip install httpx[socks]"). An address with no http:// before it gets one.
+    A socks proxy cannot be used here, and anything else is no address of a proxy: said so, as the file is read."""
+    value = value.strip()
+    if not value:
+        return ""
+    if re.match(r"socks\w*://", value, re.I):
+        raise ConfigError(t("config.ini 里的 proxy 是 socks 代理，本工具用不了。\n"
+                            "请改填 http:// 开头的代理地址（代理软件一般也提供），例如 http://127.0.0.1:7890"))
+    if "://" not in value:
+        value = "http://" + value
+    try:
+        parts = urllib.parse.urlsplit(value)
+        right = parts.scheme in ("http", "https") and bool(parts.hostname) and (parts.port is None or 0 < parts.port < 65536)
+    except ValueError:
+        right = False
+    if not right:
+        raise ConfigError(t("config.ini 里的 proxy 填写有误：{proxy}\n写法：http://地址:端口，例如 http://127.0.0.1:7890", proxy=_said_url(value)))
+    return value
+
+
 _LANG_ALIASES = {
     "zh": ("zh", "zh-cn", "zh-hans", "cn", "中文", "简体中文", "简体", "汉语", "中国语", "chinese", "simplified chinese", "mandarin"),
     "zh-tw": ("zh-tw", "zh-hk", "zh-hant", "繁体中文", "繁體中文", "繁体", "繁體", "traditional chinese"),
@@ -776,7 +799,7 @@ def load_config():
         api_key=get(sec, "api_key"),
         model=model,
         effort=effort,
-        proxy=get(sec, "proxy"),
+        proxy=_proxy(get(sec, "proxy")),
         provider=provider,
         base_url=base_url,
         vision=vision,

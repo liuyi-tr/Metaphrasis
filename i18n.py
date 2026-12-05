@@ -283,6 +283,16 @@ STRINGS = {
     # ---------- config errors (settings.py) ----------
     "config.ini 格式有误，请检查：\n{e}": {"zh-tw": "config.ini 格式有誤，請檢查：\n{e}", "en": "config.ini is malformed:\n{e}", "ja": "config.ini の書式に誤りがあります：\n{e}", "ko": "config.ini 형식에 오류가 있습니다:\n{e}"},
     "第 {n} 行": {"zh-tw": "第 {n} 行", "en": "line {n}", "ja": "{n} 行目", "ko": "{n}번째 줄"},
+    "config.ini 里的 proxy 是 socks 代理，本工具用不了。\n请改填 http:// 开头的代理地址（代理软件一般也提供），例如 http://127.0.0.1:7890": {
+        "zh-tw": "config.ini 裡的 proxy 是 socks 代理，本工具用不了。\n請改填 http:// 開頭的代理位址（代理軟體一般也提供），例如 http://127.0.0.1:7890",
+        "en": "The proxy in config.ini is a SOCKS proxy, which this tool cannot use.\nPut an address that starts with http:// there instead (proxy software usually offers one too), for example http://127.0.0.1:7890",
+        "ja": "config.ini の proxy は SOCKS プロキシで、このツールでは使えません。\nhttp:// で始まるプロキシのアドレスに書き換えてください（プロキシソフトはたいていこちらも用意しています）。例：http://127.0.0.1:7890",
+        "ko": "config.ini의 proxy가 SOCKS 프록시인데, 이 도구에서는 쓸 수 없습니다.\nhttp://로 시작하는 프록시 주소로 바꿔 주세요(프록시 프로그램은 대개 이것도 제공합니다). 예: http://127.0.0.1:7890"},
+    "config.ini 里的 proxy 填写有误：{proxy}\n写法：http://地址:端口，例如 http://127.0.0.1:7890": {
+        "zh-tw": "config.ini 裡的 proxy 填寫有誤：{proxy}\n寫法：http://位址:連接埠，例如 http://127.0.0.1:7890",
+        "en": "Invalid proxy in config.ini: {proxy}\nWrite it as http://address:port, for example http://127.0.0.1:7890",
+        "ja": "config.ini の proxy の書き方に誤りがあります：{proxy}\n書き方：http://アドレス:ポート（例：http://127.0.0.1:7890）",
+        "ko": "config.ini의 proxy가 잘못 적혀 있습니다: {proxy}\n쓰는 법: http://주소:포트, 예: http://127.0.0.1:7890"},
     "config.ini 里的 provider 填写有误：{provider}\n可选：claude、openai": {"zh-tw": "config.ini 裡的 provider 填寫有誤：{provider}\n可選：claude、openai", "en": "Invalid provider in config.ini: {provider}\nOptions: claude, openai", "ja": "config.ini の provider が正しくありません：{provider}\n選択肢：claude、openai", "ko": "config.ini의 provider가 잘못되었습니다: {provider}\n선택 가능: claude, openai"},
     "config.ini 里的 model 填写有误：{model}\n可选：{models}": {"zh-tw": "config.ini 裡的 model 填寫有誤：{model}\n可選：{models}", "en": "Invalid model in config.ini: {model}\nOptions: {models}", "ja": "config.ini の model が正しくありません：{model}\n選択肢：{models}", "ko": "config.ini의 model이 잘못되었습니다: {model}\n선택 가능: {models}"},
     "config.ini 里的 base_url 要以 http:// 或 https:// 开头：{url}": {"zh-tw": "config.ini 裡的 base_url 要以 http:// 或 https:// 開頭：{url}", "en": "base_url in config.ini must start with http:// or https://: {url}", "ja": "config.ini の base_url は http:// か https:// で始めてください：{url}", "ko": "config.ini의 base_url은 http:// 또는 https://로 시작해야 합니다: {url}"},
