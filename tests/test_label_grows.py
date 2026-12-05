@@ -23,6 +23,10 @@ picture, a label that fits.
    with a translation longer than its source) keeps a space to the widened patch. It went by where the patch ended
    in the picture, and was written onto the part the patch had been made wider by ("Awaiting arrival" under
    "Updated yesterday": 87 times in 126 lists drawn to try it, 2026-12-05, all with less than 130 pixels between)
+6. a label with only a little free room after it (the next chip of its row a few pixels on) is written no smaller
+   and in no more lines than in the patch as it stood. It was given the width of its text and that little room,
+   where the patch as it stood gave it most of its own margins: "Low stock" at 10 in two lines, 13 in one line
+   before (67 of 84 chips drawn to try it, 2026-12-05)
 
 No request and no OCR: the page is drawn by Windows itself and its lines given as the OCR gives them."""
 from types import SimpleNamespace as NS
@@ -176,4 +180,35 @@ for size in (13, 15, 17):
             assert begins >= label["cover"][2] + 2, "text of %d, %d between: %r is written from %d on, the widened patch of %r ends at %d" % (
                 size, between, ROWS[n][3], begins, ROWS[n][1], label["cover"][2])
 print("5 OK what is written after a widened patch and runs back to the left keeps a space to it (%d rows, three sizes)" % tried)
+
+# 6 ---- a little room only
+tried = bigger = 0
+for size in (13, 15, 17):
+    for on in (10, 14, 20, 34):   # (the next chip stands this many pixels after it: 2 to 28 of them are room to be drawn into)
+        for chip, said in (("入荷待ち", "Awaiting arrival"), ("品切れ", "Out of stock"), ("新着", "New arrival"), ("在庫少", "Low stock")):
+            white = Image.new("RGB", (700, 120), WHITE)
+            bare = white.copy()
+            pen = ImageDraw.Draw(bare)
+            font = gdi_text.font(size, False, "ja")
+            tall = round(size * 2.2)
+            x, items = 60, []
+            for text in (chip, "すべて"):
+                wide = round(font.getlength(text))
+                pen.rounded_rectangle((x, 40, x + wide + 2 * size, 40 + tall), radius=6, fill=FILL)
+                items.append((x + size, 40 + (tall + size) // 2 - 2, text, font, INK))
+                x += wide + 2 * size + on
+            row = gdi_text.draw(bare, items)
+            chips = [OcrLine(n, it[2], ImageChops.difference(gdi_text.draw(white, [it]), white).getbbox()) for n, it in enumerate(items)]
+            render.render_translation(row, chips, [NS(line_ids=[0], translation=said)], {}, lang="en", parts=(now := []))
+            # (as it stood: a label the model names a sign in is set in its patch as it is, see render._render)
+            render.render_translation(row, chips, [NS(line_ids=[0], translation=said, signs=["x"])], {}, lang="en", parts=(stood := []))
+            new, old = (now[0]["lines"][0][3].size, len(now[0]["lines"])), (stood[0]["lines"][0][3].size, len(stood[0]["lines"]))
+            tried += 1
+            bigger += new[0] > old[0] and new[1] <= old[1]
+            assert new[0] >= old[0] and new[1] <= old[1], "text of %d, the next chip %d on: %r is written at %d in %d line(s), in the patch as it stood at %d in %d" % (
+                size, on, said, new[0], new[1], old[0], old[1])
+            assert now[0]["cover"][2] <= chips[1].box[0] - size - 3, "the patch of %r now ends at %d, the next chip begins at %d" % (
+                said, now[0]["cover"][2], chips[1].box[0] - size)
+assert bigger >= 6, "of %d chips with a little room after them only %d are written bigger than in the patch as it stood" % (tried, bigger)
+print("6 OK with only a little room after it a label is written no smaller and in no more lines than in the patch as it stood (%d chips, %d of them bigger)" % (tried, bigger))
 print("ALL OK")

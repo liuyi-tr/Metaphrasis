@@ -1816,7 +1816,10 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             grown = _label_room(img, px, lines, memo, key, members[0], cover, span, bg, bold, source_size, translation, extra)
         if grown:
             patch, margins, room = grown
-            area = (members[0].box[0], patch[2] + room - margins[1])
+            # (the room it had in the patch as it stood, and the free room after it: with a little free room only
+            # it is never written smaller for being drawn wider. The margins of the source are kept when the
+            # patch can be made as wide as that takes, see wider below)
+            area = (min(area[0], members[0].box[0]), max(area[1], members[0].box[2]) + room)
             label, centered, left_of, center_x = True, True, None, (area[0] + area[1]) / 2
 
         translation, text_lines, size, bases, fits, cover, area, full = _fit_in(
