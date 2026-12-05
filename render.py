@@ -1833,7 +1833,7 @@ def _render(img, lines, blocks, memo, lang, parts=None, onto=None):
             continue
         left, middle_x, cover, bases, more = put
         if wider:  # (what stands after it on its row goes by where the patch now ends, not by where its text does)
-            memo["ends"][members[0].id] = patch[2] + wider
+            memo["ends"][members[0].id] = memo["grown"][members[0].id] = patch[2] + wider
         drawn, stamps, pictures, tints = _pieces(img, memo, members, translation, tags, rows, bases, text_lines, left, middle_x,
                                                  size, bold, extra, bg, fg, right_x)
         plans.append((cover, bg, fg, key, more, drawn, stamps, pictures, bool(alone and moved), tints, source_size,
@@ -1971,6 +1971,8 @@ def _begin(img, lines, memo, afresh, named=None):
         # where the text of a single line now ends, and where it now begins if that is further left than it began
         # (see _fit_in: an item of a row that takes room from the item before it). {line id: x}
         memo["ends"], memo["begins"] = {}, {}
+        # where the patch of a small label now ends that was drawn wider than it was (see _label_room). {line id: x}
+        memo["grown"] = {}
 
 
 def _what(img, block, by_id, framed, memo):
@@ -2194,6 +2196,20 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
             elif said == "right" and end is None:
                 centered, label, middle, end = False, False, None, x1
                 area = (min(cover[0] + 1, span[0] + before), cover[2] - 1)
+        # A small label before it on its row may have been drawn wider than it was, into the room before this line
+        # (see _label_room). The room here was measured in the picture, where the patch still ends where it did:
+        # a line that runs back to the left (set at the right, or about a middle) was written onto the part the
+        # patch had been made wider by. What was written first has its place: this line goes back no further than
+        # a space after where that patch now ends, and never begins after where its own text began.
+        patches = [memo["grown"][l.id] for l in near if l.id in memo.get("grown", ()) and l.box[2] <= x0]
+        if patches:
+            least = min(cover[0] + 1, math.ceil(max(patches)) + max(before, 4, round(0.5 * source_size)))
+            if least > area[0] and centered:
+                about = middle if middle is not None else (span[0] + span[1]) / 2
+                half = max((x1 - x0) / 2, min(about - least, area[1] - about))
+                area = (round(about - half), round(about + half))
+            elif least > area[0]:
+                area = (least, area[1])
     else:
         area, label, left_of, before, middle = (cover[0] + 1, cover[2] - 1), False, None, None, None
         # (a paragraph set at the right: its lines end at one place and begin at several, see _at_right_end)

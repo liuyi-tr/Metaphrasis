@@ -19,6 +19,10 @@ picture, a label that fits.
    bigger than it was in the patch as it stood
 3. a button with wide margins and a band across the picture are as wide as they were
 4. what is noted for the blocks after it: the label ends where its patch now ends; parts gives the widened place
+5. what is written after it and runs back to the left (a text set at the right, at the end of each row of a list,
+   with a translation longer than its source) keeps a space to the widened patch. It went by where the patch ended
+   in the picture, and was written onto the part the patch had been made wider by ("Awaiting arrival" under
+   "Updated yesterday": 87 times in 126 lists drawn to try it, 2026-12-05, all with less than 130 pixels between)
 
 No request and no OCR: the page is drawn by Windows itself and its lines given as the OCR gives them."""
 from types import SimpleNamespace as NS
@@ -139,4 +143,37 @@ assert memo["ends"][i] >= end - 1, "the label is noted to end at %s, its patch n
 cover = by[i]["cover"]
 assert cover[0] <= patch[0] + 1 and cover[2] >= end - 1, "parts gives %r for the label, its widened patch is %d..%d" % (cover, patch[0], end)
 print("4 OK the label is noted to end where its patch now ends; parts gives the widened place")
+
+# 5 ---- what is written after it and runs back to the left
+WHITE, FILL, INK = (255, 255, 255), (226, 232, 242), (30, 34, 44)
+ROWS = (("在庫少", "Low stock", "3日前", "Updated 3 days ago"), ("品切れ", "Out of stock", "12日前", "Updated 12 days ago"),
+        ("入荷待ち", "Awaiting arrival", "昨日", "Updated yesterday"), ("新着", "New arrival", "1時間前", "Updated 1 hour ago"))
+tried = onto = 0
+for size in (13, 15, 17):
+    for between in (60, 90):
+        white = Image.new("RGB", (900, 290), WHITE)
+        bare = white.copy()
+        pen = ImageDraw.Draw(bare)
+        font = gdi_text.font(size, False, "ja")
+        tall = round(size * 2.2)
+        ends_at = 60 + max(round(font.getlength(r[0])) for r in ROWS) + 2 * size + between + max(round(font.getlength(r[2])) for r in ROWS)
+        items = []
+        for n, (chip, _, right, _) in enumerate(ROWS):
+            top = 30 + 56 * n
+            pen.rounded_rectangle((60, top, 60 + round(font.getlength(chip)) + 2 * size, top + tall), radius=6, fill=FILL)
+            base = top + (tall + size) // 2 - 2
+            items += [(60 + size, base, chip, font, INK), (ends_at - round(font.getlength(right)), base, right, font, INK)]
+        listed = gdi_text.draw(bare, items)
+        rows = [OcrLine(n, it[2], ImageChops.difference(gdi_text.draw(white, [it]), white).getbbox()) for n, it in enumerate(items)]
+        said = [NS(line_ids=[n], translation=ROWS[n // 2][1 + 2 * (n % 2)]) for n in range(len(items))]   # (in the order they are read)
+        render.render_translation(listed, rows, said, {}, lang="en", parts=(held := []))
+        got = {p["key"][0]: p for p in held}
+        for n in range(len(ROWS)):
+            label, after = got[2 * n], got[2 * n + 1]
+            tried += 1
+            begins = min(x for x, _, _, _ in after["lines"])
+            assert label["cover"][2] > rows[2 * n].box[2] + size + 3, "the label %r was not made wider: this says nothing then" % ROWS[n][1]
+            assert begins >= label["cover"][2] + 2, "text of %d, %d between: %r is written from %d on, the widened patch of %r ends at %d" % (
+                size, between, ROWS[n][3], begins, ROWS[n][1], label["cover"][2])
+print("5 OK what is written after a widened patch and runs back to the left keeps a space to it (%d rows, three sizes)" % tried)
 print("ALL OK")
