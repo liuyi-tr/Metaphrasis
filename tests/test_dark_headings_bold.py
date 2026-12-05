@@ -114,4 +114,34 @@ print("2b OK on a dark page of two scripts, the headings in Chinese are held aga
 # 3 ---- a light ground, as before
 check((255, 255, 255), (40, 40, 40), "on a light ground")
 print("3 OK on a light ground as before")
+
+# 4 ---- small regular text on a dark ground stays regular. At 11 or 12 pixels a stem is a pixel wide all the same,
+# and with its smoothing a tenth of the size: as wide for its size as a heading of 600 at 20 (a made-up page of the
+# knock-on check of 2026-12-05: "Settings", Arial 12 in blue, on a dark page whose other text is 18, written half bold)
+img = Image.new("RGB", (760, 330), (32, 33, 36))
+items, rows, y = [], [], 30
+for text, size, weight, face, ink in (("Recent orders", 20, 600, "Segoe UI", (232, 230, 227)),
+                                      ("Your changes have been saved.", 18, 400, "Segoe UI", (154, 160, 166)),
+                                      ("Settings", 12, 400, "Arial", (20, 110, 220)), ("Weekly digest", 12, 400, "Verdana", (154, 160, 166)),
+                                      ("Search projects", 12, 400, "Tahoma", (232, 230, 227)), ("Open file", 11, 400, "Segoe UI", (232, 230, 227)),
+                                      ("Orders placed in the last thirty days", 18, 400, "Segoe UI", (154, 160, 166))):
+    items.append((30, y + size, text, Font(size, weight, face), ink))
+    rows.append((y, y + size + 8, weight, text))
+    y += round(size * 2.2)
+img = gdi_text.draw(img, items)
+lines = ocr_win.recognize(img)
+parts = []
+render.render_translation(img, lines, [NS(line_ids=[l.id], translation="译文的一行", align="left", signs=None) for l in lines], {}, lang="zh", parts=parts)
+wrong, seen = [], set()
+for p in parts:
+    line = next(l for l in lines if l.id == p["key"][0])
+    mid = (line.box[1] + line.box[3]) / 2
+    row = next((r for r in rows if r[0] <= mid <= r[1]), None)
+    if row and p["lines"]:
+        seen.add(row[3])
+        if bool(p["lines"][0][3].bold) != (row[2] > 400):
+            wrong.append("%r of weight %d written %s" % (row[3], row[2], "heavier" if p["lines"][0][3].bold else "regular"))
+assert len(seen) >= 6, "the OCR read only %r" % sorted(seen)
+assert not wrong, "small text on a dark ground:\n  %s" % "\n  ".join(wrong)
+print("4 OK small regular text on a dark ground stays regular, a heading of 600 on it is heavier")
 print("ALL OK")

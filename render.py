@@ -59,6 +59,12 @@ SEMI_WIDER = 1.25
 # the 159 heavier lines under the mark for bold, 127 above both. The headings of a page of Japanese on a dark ground
 # had come back thin (0.111 to 0.125, bold in Chinese and Japanese having thinner strokes than in Latin letters)
 DARK_SEMI_THRESHOLD = 0.10
+# ... and its strokes at least this many pixels wide. At 11 or 12 pixels a stem is a pixel wide all the same, and with
+# its smoothing a tenth of the size: "Settings" in Arial 12 on a dark page of text of 18 was written half bold (1.18
+# pixels; the made-up pages of the knock-on check of 2026-12-05, tools/local/icon_probe/dark_bold/made_check.py). On a
+# dark ground regular text was 0.72 to 1.56 pixels wide on the 160 pages, the heavier lines 1.89 and more; on the 400
+# made-up pages the heavy lines the marks above tell were 1.73 and more
+DARK_SEMI_PX = 1.65
 BG_TOLERANCE = 10  # colour distance to the background that still counts as background (screenshots are lossless, so a flat background is exactly uniform)
 
 # Words, numbers and URLs are not split. A word: letters of the Latin, Greek and Cyrillic alphabets with their marks
@@ -958,6 +964,8 @@ def _analyze(img, px, members, sizes, baselines, beside=(), plain=None, keep=(),
     if not bold and ground:
         mark = max(SEMI_THRESHOLD if light else DARK_SEMI_THRESHOLD, SEMI_WIDER * ground)
         told = [(m, s) for m, s in zip(members, strokes) if sum(c.isalnum() for c in m.text) >= 3]
+        # (on a dark ground no stroke narrower than DARK_SEMI_PX: small text is wide for its size)
+        told = [(m, s if light or s * sizes[m.id] >= DARK_SEMI_PX else 0) for m, s in told]
         if told and sum(s > mark for _, s in told) * 2 > len(told):
             # (the size of a line is that of the lines like it, to a few per cent (_row_sizes): a line a size bigger
             # than the text about it, taken for their size, has strokes too wide for it and is no heavier than they.
