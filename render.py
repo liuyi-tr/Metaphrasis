@@ -2739,8 +2739,16 @@ def _follows(img, px, lines, memo, key, box, cover, bg, size):
     ground of its row and that sign (not a chip on a patch of its own, nor what stands after a button), after a line
     that is written already, as one line set at the left. What comes after it may follow it in turn.
 
+    Not a cell of a column: where lines above or below it, a few rows off, begin where it begins, it is one of them,
+    as the values of a form after labels of different lengths (a file's properties), and stays with them. (The value
+    after the longest label went along with its label at first, and the column was broken: test_heading_row_follows 5)
+
     -> (by how much it goes to the left, [the box of the sign between, which goes with it]) or None."""
     x0, y0, x1, y1 = box
+    middle = (y0 + y1) / 2
+    if any(l.id not in key and abs(l.box[0] - x0) <= max(2, 0.15 * size) and (l.box[3] <= y0 or l.box[1] >= y1)
+           and abs((l.box[1] + l.box[3]) / 2 - middle) <= 6 * size for l in lines):
+        return None
     near = [l for l in lines if l.id not in key and l.box[2] <= x0
             and min(y1, l.box[3]) - max(y0, l.box[1]) > 0.5 * min(y1 - y0, l.box[3] - l.box[1])]
     if not near:

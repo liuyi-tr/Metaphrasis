@@ -17,6 +17,9 @@ carried along, render._carried.)
 2. a heading translated longer: what follows it stays where it was
 3. a row of links further apart: the second stays where it was
 4. a chip on a patch of colour after a heading goes along with it as before, once: its text is in its patch
+5. a form, its values in one column after labels of different lengths (a file's properties): the labels
+   translated shorter, the values stay in their column (the one after the longest label went along with it
+   at first, and the column was broken: the review of 2026-12-07, tools/local/review_1207/form_cols.py)
 
 The lines are drawn by Windows and read by the computer's own OCR; nothing is sent."""
 from _app import APP  # noqa: F401
@@ -133,4 +136,32 @@ x, _, text, font = part["lines"][0]
 assert part["cover"][0] <= x and x + font.getlength(text) <= part["cover"][2], "the chip's text, %d to %d, is not in its patch, now %r" % (
     x, x + font.getlength(text), part["cover"])
 print("4 OK a chip after a heading goes along with it, its text in its patch")
+
+# 5 ---- a form: the values stand in one column after labels of different lengths, and stay in it
+LABELS = [("Type of file:", "文件类型："), ("Last modified on:", "修改时间："), ("Location:", "位置："), ("Size:", "大小：")]
+VALUES = [("Text Document (.txt)", "文本文档 (.txt)"), ("Notepad", "记事本"), ("Documents", "文档"), ("4.00 KB (4,096 bytes)", "4.00 KB（4,096 字节）")]
+SAYS = dict(LABELS + VALUES)
+broken = []
+for size, gap in ((14, 8), (14, 12), (16, 10), (12, 9)):
+    longest = max(gdi_text._width(l, size, False, "Segoe UI") for l, _ in LABELS)
+    column = round(40 + longest + gap)
+    img = Image.new("RGB", (520, 40 + 34 * len(LABELS)), WHITE)
+    items = []
+    for k, ((label, _), (value, _)) in enumerate(zip(LABELS, VALUES)):
+        items += [(40, 30 + 34 * k, label, Font(size, 400), DARK), (column, 30 + 34 * k, value, Font(size, 400), DARK)]
+    img = gdi_text.draw(img, items)
+    lines = [l for l in ocr_win.recognize(img, "en") if l.text.strip() in SAYS]
+    parts = []
+    render.render_translation(img, lines, [NS(line_ids=[l.id], translation=SAYS[l.text.strip()], align="left", signs=None) for l in lines],
+                              {}, lang="zh", parts=parts)
+    begins = {}
+    for p in parts:
+        text = next(l.text.strip() for l in lines if l.id == p["key"][0])
+        if text in dict(VALUES):
+            begins[text] = round(p["lines"][0][0])
+    assert len(begins) >= 3, "(size %d: the OCR read the values as %r: nothing is checked)" % (size, [l.text for l in lines])
+    if max(begins.values()) - min(begins.values()) > 2:
+        broken.append("size %d, %d pixels after the longest label: the values begin at %s (the column at %d)" % (size, gap, begins, column))
+assert not broken, "the values of a form after labels translated shorter:\n  " + "\n  ".join(broken)
+print("5 OK a form: its values stay in one column after the labels translated shorter")
 print("ALL OK")
