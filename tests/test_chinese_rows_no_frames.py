@@ -11,19 +11,26 @@ cut its row into pieces, and one whose character the translation kept as it is (
 traditional characters) was carried into it as a picture three rows tall.
 
 The line of a frame has nothing against it on the outside; the stroke of a character has the rest of its character
-on it (the strokes that come down to it from above, or go down from it).
+on it (the strokes that come down to it from above, or go down from it). Or the line has a soft shadow on it, and what
+is past the shadow may stand right against that: a key with a shadow under it, in rows of English set close together,
+had the tall letters of the row below it against its shadow, and was no longer found in a frame (the review of
+2026-12-07: tools/local/review_1207/drafts/shadow/).
 
 1. no character of a paragraph of Chinese is taken for a word in a frame: SimSun, JhengHei UI, DengXian, YaHei UI, at
    12 to 20, the rows 1.5 and 1.7 times their size apart; each row is read as one line.
 2. a word in a frame of its own in a row of Chinese is found as before, with rows of Chinese near above and below it.
+3. words in frames of their own in a row of English, the rows near above and below it (1.3 to 1.5 times their size
+   apart), are found as before: a key with a border and a soft shadow under it (and without the shadow), a piece of
+   code on a grey patch with a border, a tag on a round patch.
 
 The rows are drawn by Windows; the lines are given as the engine for Chinese gives them (a word for every character
-and every English word, its box the room it takes, as high as its ink). No request and no OCR."""
+and every English word, its box the room it takes, as high as its ink), the lines of English as the engine for English
+does (a word for every word). No request and no OCR."""
 from _app import APP  # noqa: F401
 
 from types import SimpleNamespace as NS
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 import gdi_text
 import ocr_win
@@ -117,5 +124,52 @@ for face in ("Microsoft YaHei UI", "SimSun"):
         fx0, _, fx1, _ = found[0][1]
         assert abs(fx0 - (at - 5)) <= 2 and abs(fx1 - (end + 6)) <= 2, (face, size, found, at - 5, end + 6)
 print("2 OK a word in a frame of its own in a row of Chinese is found as before, rows of Chinese near it")
+
+# 3 ---- words in frames of their own in a row of English set close to the rows above and below, a key with a shadow
+FIRST = "Most of the settings you need are on the page that opens from the menu of the app."
+LAST = "Everything else stays as it was before, and nothing is sent until you say so."
+PIECES = [("Press", None), ("Ctrl K", "key"), ("to search, or run", None), ("git pull", "code"), ("and pick the one tagged", None),
+          ("beta", "tag"), ("for this week.", None)]
+wrong = []
+for size in (12, 13, 14, 15, 16, 17, 18, 20):
+    for spacing in (1.3, 1.35, 1.4, 1.5):
+        for shadow in (True, False):
+            font, small, step = Font(size, "Segoe UI"), Font(round(size * 0.86), "Consolas"), round(size * spacing)
+            base = 30 + step
+            img, middle, cx, key = Image.new("RGB", (900, 60 + 3 * step), WHITE), [], 30, None
+            for text, kind in PIECES:
+                face = small if kind else font
+                wide = round(gdi_text._width(text, face.size, False, face.face))
+                if kind:
+                    box = (cx - 5, base - round(size * 0.95), cx + wide + 5, base + round(size * 0.32))
+                    if kind == "key":
+                        if shadow:   # (2 pixels down, soft: blurred by 1.2, its black at 70 of 255)
+                            under = Image.new("RGBA", img.size, (0, 0, 0, 0))
+                            ImageDraw.Draw(under).rounded_rectangle((box[0], box[1] + 2, box[2], box[3] + 2), 4, fill=(0, 0, 0, 70))
+                            under = under.filter(ImageFilter.GaussianBlur(1.2))
+                            img.paste(under, (0, 0), under)
+                        ImageDraw.Draw(img).rounded_rectangle(box, 4, fill=(250, 250, 250), outline=(190, 190, 190))
+                        key = box
+                    elif kind == "code":
+                        ImageDraw.Draw(img).rectangle(box, fill=(240, 240, 240), outline=(210, 210, 210))
+                    else:
+                        ImageDraw.Draw(img).rounded_rectangle(box, 8, fill=(220, 235, 255))
+                middle.append((cx, base, text, face))
+                cx += wide + (12 if kind else 6)
+            placed = [[(30, 30, FIRST, font)], middle, [(30, 30 + 2 * step, LAST, font)]]
+            img = gdi_text.draw(img, [(x, b, t, f, INK) for row in placed for x, b, t, f in row])
+            rows = []
+            for row in placed:
+                words = [w for x, b, t, f in row for w in engine_words(t, x, b, f)]
+                rows.append(NS(text=" ".join(w.text for w in words), words=words))
+            lines = ocr_win._lines_from(NS(text_angle=0, lines=rows), 1, img)
+            framed = [w for l in lines if l.frame for w in l.text.split()]
+            keyed = [l.frame for l in lines if l.frame and l.text.split()[0] in ("Ctrl", "K")]
+            fx0, fy0, fx1, fy1 = keyed[0] if keyed else (None,) * 4
+            if framed != ["Ctrl", "K", "git", "pull", "beta"] or not keyed or not (
+                    abs(fx0 - (key[0] - 1)) <= 2 and abs(fx1 - (key[2] + 2)) <= 2 and abs(fy0 - key[1]) <= 2 and key[3] <= fy1 <= key[3] + 6):
+                wrong.append((size, spacing, shadow, framed, keyed[:1], key))
+assert not wrong, "words in frames in a row of English not found so (size, rows apart, shadow, words in frames, the key's frame, the key): %r" % (wrong,)
+print("3 OK words in frames of their own in a row of English set close are found as before, a key with a shadow under it among them")
 
 print("ALL OK")

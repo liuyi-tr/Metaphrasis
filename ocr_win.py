@@ -236,6 +236,35 @@ def _frames(img, boxes):
             longest, y = runs[0], y + step
         return False
 
+    def even(y, a, b):
+        """The colour of row y from a to b if it is of one colour all along (a line drawn, a patch), else None. Its
+        ends are left out: the round corners of a frame, its sides."""
+        line = [colours[x, y] for x in range(a, b)]
+        line = line[len(line) // 10:len(line) - len(line) // 10] or line
+        if any(max(c[k] for c in line) - min(c[k] for c in line) > 16 for k in range(3)):
+            return None
+        return tuple(sorted(c[k] for c in line)[len(line) // 2] for k in range(3))
+
+    def soft(y, step, a, b, deep):
+        """Whether the rows of a frame running from a to b, from its outermost row y inwards (step: the way out; no more
+        than deep rows), are a soft shadow on the outside of its line: two rows or more, each of one colour all along,
+        of a shade to be seen, and paler than the row within it; and the line within them pale itself, a border or a
+        patch, not a stroke as dark as text. Past the rows of the shadow where something else stands in it already
+        (the tall letters of the row below in the faint end of a shadow under a key)."""
+        def far(colour):
+            return max(abs(c - g) for c, g in zip(colour, ground))
+        for _ in range(deep):
+            if even(y, a, b) is not None:
+                break
+            y -= step
+        shades = []
+        while len(shades) < deep:
+            colour = even(y - step * len(shades), a, b)
+            if colour is None or far(colour) <= 10 or (shades and far(colour) <= far(shades[-1])):
+                break
+            shades.append(colour)
+        return len(shades) >= 3 and far(shades[-1]) < 100
+
     frames = []
     for bx0, by0, bx1, by1 in boxes:
         x0, y0, x1, y1 = bx0 - left, by0 - top, bx1 - left, by1 - top
@@ -264,15 +293,14 @@ def _frames(img, boxes):
             # of Chinese in the row above, and one at the head of a character in the row below, have the rest of their
             # characters on them: in a paragraph of Chinese whose rows stand near together, the characters of one
             # width, the gaps between them one under another from row to row, a character between two such was taken
-            # for a word in a frame. tests/test_chinese_rows_no_frames.py)
-            clear = outside(ya - 1, -1, a, b) and outside(yb + 1, 1, a, b)
+            # for a word in a frame. Or a soft shadow is on that line, and what is past it may stand against that: a
+            # key with a shadow under it had the tall letters of the row below right against it, the rows set close.
+            # tests/test_chinese_rows_no_frames.py)
+            deep = (yb - ya) // 2
+            clear = (outside(ya - 1, -1, a, b) or soft(ya, -1, a, b, deep)) and (outside(yb + 1, 1, a, b) or soft(yb, 1, a, b, deep))
             # (the frame's colour: what its top line is, when that is of one colour all along, as a line drawn or a
             # patch is. The strokes of letters that happen to stand in a row are of many, and are no colour to go by)
-            line = [colours[x, ya] for x in range(a, b)]
-            line = line[len(line) // 10:len(line) - len(line) // 10] or line
-            tone = tuple(sorted(c[k] for c in line)[len(line) // 2] for k in range(3))
-            if any(max(c[k] for c in line) - min(c[k] for c in line) > 16 for k in range(3)):
-                tone = None
+            tone = even(ya, a, b)
             fx0, fx1 = side(a - 1, -1, ya, yb, yb - ya + 2, tone), side(b, 1, ya, yb, yb - ya + 2, tone)
             if clear and fx0 is not None and fx1 is not None and yb - ya <= 3 * (y1 - y0) + 6:
                 frame = (left + fx0 + 1, top + ya, left + fx1, top + yb + 1)
