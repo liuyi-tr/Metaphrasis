@@ -3,13 +3,16 @@
 A paragraph of three full rows set at the left, its second row beginning with a few Chinese characters quoted in
 the English (the name of a button: “不再提醒”), the rows ending within a few pixels of each other. Its translation
 came back with the last row at the right (the review of 2026-12-07; the same page drawn by Windows and read by the
-OCR: tools/local/review_1207/drafts/right_probe2.py).
+OCR: tools/local/review_1207/drafts/right_probe2.py). Two ways led there:
 
 1. the model said "right" of it, and the word was taken, though every row of it begins at one place. A paragraph
    of two rows and more that begin at one place is set at the left (or flush on both sides), whatever the word:
    "right" and "center" are not taken for it.
 2. a paragraph that is set at the right is found so as before, with the word or without it: its rows begin at
    several places with nothing before them.
+3. the OCR left out the Chinese at the head of the second row and read that row as beginning further right: rows
+   that end at one place and begin at several were a paragraph set at the right. A row that is read as beginning
+   to the right of where its paragraph begins, with ink on its row before that, now begins where its ink begins.
 
 The rows are drawn by Windows; the lines are given as the OCR gave them on such a page, with boxes that hug the
 text drawn here. No request and no OCR."""
@@ -122,4 +125,14 @@ for said in (None, "right"):
     assert len(got) >= 2 and all(abs(b - end) <= 3 for _, b in got), "a paragraph at the right (the model saying %r): the rows of its translation end at %r, the source's at %d" % (
         said, [b for _, b in got], end)
 print("2 OK a paragraph at the right is still set at the right")
+
+# 3 ---- the head of a row left out by the OCR: the row begins where its ink begins
+img, lines = paragraph(ROWS, [LEFT] * 3, skip=(1, HEAD))
+left = min(l.box[0] for l in lines)
+assert lines[1].box[0] - left > 2 * SIZE, "(the second row is not read as beginning further right: nothing is checked) %r" % ([l.box for l in lines],)
+for said in (None, "left"):
+    got = drawn(img, lines, said)
+    assert len(got) >= 2 and all(abs(a - left) <= 3 for a, _ in got), "a paragraph at the left, the head of its second row not read (the model saying %r): the rows of its translation begin at %r, the source's at %d" % (
+        said, [a for a, _ in got], left)
+print("3 OK a row whose head the OCR left out begins where its ink begins: the paragraph stays at the left")
 print("ALL OK")

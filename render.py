@@ -2551,7 +2551,7 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
     else:
         area, label, left_of, before, middle = (cover[0] + 1, cover[2] - 1), False, None, None, None
         # (a paragraph set at the right: its lines end at one place and begin at several, see _at_right_end)
-        boxes = _row_boxes(members)
+        boxes = _ink_begins(px, img.size, _row_boxes(members), bg, source_size)
         end = None if centered or beside else _at_right_end(px, img.size, boxes, source_size, bold, None, bg)
         # A paragraph whose rows all begin at one place is set at the left (or flush on both sides, its rows full):
         # "center" or "right" is not taken for it. (The model said "right" of a paragraph of three full rows set at
@@ -2900,6 +2900,26 @@ def _row_boxes(members):
         else:
             rows.append((a, b, c, d))
     return rows
+
+
+def _ink_begins(px, size, rows, bg, text_size):
+    """The rows of a paragraph (see _row_boxes), each from where its ink begins. A row read as beginning to the right
+    of where the paragraph begins, with ink on its row before that, begins at that ink: words in another script at
+    the head of a row that the OCR left out ("“不再提醒” and ...", read as "and ..."). Looked for in the middle half
+    of the row's height, from where the paragraph begins to the row; ink is a few columns that run up to about a
+    space before the row (a speck far off is not)."""
+    little = max(3, 0.15 * text_size)
+    first = min(r[0] for r in rows)
+    out = []
+    for a, b, c, d in rows:
+        if a - first > 2 * little:
+            top, bottom = max(0, round(b + (d - b) / 4)), min(size[1], round(d - (d - b) / 4) + 1)
+            inked = [x for x in range(max(0, round(first)), min(size[0], round(a) - 1))
+                     if any(not _is_background(px[x, y], bg) for y in range(top, bottom))]
+            if len(inked) >= max(2, 0.2 * text_size) and inked[-1] >= a - 1.5 * text_size:
+                a = inked[0]
+        out.append((a, b, c, d))
+    return out
 
 
 def _at_right_end(px, size, rows, text_size, bold, text, bg):
