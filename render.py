@@ -503,16 +503,12 @@ def _mark_rows(img, line, ink):
     return 0
 
 
-def _ink_foot(img, line, ink):
-    """One past the row of pixels most of the characters of a Latin line stand on, as its ink shows it; None where
-    it cannot be told (a line in another script, a slanted one, one too small). The lowest ink of most of its columns
-    is on that row; what reaches below it hangs, whatever the OCR read it as: a g, a comma, and in some typefaces a
-    3, 4, 5, 7 or 9 (old-style figures: Georgia, Constantia)."""
-    if img is None or _script(line.text) != "latin" or getattr(line, "slant", 0):
-        return None
+def _line_ink(img, line, ink):
+    """The pixels of a line's rows of ink that are ink, as _ink_rows tells them: (bytes of 255 for ink and 0 for the
+    rest, row by row, how many to a row); None where they cannot be told (a slanted line, one too small, too faint)."""
     x0, x1 = line.box[0], line.box[2]
     top, bottom = ink
-    if bottom - top < 6 or x1 - x0 < 6:
+    if getattr(line, "slant", 0) or bottom - top < 6 or x1 - x0 < 6:
         return None
     region = img.crop((x0, top, x1, bottom))
     background = tuple(int(v) for v in ImageStat.Stat(region).median)
@@ -521,8 +517,24 @@ def _ink_foot(img, line, ink):
     strongest = diff.getextrema()[1]
     if strongest < 40:
         return None
-    data = diff.point(lambda v: 255 if v > strongest * 0.35 else 0).tobytes()
-    w = region.width
+    return diff.point(lambda v: 255 if v > strongest * 0.35 else 0).tobytes(), region.width
+
+
+def _ink_foot(img, line, ink):
+    """One past the row of pixels most of the characters of a Latin line stand on, as its ink shows it; None where
+    it cannot be told (a line in another script, a slanted one, one too small). The lowest ink of most of its columns
+    is on that row; what reaches below it hangs, whatever the OCR read it as: a g, a comma, and in some typefaces a
+    3, 4, 5, 7 or 9 (old-style figures: Georgia, Constantia).
+    A line of Chinese (or Japanese, Korean) with English words in it: where its characters of Chinese end, when
+    letters of those hang below them (_ideographs_foot)."""
+    if img is not None and _script(line.text) == "cjk":
+        return _ideographs_foot(img, line, ink)
+    if img is None or _script(line.text) != "latin":
+        return None
+    pixels = _line_ink(img, line, ink)
+    if pixels is None:
+        return None
+    (data, w), top = pixels, ink[0]
     lowest = {}
     for c in range(w):
         row = data[c::w].rfind(b"\xff")
@@ -531,6 +543,35 @@ def _ink_foot(img, line, ink):
     if sum(lowest.values()) < 6:
         return None
     return top + max(lowest, key=lambda row: (lowest[row], row)) + 1
+
+
+def _ideographs_foot(img, line, ink):
+    """One past the lowest row of the ink of the characters of Chinese (Japanese, Korean) of a line that has English
+    words in it whose letters hang below the line (g, p, y, brackets); None for any other line, and where it cannot
+    be told (a line without the engine's own words, too few characters of Chinese, ...).
+
+    Those letters reach further down than the characters do, a tenth of the size and more (Microsoft YaHei UI, and
+    Segoe UI, which draws its Chinese in that): measured by all of its ink as Chinese is, such a line came out one or
+    two sizes bigger than the rows of Chinese alone about it. The characters end where the lowest ink of the columns
+    of the words the engine read as characters of Chinese ends (tests/test_chinese_with_english_words.py)."""
+    words = getattr(line, "words", None)
+    if not words or not any(c in _DESCENDERS or c in _BRACKETS for c in line.text):
+        return None
+    # (and its marks, full width: a comma of Chinese reaches a row further down than the characters do, and a line of
+    # Chinese alone is measured with it)
+    own = [box for text, box in words if all(ord(c) >= 0x2E80 for c in text)]
+    pixels = _line_ink(img, line, ink) if len(own) >= 2 else None
+    if pixels is None:
+        return None
+    (data, w), (top, bottom), x0 = pixels, ink, line.box[0]
+    lowest = -1
+    for bx0, _, bx1, _ in own:
+        rim = max(1, round(0.1 * (bx1 - bx0)))   # (not the edge of the letter beside it: the hook of a j reaches back)
+        for c in range(max(0, round(bx0) - x0 + rim), min(w, round(bx1) - x0 - rim)):
+            lowest = max(lowest, data[c::w].rfind(b"\xff"))
+    foot = top + lowest + 1
+    # (characters of Chinese take most of the height of the line: a few that stand high, as 一 does, tell nothing)
+    return foot if lowest >= 0 and foot - top >= 0.75 * (bottom - top) else None
 
 
 def _feet(img, lines, ink):
@@ -578,7 +619,9 @@ def _measure(line, ink, marks=0, foot=None):
     text = line.text
     script = _script(text)
     if script == "cjk":
-        return h, 0.94
+        # (with English letters in it that hang below its characters of Chinese: measured to where those end, as
+        # Chinese alone is, _ideographs_foot)
+        return (foot - ink[0] - marks if foot is not None and ink[0] < foot < ink[1] else h), 0.94
     if script == "other":  # not measured: take the ink as spanning ascender to descender
         return h, 0.96
     marked = _capital_top(text)
