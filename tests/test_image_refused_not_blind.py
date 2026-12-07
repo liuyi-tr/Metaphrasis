@@ -20,7 +20,10 @@ Stood in for the company: a server on this computer. No key, no cost.
    next selection is sent with its picture
 2. the same refusal, with lines: sent again without the picture, translated; the next one is sent with its picture
 3. "image_url is only supported by certain models": remembered as before (no lines: the program says this model
-   cannot see pictures; with lines: they are sent without the picture)"""
+   cannot see pictures; with lines: they are sent without the picture)
+4. a model that takes no pictures, whose words have a word about a picture inside another word: "For more
+   information" ("format"), "for this operation" ("ratio"): remembered as one that takes no pictures (the words
+   were looked for inside other words too: the review of 2026-12-07)"""
 import json
 import os
 import tempfile
@@ -44,7 +47,9 @@ from ocr_win import OcrLine
 SEEN = []
 ANSWER = json.dumps({"blocks": [{"line_ids": [0], "translation": "译文"}]}, ensure_ascii=False)
 REFUSALS = {"picky": "Image too large: the image must be at most 1000 pixels on its longest side.",
-            "blind": "Invalid content type. image_url is only supported by certain models."}
+            "blind": "Invalid content type. image_url is only supported by certain models.",
+            "blind2": "This model does not support image input. For more information see the docs.",
+            "blind3": "Image input is not supported for this operation."}
 
 
 class H(BaseHTTPRequestHandler):
@@ -119,5 +124,11 @@ assert said is not None and "看不了图" in said, said
 said, sent = ask("blind", LINES)
 assert said is None and sent == [False], (said, sent)
 print("3 OK a model that says it takes no pictures is remembered as before")
+
+# 4 ---- words about a picture inside other words
+for model in ("blind2", "blind3"):
+    said, sent = ask(model, [])
+    assert said is not None and "看不了图" in said, "refused with %r, the user was told: %r" % (REFUSALS[model], said)
+print("4 OK a model that takes no pictures is known for one, though its words have \"format\" or \"ratio\" inside other words")
 srv.shutdown()
 print("ALL OK")

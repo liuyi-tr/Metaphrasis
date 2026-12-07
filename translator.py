@@ -562,8 +562,10 @@ def _allowed_output(said, limit):
 # for being a picture. A model that sees pictures refuses one now and then for that ("Image too large"); taken for a
 # model that cannot see, it was sent no picture for the rest of the run, and the user was told to choose another
 # model (found in a review of 883c956, 2026-12-05)
-_PICTURE_ITSELF = ("too large", "too big", "too small", "exceed", "size", "resolution", "dimension", "aspect", "ratio", "pixel",
-                   "decode", "corrupt", "format", "invalid image", "unable to process", "could not process", "failed to process")
+# Each at the start of a word ("sizes", "exceeds"): inside other words, "information" has "format" and "operation"
+# "ratio", and a model that takes no pictures says "For more information see the docs" (the review of 2026-12-07)
+_PICTURE_ITSELF = re.compile(r"(?<![a-z])(?:too large|too big|too small|exceed|size|oversize|resolution|dimension|aspect|ratio|"
+                             r"pixel|megapixel|decode|corrupt|format|invalid image|unable to process|could not process|failed to process)")
 
 
 def _no_picture(cfg):
@@ -653,7 +655,7 @@ def _call_openai(cfg, params, on_text, plain=False, alive=None):
                     if refused and with_image and cfg.vision == "auto" and any(
                             k in low for k in ("image", "vision", "multimodal", "content type")):
                         with_image = False
-                        if any(k in low for k in _PICTURE_ITSELF):
+                        if _PICTURE_ITSELF.search(low):
                             # (refused for what the picture is, not for being a picture: a model that sees pictures
                             # refuses one now and then. Not remembered: the next selection goes with its picture)
                             if must_see:
