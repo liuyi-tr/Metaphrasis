@@ -13,10 +13,13 @@ for each):
 
 1. the colours and strokes of each line of a page are measured once for the page (and once more as its block's)
 2. what the characters of each line stand on is looked for once
+3. the sizes of 600 lines of ten sizes are put together in less than 0.2 seconds (0.42 at first)
 
 The lines are drawn by Windows and read by the computer's own OCR; nothing is sent."""
 from _app import APP  # noqa: F401
 
+import random
+import time
 from collections import Counter
 from types import SimpleNamespace as NS
 from PIL import Image
@@ -24,6 +27,7 @@ from PIL import Image
 import gdi_text
 import ocr_win
 import render
+from ocr_win import OcrLine
 
 
 class Font:
@@ -71,4 +75,24 @@ print("1 OK the strokes of each line are measured once for the page, once for it
 most = max(feet[l.id] for l in lines)
 assert most <= 1, "what the characters of a line stand on is looked for %d times for one picture" % most
 print("2 OK what each line stands on is looked for once")
+
+# 3 ---- 600 lines of ten sizes put together quickly
+words = ["Settings", "Open file", "gallery", "Total items", "Report", "apply", "History", "Download", "agree", "Cancel", "quick view", "Page 4 of 9"]
+random.seed(600)
+made, ink, y = [], {}, 10
+for i in range(600):
+    size = random.choice([11, 12, 13, 14, 15, 16, 18, 20, 24, 28])
+    x0 = random.choice([10, 200, 420, 640])
+    text = random.choice(words)
+    made.append(OcrLine(i, text, (x0, y, x0 + round(len(text) * size * 0.55), y + round(size * 1.2))))
+    ink[i] = (y + 2, y + 2 + round(size * 0.95) + random.choice([-1, 0, 1]))
+    if x0 == 640:
+        y += round(size * 1.5)
+took = []
+for _ in range(3):
+    began = time.perf_counter()
+    render._row_sizes(made, ink)
+    took.append(time.perf_counter() - began)
+assert min(took) < 0.2, "600 lines of ten sizes are put together in %.2f s, not in less than 0.2" % min(took)
+print("3 OK 600 lines of ten sizes put together in %.2f s" % min(took))
 print("ALL OK")

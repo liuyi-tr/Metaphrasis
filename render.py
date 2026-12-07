@@ -4,6 +4,7 @@ Layout is preserved as far as possible: every translated line sits on the baseli
 
 Windows itself draws the text (gdi_text), so it is as sharp as the text around it; PIL is the fallback.
 """
+import bisect
 import logging
 import difflib
 import math
@@ -641,18 +642,37 @@ def _row_sizes(lines, ink, img=None, feet=None):
     # its row, or of the picture, below. In a picture with no line that tells a size, they are all the text there is)
     left = {i: v for i, v in result.items() if i in telling} or dict(result)
 
+    company = {}   # {line i: (its members, how wide they are all together)}, kept from one turn to the next
+    # (the lines left by their size, to find those within a few per cent of one without going through them all; taken
+    # in the order they are left in, as before)
+    place = {i: n for n, i in enumerate(left)}
+    ranked = sorted((v, place[i], i) for i, v in left.items())
+    values = [r[0] for r in ranked]
+    part = {i: round(made[i][1], 4) for i in left}
+
     def members(i):
         # (the lines of one size with line i: within a few per cent of it; of those measured with its part of a size,
         # those of its rows; of each other part, those of the rows of the one nearest it. So no two lines apart are
         # ever of one size, nor brought together by a third)
+        if i not in company:
+            out = worked_out(i)
+            company[i] = (out, sum(wide[j] for j in out))
+        return company[i][0]
+
+    def weight(i):
+        members(i)
+        return company[i][1]
+
+    def worked_out(i):
         v = left[i]
-        near = [j for j in left if abs(left[j] - v) <= 0.07 * v]
+        lo, hi = bisect.bisect_left(values, 0.93 * v - 1e-6), bisect.bisect_right(values, 1.07 * v + 1e-6)
+        near = sorted((r[2] for r in ranked[lo:hi] if abs(left[r[2]] - v) <= 0.07 * v), key=place.get)
         kinds = {}
         for j in near:
-            kinds.setdefault(round(made[j][1], 4), []).append(j)
+            kinds.setdefault(part[j], []).append(j)
         out = []
         for kind, js in kinds.items():
-            if kind == round(made[i][1], 4):
+            if kind == part[i]:
                 out += [j for j in js if not apart(i, j)]
             else:
                 best = min(js, key=lambda j: abs(left[j] - v))
@@ -660,7 +680,7 @@ def _row_sizes(lines, ink, img=None, feet=None):
         return out
 
     while left:
-        anchor = max(left, key=lambda i: (sum(wide[j] for j in members(i)), -i if isinstance(i, int) else 0))
+        anchor = max(left, key=lambda i: (weight(i), -i if isinstance(i, int) else 0))
         group = sorted((left[i], i) for i in members(anchor))
         half, run = sum(wide[i] for _, i in group) / 2, 0
         for v, i in group:  # (the middle one of them, each counting for as much as it is wide)
@@ -670,6 +690,15 @@ def _row_sizes(lines, ink, img=None, feet=None):
         for _, i in group:
             result[i] = v
             del left[i]
+        # (the members of a line are of the lines left within a few per cent of it: only where a line taken away now
+        # was among those are they worked out again. Worked out anew for every line at every turn, 600 lines of ten
+        # sizes took four times as long: the review of 2026-12-07)
+        taken = [u for u, _ in group]
+        for j in list(company):
+            if j not in left or any(abs(u - left[j]) <= 0.07 * left[j] for u in taken):
+                del company[j]
+        ranked = [r for r in ranked if r[2] in left]
+        values = [r[0] for r in ranked]
     if any(l.id in telling for l in lines):
         sizes = sorted({result[i] for i in telling})
         for a in lines:
