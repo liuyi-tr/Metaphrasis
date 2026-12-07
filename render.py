@@ -871,11 +871,13 @@ def _centered(members, text_box, span, size):
     return max(centers) - min(centers) <= max(3, size * 0.3) and max(widths) - min(widths) > size
 
 
-def _plain_strokes(img, lines, sizes):
-    """How wide the strokes of a picture's regular text are for its size: of its lines of dark text on a light
-    ground whose strokes are regular beyond doubt (SEMI_THRESHOLD or under), the middle one, each counting for as
-    much as it is wide. None for a picture with no such line: there is nothing then to call other text bolder than."""
-    found = []
+def _line_strokes(img, lines, sizes):
+    """{line id: (its ground, its ink, how wide its strokes are for its size, how wide it is)} of the lines of a
+    picture whose strokes say something (not a line without a size, one under 6 pixels high, nor a sign or two
+    short of three times as wide as high). Measured once for a picture, for its regular text (_plain_strokes) and
+    for its text on a dark ground (_dark_strokes) alike: each had measured every line by itself, and a page of 395
+    lines took 590 milliseconds longer (the review of 2026-12-07)."""
+    found = {}
     for l in lines:
         x0, y0, x1, y1 = l.box
         size = sizes.get(l.id)
@@ -883,9 +885,30 @@ def _plain_strokes(img, lines, sizes):
             continue
         pad = max(2, round((y1 - y0) * 0.15))
         bg, fg = _colors(img, l.box, (max(0, x0 - pad), max(0, y0 - pad), min(img.width, x1 + pad), min(img.height, y1 + pad)))
-        wide = _stroke_width(img, l.box, bg, fg) / size
+        found[l.id] = (bg, fg, _stroke_width(img, l.box, bg, fg) / size, x1 - x0)
+    return found
+
+
+def _page_strokes(img, lines, memo):
+    """The strokes of a picture's regular text and of its text on a dark ground, into memo, the lines measured once."""
+    measured = _line_strokes(img, lines, memo["sizes"])
+    memo["plain strokes"] = _plain_strokes(img, lines, memo["sizes"], measured)
+    memo["dark strokes"] = _dark_strokes(img, lines, memo["sizes"], measured)
+
+
+def _plain_strokes(img, lines, sizes, measured=None):
+    """How wide the strokes of a picture's regular text are for its size: of its lines of dark text on a light
+    ground whose strokes are regular beyond doubt (SEMI_THRESHOLD or under), the middle one, each counting for as
+    much as it is wide. None for a picture with no such line: there is nothing then to call other text bolder than.
+    measured: what _line_strokes found of the lines, when they have been measured already."""
+    measured = _line_strokes(img, lines, sizes) if measured is None else measured
+    found = []
+    for l in lines:
+        if l.id not in measured:
+            continue
+        bg, fg, wide, w = measured[l.id]
         if sum(bg) > sum(fg) and 0 < wide <= SEMI_THRESHOLD:
-            found.append((wide, x1 - x0))
+            found.append((wide, w))
     if not found:
         return None
     found.sort()
@@ -896,32 +919,30 @@ def _plain_strokes(img, lines, sizes):
             return wide
 
 
-def _dark_strokes(img, lines, sizes):
+def _dark_strokes(img, lines, sizes, measured=None):
     """How wide the strokes of the text on a dark ground of a picture are for its size, by script ({_script: width}):
     of its lines of light text on a dark ground in each script, the middle one, each counting for as much as it is wide
     (what the program can know: the weights are not; the regular text is most of a page and wider than its headings).
     By script: Latin letters are heavier for their size than Chinese or Japanese characters are, and on a page of
     both the headings in Japanese (0.120, 0.125) were no wider than the names and numbers in Latin letters (0.11 to
-    0.13), where its regular Japanese was 0.066 to 0.096. {} for a picture with no such line."""
+    0.13), where its regular Japanese was 0.066 to 0.096. {} for a picture with no such line.
+    measured: what _line_strokes found of the lines, when they have been measured already."""
+    measured = _line_strokes(img, lines, sizes) if measured is None else measured
     by = {}
     for l in lines:
         by.setdefault(_script(l.text), []).append(l)
-    return {script: wide for script, its in by.items() if (wide := _dark_middle(img, its, sizes)) is not None}
+    return {script: wide for script, its in by.items() if (wide := _dark_middle(its, measured)) is not None}
 
 
-def _dark_middle(img, lines, sizes):
+def _dark_middle(lines, measured):
     """The middle of the stroke widths of those lines that are light text on a dark ground (see _dark_strokes)."""
     found = []
     for l in lines:
-        x0, y0, x1, y1 = l.box
-        size = sizes.get(l.id)
-        if not size or y1 - y0 < 6 or sum(c.isalnum() for c in l.text) < 3 and x1 - x0 < 3 * (y1 - y0):
+        if l.id not in measured:
             continue
-        pad = max(2, round((y1 - y0) * 0.15))
-        bg, fg = _colors(img, l.box, (max(0, x0 - pad), max(0, y0 - pad), min(img.width, x1 + pad), min(img.height, y1 + pad)))
-        wide = _stroke_width(img, l.box, bg, fg) / size
+        bg, fg, wide, w = measured[l.id]
         if sum(bg) < sum(fg) and wide > 0:
-            found.append((wide, x1 - x0))
+            found.append((wide, w))
     if not found:
         return None
     found.sort()
@@ -2185,8 +2206,7 @@ def _waited_for(img, px, lines, memo, line, patch):
               and (abs(a0 - x0) <= 4 or abs(a1 - x1) <= 4 or abs((a0 + a1) - (x0 + x1)) <= 8)):
             if other.id not in memo["patches"]:   # (looked at by itself, as the line of a block of its own)
                 if "plain strokes" not in memo:
-                    memo["plain strokes"] = _plain_strokes(img, lines, memo["sizes"])
-                    memo["dark strokes"] = _dark_strokes(img, lines, memo["sizes"])
+                    _page_strokes(img, lines, memo)
                 _, its_size, _, cover, bg, _, _, span, _, _, _ = _analyze(img, px, [other], memo["sizes"], memo["baselines"], [], memo["plain strokes"], [],
                                                                          memo["dark strokes"])
                 its = _label_patch(img, px, other, cover, span, bg, its_size)
@@ -2458,8 +2478,7 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
     "left" changes nothing: what was found by measuring stays."""
     if key not in memo:
         if "plain strokes" not in memo:  # (once for a picture: what its regular text is like)
-            memo["plain strokes"] = _plain_strokes(img, lines, memo["sizes"])
-            memo["dark strokes"] = _dark_strokes(img, lines, memo["sizes"])
+            _page_strokes(img, lines, memo)
         keep = [k for m in members for k in memo.get("signs", {}).get(m.id, ())]
         memo[key] = _analyze(img, px, members, memo["sizes"], memo["baselines"], beside + keep, memo["plain strokes"], keep, memo["dark strokes"])
     (x0, y0, x1, y1), source_size, pad, cover, bg, fg, bold, span, centered, more, rows = memo[key]
