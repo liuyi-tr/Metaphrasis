@@ -12,6 +12,7 @@ for each):
   turn: 600 lines of ten sizes 106 -> 422 ms
 
 1. the colours and strokes of each line of a page are measured once for the page (and once more as its block's)
+2. what the characters of each line stand on is looked for once
 
 The lines are drawn by Windows and read by the computer's own OCR; nothing is sent."""
 from _app import APP  # noqa: F401
@@ -41,8 +42,8 @@ lines = ocr_win.recognize(img, "en")
 assert len(lines) >= 24, "(the OCR read %d lines: nothing is checked)" % len(lines)
 blocks = [NS(line_ids=[l.id], translation="设置和隐私", align="left", signs=None) for l in lines]
 
-strokes = Counter()
-real_stroke = render._stroke_width
+strokes, feet = Counter(), Counter()
+real_stroke, real_foot = render._stroke_width, render._ink_foot
 
 
 def counted_stroke(img, box, bg, fg):
@@ -50,14 +51,24 @@ def counted_stroke(img, box, bg, fg):
     return real_stroke(img, box, bg, fg)
 
 
-render._stroke_width = counted_stroke
+def counted_foot(img, line, ink):
+    feet[line.id] += 1
+    return real_foot(img, line, ink)
+
+
+render._stroke_width, render._ink_foot = counted_stroke, counted_foot
 try:
     render.render_translation(img, lines, blocks, {}, lang="zh", parts=[])
 finally:
-    render._stroke_width = real_stroke
+    render._stroke_width, render._ink_foot = real_stroke, real_foot
 
 # 1 ---- the strokes of each line, once for the page and once for its block
 most = max(strokes[tuple(l.box)] for l in lines)
 assert most <= 2, "the strokes of a line are measured %d times for one picture (once for the page, once as its block's, at most)" % most
 print("1 OK the strokes of each line are measured once for the page, once for its block")
+
+# 2 ---- what each line stands on, once
+most = max(feet[l.id] for l in lines)
+assert most <= 1, "what the characters of a line stand on is looked for %d times for one picture" % most
+print("2 OK what each line stands on is looked for once")
 print("ALL OK")

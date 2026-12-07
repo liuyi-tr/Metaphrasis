@@ -532,6 +532,13 @@ def _ink_foot(img, line, ink):
     return top + max(lowest, key=lambda row: (lowest[row], row)) + 1
 
 
+def _feet(img, lines, ink):
+    """{line id: what its characters stand on, as its ink shows it (_ink_foot)}, looked for once for a picture: the
+    sizes of its lines and their baselines are both measured by it (each had looked for itself, and a page of 395
+    lines took 180 milliseconds longer: the review of 2026-12-07)."""
+    return {l.id: _ink_foot(img, l, ink[l.id]) for l in lines}
+
+
 def _standing(text, ink, foot, marks=0):
     """How many rows of a line's ink stand above the line its characters stand on, when its ink hangs below that line
     further than the characters as read say it does; None otherwise.
@@ -594,10 +601,12 @@ def _measure(line, ink, marks=0, foot=None):
 LEAST_SIZE = 4  # (pixels) what measures smaller than this is no text: nothing so small is read
 
 
-def _row_sizes(lines, ink, img=None):
+def _row_sizes(lines, ink, img=None, feet=None):
     """Font size of every source line. Text on one row with similar height usually shares a size (a row of buttons, a table header), and the row's median is steadier than any single line.
-    img: the picture, to see in it how many rows the marks above capitals take (_mark_rows); without it, by their usual reach."""
-    made = {l.id: _measure(l, ink[l.id], _mark_rows(img, l, ink[l.id]) if img is not None else 0, _ink_foot(img, l, ink[l.id])) for l in lines}
+    img: the picture, to see in it how many rows the marks above capitals take (_mark_rows); without it, by their usual reach.
+    feet: what the characters of each line stand on (_feet), when that has been looked for already."""
+    feet = _feet(img, lines, ink) if feet is None else feet
+    made = {l.id: _measure(l, ink[l.id], _mark_rows(img, l, ink[l.id]) if img is not None else 0, feet[l.id]) for l in lines}
     own = {i: rows / ratio for i, (rows, ratio) in made.items()}
     latin = {l.id: _script(l.text) == "latin" for l in lines}
 
@@ -715,10 +724,12 @@ def _baseline(line, ink, size, foot=None):
     return ink[1] - _drop(line.text) * size
 
 
-def _row_baselines(lines, ink, sizes, img=None):
+def _row_baselines(lines, ink, sizes, img=None, feet=None):
     """Baseline of every source line. Lines on one row get a single shared value, so a row of labels cannot come out uneven by the odd pixel.
-    img: the picture, to see in it what the characters of a line stand on (_ink_foot)."""
-    est = {l.id: _baseline(l, ink[l.id], sizes[l.id], _ink_foot(img, l, ink[l.id])) for l in lines}
+    img: the picture, to see in it what the characters of a line stand on (_ink_foot); feet: that, when it has been
+    looked for already (_feet)."""
+    feet = _feet(img, lines, ink) if feet is None else feet
+    est = {l.id: _baseline(l, ink[l.id], sizes[l.id], feet[l.id]) for l in lines}
     order = sorted(lines, key=lambda l: est[l.id])
     result = {}
     i = 0
@@ -2262,8 +2273,9 @@ def _begin(img, lines, memo, afresh, named=None):
     if "sizes" not in memo:
         memo["patches"] = {}   # (of lines looked at for a small label's group: {line id: (its patch, its size) or None})
         ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
-        memo["sizes"] = _row_sizes(lines, ink, img)
-        memo["baselines"] = _row_baselines(lines, ink, memo["sizes"], img)
+        feet = _feet(img, lines, ink)
+        memo["sizes"] = _row_sizes(lines, ink, img, feet)
+        memo["baselines"] = _row_baselines(lines, ink, memo["sizes"], img, feet)
         # A line with a sign the OCR read into it, before its text or after it ("O Reply", "4.3K Q"), is measured as
         # its own text alone: the sign may stand taller than the letters, and the text came out a size or two bigger
         # than the text beside it. (A line read with its words: whatever the OCR read the sign as, see _end_sign. One
@@ -2289,14 +2301,17 @@ def _begin(img, lines, memo, afresh, named=None):
             # _row_sizes. Those without one are measured as they were: only what they are made one size with changes)
             measured = [signed.get(l.id, l) for l in lines]
             ink = {l.id: _ink_rows(img, l.box) if l.id in signed else _level(img, l, _ink_rows(img, l.box)) for l in measured}
-            memo["sizes"] = _row_sizes(measured, ink, img)
-            memo["baselines"] = _row_baselines(measured, ink, memo["sizes"], img)
+            # (a line without a sign has the ink it had: what it stands on is what was found of it)
+            feet = {l.id: _ink_foot(img, l, ink[l.id]) if l.id in signed else feet[l.id] for l in measured}
+            memo["sizes"] = _row_sizes(measured, ink, img, feet)
+            memo["baselines"] = _row_baselines(measured, ink, memo["sizes"], img, feet)
     elif any(l.id not in memo["sizes"] for l in lines):
         # lines that have come to the picture since it was measured (text the OCR left out: ocr_win.missed_lines):
         # they are measured among all its lines; what was measured before stays as it is
         ink = {l.id: _level(img, l, _ink_rows(img, l.box)) for l in lines}
-        sizes = _row_sizes(lines, ink, img)
-        baselines = _row_baselines(lines, ink, sizes, img)
+        feet = _feet(img, lines, ink)
+        sizes = _row_sizes(lines, ink, img, feet)
+        baselines = _row_baselines(lines, ink, sizes, img, feet)
         for l in lines:
             if l.id not in memo["sizes"]:
                 memo["sizes"][l.id], memo["baselines"][l.id] = sizes[l.id], baselines[l.id]
