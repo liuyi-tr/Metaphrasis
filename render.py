@@ -346,6 +346,9 @@ _ASCENDERS = set("bdfhklt")  # lowercase letters taller than capitals
 _DESCENDERS = set("gjpqy")  # letters with descenders
 _BRACKETS = set("()[]{}|")  # as tall as ascenders and as deep as descenders
 _SHALLOW = set(",;_Q$@")  # hang below the baseline too, a little less than letters do
+# brackets of Chinese, full width (and what the engine for Chinese reads them as): they reach below the characters of
+# Chinese about them, a row in most typefaces, two or three in Microsoft JhengHei UI (tests/test_chinese_with_brackets.py)
+_HANGING_MARKS = set("（）〔〕【】〖〗《》〈〉「」『』")
 _X_HEIGHT = set("acegmnopqrsuvwxyz.,:;-_~+=<>·•…–— ")  # nothing in these rises above the lowercase height
 _PLAIN_LOWER = set("aegmnqruy")  # lowercase letters OCR cannot mistake for their capitals (unlike c o s v w x z)
 
@@ -547,19 +550,21 @@ def _ink_foot(img, line, ink):
 
 def _ideographs_foot(img, line, ink):
     """One past the lowest row of the ink of the characters of Chinese (Japanese, Korean) of a line that has English
-    words in it whose letters hang below the line (g, p, y, brackets); None for any other line, and where it cannot
-    be told (a line without the engine's own words, too few characters of Chinese, ...).
+    words in it whose letters hang below the line (g, p, y, brackets), or brackets of Chinese (_HANGING_MARKS); None
+    for any other line, and where it cannot be told (a line without the engine's own words, too few characters of
+    Chinese, ...).
 
     Those letters reach further down than the characters do, a tenth of the size and more (Microsoft YaHei UI, and
     Segoe UI, which draws its Chinese in that): measured by all of its ink as Chinese is, such a line came out one or
-    two sizes bigger than the rows of Chinese alone about it. The characters end where the lowest ink of the columns
-    of the words the engine read as characters of Chinese ends (tests/test_chinese_with_english_words.py)."""
+    two sizes bigger than the rows of Chinese alone about it; and so did a line with brackets of Chinese in
+    Microsoft JhengHei UI. The characters end where the lowest ink of the columns of the words the engine read as
+    characters of Chinese ends (tests/test_chinese_with_english_words.py, test_chinese_with_brackets.py)."""
     words = getattr(line, "words", None)
-    if not words or not any(c in _DESCENDERS or c in _BRACKETS for c in line.text):
+    if not words or not any(c in _DESCENDERS or c in _BRACKETS or c in _HANGING_MARKS for c in line.text):
         return None
-    # (and its marks, full width: a comma of Chinese reaches a row further down than the characters do, and a line of
-    # Chinese alone is measured with it)
-    own = [box for text, box in words if all(ord(c) >= 0x2E80 for c in text)]
+    # (and its other marks, full width: a comma of Chinese reaches a row further down than the characters do, and a
+    # line of Chinese alone is measured with it)
+    own = [box for text, box in words if all(ord(c) >= 0x2E80 and c not in _HANGING_MARKS for c in text)]
     pixels = _line_ink(img, line, ink) if len(own) >= 2 else None
     if pixels is None:
         return None
