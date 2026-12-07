@@ -2551,10 +2551,15 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
     else:
         area, label, left_of, before, middle = (cover[0] + 1, cover[2] - 1), False, None, None, None
         # (a paragraph set at the right: its lines end at one place and begin at several, see _at_right_end)
-        end = None if centered or beside else _at_right_end(px, img.size, _row_boxes(members), source_size, bold, None, bg)
-        if said == "center" and not centered and not beside:
+        boxes = _row_boxes(members)
+        end = None if centered or beside else _at_right_end(px, img.size, boxes, source_size, bold, None, bg)
+        # A paragraph whose rows all begin at one place is set at the left (or flush on both sides, its rows full):
+        # "center" or "right" is not taken for it. (The model said "right" of a paragraph of three full rows set at
+        # the left, and its translation's last row was set at the right: the review of 2026-12-07.)
+        flush = len(boxes) >= 2 and max(b[0] for b in boxes) - min(b[0] for b in boxes) <= 2 * max(3, 0.15 * source_size)
+        if said == "center" and not centered and not beside and not flush:
             centered, end = True, None
-        elif said == "right" and end is None and not beside:
+        elif said == "right" and end is None and not beside and not flush:
             centered, end = False, x1
     center_x = middle if middle is not None else (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
     extra = None
