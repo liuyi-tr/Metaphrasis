@@ -15,6 +15,12 @@ OCR: tools/local/review_1207/drafts/right_probe2.py). Two ways led there:
    to the right of where its paragraph begins, with ink on its row before that, now begins where its ink begins:
    at the quote mark that opens it, too (looked for in the middle half of the row's height only, that row began
    at the first Chinese character, five pixels on: the review of 2026-12-07).
+4. a centred paragraph of two rows of nearly one length (as a heading is often broken into two even rows), said to
+   be centred, is centred; and one at the right, said to be at the right, is at the right. Their rows begin a few
+   pixels apart, and were taken by 1 for rows that begin at one place: the translation began at the left (the
+   review of 2026-12-07, tools/local/review_1207/center_even.py). Rows begin at one place (within that little)
+   where they begin within 2 pixels of each other, or no further apart than their middles stand ("center"), than
+   they end ("right").
 
 The rows are drawn by Windows; the lines are given as the OCR gave them on such a page, with boxes that hug the
 text drawn here. No request and no OCR."""
@@ -47,8 +53,8 @@ class Font:
 FONT = Font(SIZE)
 
 
-def width(text):
-    return gdi_text._width(text, SIZE, False, "Segoe UI")
+def width(text, size=SIZE):
+    return gdi_text._width(text, size, False, "Segoe UI")
 
 
 def fill(start, rng):
@@ -72,14 +78,15 @@ def ink_box(img, area=None):
     return (box[0] + area[0], box[1] + area[1], box[2] + area[0], box[3] + area[1]) if area else box
 
 
-def paragraph(rows, starts, skip=None):
+def paragraph(rows, starts, skip=None, size=SIZE):
     """(the picture, its lines): rows drawn one under another, each from its x in starts. skip: (the row whose head
     the OCR left out, that head)."""
-    placed = [(x, 34 + round(SIZE * 1.6) * k, row) for k, (x, row) in enumerate(zip(starts, rows))]
-    img = gdi_text.draw(Image.new("RGB", PAGE, WHITE), [(x, base, row, FONT, INK) for x, base, row in placed])
+    font = FONT if size == SIZE else Font(size)
+    placed = [(x, 34 + round(size * 1.6) * k, row) for k, (x, row) in enumerate(zip(starts, rows))]
+    img = gdi_text.draw(Image.new("RGB", PAGE, WHITE), [(x, base, row, font, INK) for x, base, row in placed])
     lines = []
     for n, (x, base, row) in enumerate(placed):
-        alone = gdi_text.draw(Image.new("RGB", PAGE, WHITE), [(x, base, row, FONT, INK)])
+        alone = gdi_text.draw(Image.new("RGB", PAGE, WHITE), [(x, base, row, font, INK)])
         box, text = ink_box(alone), row
         if skip and skip[0] == n:
             box = ink_box(alone, (x + round(width(skip[1])) + 2, 0, PAGE[0], PAGE[1]))
@@ -88,10 +95,10 @@ def paragraph(rows, starts, skip=None):
     return img, lines
 
 
-def drawn(img, lines, said):
+def drawn(img, lines, said, translation=TRANSLATION):
     """[(where the ink of each row of the translation begins, where it ends)], the model saying `said`."""
     parts = []
-    render.render_translation(img, lines, [NS(line_ids=[l.id for l in lines], translation=TRANSLATION, align=said, signs=None)], {}, lang="zh", parts=parts)
+    render.render_translation(img, lines, [NS(line_ids=[l.id for l in lines], translation=translation, align=said, signs=None)], {}, lang="zh", parts=parts)
     out = []
     for part in parts:
         for x, _, text, font in part["lines"]:
@@ -135,9 +142,31 @@ assert lines[1].box[0] - left > 2 * SIZE, "(the second row is not read as beginn
 head = paragraph(ROWS, [LEFT] * 3)[1][1].box[0]   # (where the ink of the second row begins: its quote mark)
 begins = [b[0] for b in render._ink_begins(img.load(), img.size, render._row_boxes(lines), WHITE, SIZE)]
 assert abs(begins[1] - head) <= 1, "the row whose head the OCR left out is taken to begin at %d, its ink (a quote mark) at %d" % (begins[1], head)
-for said in (None, "left"):
+for said in (None, "left", "right"):
     got = drawn(img, lines, said)
     assert len(got) >= 2 and all(abs(a - left) <= 3 for a, _ in got), "a paragraph at the left, the head of its second row not read (the model saying %r): the rows of its translation begin at %r, the source's at %d" % (
         said, [a for a, _ in got], left)
 print("3 OK a row whose head the OCR left out begins where its ink begins: the paragraph stays at the left")
+# 4 ---- two rows of nearly one length, centred or at the right: the word is taken
+MIDDLE, END = 392, 700
+PAIRS = [("Your files are synced and ready to", "open on any of the devices you use"),
+         ("Thank you for joining our community", "We hope you enjoy every single day")]
+near = 0   # (how many of them begin as near together as rows taken by 1 for rows that begin at one place)
+for size in (16, 20):
+    for rows in PAIRS:
+        img, lines = paragraph(rows, [round(MIDDLE - width(r, size) / 2) for r in rows], size=size)
+        apart = abs(lines[0].box[0] - lines[1].box[0])
+        assert 0 < apart <= size, "(the two rows do not begin a few pixels apart: nothing is checked) %r" % ([l.box for l in lines],)
+        near += apart <= 2 * max(3, 0.15 * size)
+        mid = (min(l.box[0] for l in lines) + max(l.box[2] for l in lines)) / 2
+        got = drawn(img, lines, "center", "欢迎加入，祝你每天开心")
+        assert all(abs((a + b) / 2 - mid) <= 3 for a, b in got), "a centred paragraph of two even rows (size %d, %d pixels apart), said to be centred: its translation stands about %r, the source about %.0f" % (
+            size, apart, [round((a + b) / 2) for a, b in got], mid)
+        img, lines = paragraph(rows, [round(END - width(r, size)) for r in rows], size=size)
+        end = max(l.box[2] for l in lines)
+        got = drawn(img, lines, "right", "欢迎加入，祝你每天开心")
+        assert all(abs(b - end) <= 3 for _, b in got), "a paragraph at the right of two even rows (size %d), said to be at the right: its translation ends at %r, the source at %d" % (
+            size, [b for _, b in got], end)
+assert near, "(no two rows begin as near together as rows that begin at one place: nothing is checked)"
+print("4 OK two rows of nearly one length, said to be centred or at the right, are set so")
 print("ALL OK")

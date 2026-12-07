@@ -2618,11 +2618,17 @@ def _where(img, px, lines, memo, key, members, beside, tags, text=None, said=Non
         end = None if centered or beside else _at_right_end(px, img.size, boxes, source_size, bold, None, bg)
         # A paragraph whose rows all begin at one place is set at the left (or flush on both sides, its rows full):
         # "center" or "right" is not taken for it. (The model said "right" of a paragraph of three full rows set at
-        # the left, and its translation's last row was set at the right: the review of 2026-12-07.)
-        flush = len(boxes) >= 2 and max(b[0] for b in boxes) - min(b[0] for b in boxes) <= 2 * max(3, 0.15 * source_size)
-        if said == "center" and not centered and not beside and not flush:
+        # the left, and its translation's last row was set at the right: the review of 2026-12-07.) At one place:
+        # within that little, and within 2 pixels of each other or no further apart than the middles of the rows
+        # stand (for "center"), than they end (for "right"). The rows of a centred heading broken into two even rows
+        # begin a few pixels apart and stand about one middle; taken for rows that begin at one place, its
+        # translation began at the left (the same review). Rows full from side to side begin within a pixel.
+        spread = lambda xs: max(xs) - min(xs)
+        lefts = [b[0] for b in boxes]
+        flush = len(boxes) >= 2 and spread(lefts) <= 2 * max(3, 0.15 * source_size)
+        if said == "center" and not centered and not beside and not (flush and (spread(lefts) <= 2 or spread(lefts) <= spread([(b[0] + b[2]) / 2 for b in boxes]))):
             centered, end = True, None
-        elif said == "right" and end is None and not beside and not flush:
+        elif said == "right" and end is None and not beside and not (flush and (spread(lefts) <= 2 or spread(lefts) <= spread([b[2] for b in boxes]))):
             centered, end = False, x1
     center_x = middle if middle is not None else (span[0] + span[1]) / 2 if len(members) == 1 else (x0 + x1) / 2
     extra = None
