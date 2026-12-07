@@ -12,6 +12,8 @@ reaches a row further down than the characters do, and a row of Chinese alone is
 
 1. a row of Chinese with English words that hang comes out the size of the same row without them: in YaHei UI, and
    in Segoe UI.
+2. and its baseline is had as the same row's without them: it was had from the lowest of its ink as from the bottom
+   of characters of Chinese, and stood one to three rows lower than the row's own.
 
 How tall the ink of characters of Chinese is, is had from the characters: two rows of different characters are a row
 apart now and then. Each row with English words here is measured against the same characters without them.
@@ -60,7 +62,7 @@ def engine_words(text, x, font, y0, y1):
 
 
 def page(face, size):
-    """(the picture, its lines as the engine gives them)"""
+    """(the picture, its lines as the engine gives them, the baseline each row is drawn on)"""
     font, step = Font(size, face), round(size * 1.7)
     placed = [(30, 30 + step * k, row) for k, row in enumerate(ROWS)]
     img = gdi_text.draw(Image.new("RGB", (900, 40 + step * len(ROWS)), WHITE), [(x, base, row, font, INK) for x, base, row in placed])
@@ -70,13 +72,13 @@ def page(face, size):
         box = ImageChops.difference(alone, Image.new("RGB", img.size, WHITE)).getbbox()
         words = engine_words(row, x, font, box[1], box[3])
         read.append(NS(text=" ".join(w.text for w in words), words=words))
-    return img, ocr_win._lines_from(NS(text_angle=0, lines=read), 1, img)
+    return img, ocr_win._lines_from(NS(text_angle=0, lines=read), 1, img), [base for _, base, _ in placed]
 
 
 def wrong(face, size):
     """[(face, size, the English words of a row with English words, the size measured for it, for the same row without
     them)] of the page, where those are not one size: as a picture's lines are measured before any block is laid out"""
-    img, lines = page(face, size)
+    img, lines, _ = page(face, size)
     assert len(lines) == len(ROWS), "(%s %d: the rows are not read as a line each, nothing is checked) %r" % (face, size, [l.text for l in lines if l.text.isascii()])
     memo = {}
     render._begin(img, lines, memo, True)
@@ -89,5 +91,23 @@ def wrong(face, size):
 found = [w for face in ("Microsoft YaHei UI", "Segoe UI") for size in (12, 14, 15, 16, 18, 20) for w in wrong(face, size)]
 assert not found, "rows of Chinese with English words that hang, measured another size than the same rows without them: %r" % (found,)
 print("1 OK a row of Chinese with English words that hang is measured as the same row without them (YaHei UI, Segoe UI; 12 to 20)")
+
+
+# 2 ---- ... and its baseline is had as the same row's without them
+def low(face, size):
+    """[(face, size, the English words of a row with English words, how far below the baseline it is drawn on its
+    baseline is had, the same for the same row without them)], where those are more than half a pixel apart"""
+    img, lines, bases = page(face, size)
+    assert len(lines) == len(ROWS), "(%s %d: the rows are not read as a line each, nothing is checked)" % (face, size)
+    memo = {}
+    render._begin(img, lines, memo, True)
+    off = [memo["baselines"][l.id] - base for l, base in zip(lines, bases)]
+    return [(face, size, " ".join(w for w in lines[k + 1].text.split() if w.isascii()), round(off[k + 1], 1), round(off[k], 1))
+            for k in range(0, len(lines), 2) if abs(off[k + 1] - off[k]) > 0.5]
+
+
+found = [w for face in ("Microsoft YaHei UI", "Segoe UI") for size in (12, 14, 15, 16, 18, 20) for w in low(face, size)]
+assert not found, "rows of Chinese with English words that hang, whose baseline is had lower than the same rows' without them: %r" % (found,)
+print("2 OK its baseline is had as the same row's without them")
 
 print("ALL OK")

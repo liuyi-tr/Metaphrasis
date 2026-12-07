@@ -788,7 +788,8 @@ def _baseline(line, ink, size, foot=None):
     """
     script = _script(line.text)
     if script == "cjk":  # ideographs reach a little below the baseline Latin letters stand on
-        return ink[1] - 0.11 * size
+        # (with English letters in it that hang below its characters of Chinese: from where those end, _ideographs_foot)
+        return (foot if foot is not None and ink[0] < foot < ink[1] else ink[1]) - 0.11 * size
     if script == "other":  # not measured: the middle of the ink is the middle of the line
         return (ink[0] + ink[1]) / 2 + 0.38 * size
     if _standing(line.text, ink, foot) is not None:   # (where the ink hangs further than what is read says: see _size)
