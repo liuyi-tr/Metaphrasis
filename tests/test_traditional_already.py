@@ -37,9 +37,10 @@ import settings
 import translator
 
 # 1 ---- what is Traditional Chinese already
-for text in ("已經完成了，請稍候再試", "設定 檢視 説明", "相關用戶", "查看 中文", "下午7:07 · 2026年11月29日 · 31.7萬 查看"):
+for text in ("已經完成了，請稍候再試", "設定 檢視 説明", "相關用戶", "查看 中文", "下午7:07 · 2026年11月29日 · 31.7萬 查看",
+             "台灣的天氣很好", "台北市政府", "請批准這個申請", "症狀很輕，不用擔心"):   # (台 准 症: written so in both, see traditional_already)
     assert ocr_win.traditional_already(text), "not taken for Traditional Chinese: %r" % text
-for text in ("已经完成了，请稍候再试", "查看 中文 相关用户", "Same prompt - big difference", "31.7", ""):
+for text in ("已经完成了，请稍候再试", "查看 中文 相关用户", "Same prompt - big difference", "31.7", "", "台湾的天气很好", "台风来了"):
     assert not ocr_win.traditional_already(text), "taken for Traditional Chinese: %r" % text
 print("1 OK text in Traditional Chinese is told from text with Simplified characters in it, and from text with no Chinese")
 

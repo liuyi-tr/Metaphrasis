@@ -363,11 +363,20 @@ def traditional_already(text):
     """Is a text in Chinese that is Traditional Chinese already? It has characters of Chinese, and not one that is
     written so in Simplified Chinese only: one that Windows writes otherwise in Traditional Chinese, and not otherwise
     in Simplified Chinese ("经", "关"). A character that is the same in both ("查看") says nothing, and nor does a
-    variant the OCR reads for one ("説"). Into Traditional Chinese, such a text is not translated (fanyi)."""
+    variant the OCR reads for one ("説"). Nor does a character that Windows writes otherwise in Traditional Chinese,
+    though Traditional Chinese writes it so as well (_BOTH_WAYS: "台灣", "批准", "症狀"). Into Traditional Chinese,
+    such a text is not translated (fanyi)."""
     han = [c for c in text if "㐀" <= c <= "鿿" or "豈" <= c <= "﫿"]
     if not han:
         return False
-    return not any(_as_written(c, _LCMAP_TRADITIONAL) != c and _as_written(c, _LCMAP_SIMPLIFIED) == c for c in han)
+    return not any(c not in _BOTH_WAYS and _as_written(c, _LCMAP_TRADITIONAL) != c and _as_written(c, _LCMAP_SIMPLIFIED) == c for c in han)
+
+
+# Characters that Windows writes otherwise in Traditional Chinese (台 as 臺, 准 as 準, 症 as 癥, ...) and that
+# Traditional Chinese writes so all the same: of the 77 characters Big5 has that Windows takes for Simplified Chinese
+# only, those (the others are the Simplified forms they are: 万 与 丰 价 体 机 网 气 ...). "台灣的天氣很好" was taken
+# for Simplified Chinese and sent to be translated into what it was (the review of 2026-12-07)
+_BOTH_WAYS = frozenset("台准症岩凶划佣狸杆苟朴芸痴晒")
 
 
 def is_chinese_line(text):
