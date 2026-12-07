@@ -14,7 +14,7 @@ A small tool for Windows. From any language into any language, on your own AI AP
 
 <p align="center"><sub>Above: Alt + ~, a box round a part of the screen, and the translation is written where the original was. Below: one sentence turned into eight languages with Alt + 1. Each row is one real conversion, eight of them put together in one picture; one press of the key gives one language.</sub></p>
 
-> This page describes **1.2.1**. Compared with 1.1.2 it types a conversion in line by line, takes a new user through the key and a first try of each feature with a small card at the first start, and much has changed in how a translation is laid back over the original. If something goes wrong, please open an issue.
+> This page describes **1.3.0**. Compared with 1.2.1 a translation is laid back over the original more as it was: centred text and text at the right stay there, a small label or button makes room for a longer translation, a small icon beside text is kept more often, and with Claude text the OCR missed is translated too. If something goes wrong, please open an issue.
 
 There are plenty of translation extensions for browsers. Outside the browser, in desktop apps, chat windows, PDF readers, a paused video, I never found one I liked, and machine translation is hard to read. This fills that gap. Windows 10 / 11 only.
 
@@ -336,11 +336,10 @@ For a conversion the log records only lengths and timings. With `save_history` o
 
 ## Known issues
 
-Laying a translation back over the original: three things are not right yet in 1.2.1, and are being worked on.
+Laying a translation back over the original: two things are not right yet in 1.3.0, and are being worked on.
 
-- **Centred text.** When only two lines are selected (a heading and the button under it, say), the heading's translation is set at the left. This is repaired and will be in the next version. And when a translation ends with a full-width mark such as "！" or "。", its line stands a few pixels to the left of the middle.
 - **The room under a paragraph.** When a translation is much shorter than its source (five lines become two, say), some empty room is still left under the paragraph.
-- **A number after a small icon.** When the icon is made of several parts, or only a single number follows it, the icon may still be erased and the number may still be written too big.
+- **A small icon beside text.** An icon that looks like a letter (a speech bubble read as "p", a magnifier as "Q"), or one stuck to the word after it, may still be erased or written as text, and the text beside it may come out a size too big.
 
 ## Limitations
 
