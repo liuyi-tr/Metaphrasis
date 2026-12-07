@@ -9,7 +9,9 @@ to tell that the colon was the matter. And what has no http:// before it was tak
 
 Now the colon and full stops of a Chinese input method are read as ":" and ".". What has no http:// before it is a
 host and a port ("127.0.0.1:7890", as proxy software gives it), or is said to be wrong as the file is read: with
-what was written, when it is nothing like a key, the way to write it, and that no proxy is an empty proxy.
+what was written, when it is nothing like a key, the way to write it, and that no proxy is an empty proxy. A slash
+may stand after the port, as an address is often copied ("127.0.0.1:7890/" was said to be wrong, though
+"http://127.0.0.1:7890/" is taken: the review of 2026-12-07).
 
 No request: the settings are read from files written into a folder of their own."""
 from _app import APP  # noqa: F401
@@ -50,4 +52,10 @@ for written in ("127.0.0.1 7890", "无", "none", "localhost", "127.0.0.1:"):
     assert said is not None, "proxy = %s is taken: %r" % (written, cfg.proxy)
     assert written in said and "http://127.0.0.1:7890" in said and "空着" in said, said
 print("2 OK what is no host and port is said to be wrong as the file is read, with what was written and how to write it")
+
+# 3 ---- a host and port with a slash after it
+for written in ("127.0.0.1:7890/", "127.0.0.1：7890/"):
+    cfg, said = loaded(written)
+    assert said is None and cfg.proxy == "http://127.0.0.1:7890/", (written, said, cfg and cfg.proxy)
+print("3 OK a host and port with a slash after it is taken, as it is with http:// before it")
 print("ALL OK")

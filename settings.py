@@ -593,8 +593,9 @@ def _proxy(value):
 
 
 _TYPED_WIDE = str.maketrans({"：": ":", "。": ".", "．": "."})   # (a colon and full stops of a Chinese input method)
-# a proxy with no scheme before it: [name[:password]@]host:port, the host a name, an IPv4 address or [an IPv6 one]
-_HOST_AND_PORT = re.compile(r"(?:[^\s@/:]+(?::[^\s@/]*)?@)?(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.\-]+):\d{1,5}")
+# a proxy with no scheme before it: [name[:password]@]host:port, the host a name, an IPv4 address or [an IPv6 one];
+# a slash may stand after the port, as an address is often copied ("127.0.0.1:7890/")
+_HOST_AND_PORT = re.compile(r"(?:[^\s@/:]+(?::[^\s@/]*)?@)?(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.\-]+):\d{1,5}/?")
 
 
 _LANG_ALIASES = {
