@@ -219,6 +219,23 @@ def _frames(img, boxes):
             x += step
         return None
 
+    def outside(y, step, a, b):
+        """Whether the rows from y on outwards (step: -1 up, 1 down), right outside a line of a frame running from a to
+        b, have nothing against that line: no ink but the round end of the frame itself (a patch with round corners:
+        one stretch a row, each no longer than the one before it, and soon none). Where they are beyond what is looked
+        at, what is there is unseen: not so, but at the edge of the picture itself."""
+        longest = b - a
+        for _ in range(max(2, (b - a) // 4)):
+            if not 0 <= y < h:
+                return top == 0 if y < 0 else top + h >= img.height
+            runs = [m.end() - m.start() for m in re.finditer(rb"\xff+", ink[y * w + a + 2:y * w + b - 2])]
+            if not runs:
+                return True
+            if len(runs) > 1 or runs[0] > longest:
+                return False
+            longest, y = runs[0], y + step
+        return False
+
     frames = []
     for bx0, by0, bx1, by1 in boxes:
         x0, y0, x1, y1 = bx0 - left, by0 - top, bx1 - left, by1 - top
@@ -243,6 +260,12 @@ def _frames(img, boxes):
                 ya -= 1
             while yb < h - 1 and yb - ya <= 3 * (y1 - y0) + 6 and run(yb + 1, a, b, most):
                 yb += 1
+            # (the lines of a frame have nothing against them on the outside. A long stroke at the foot of a character
+            # of Chinese in the row above, and one at the head of a character in the row below, have the rest of their
+            # characters on them: in a paragraph of Chinese whose rows stand near together, the characters of one
+            # width, the gaps between them one under another from row to row, a character between two such was taken
+            # for a word in a frame. tests/test_chinese_rows_no_frames.py)
+            clear = outside(ya - 1, -1, a, b) and outside(yb + 1, 1, a, b)
             # (the frame's colour: what its top line is, when that is of one colour all along, as a line drawn or a
             # patch is. The strokes of letters that happen to stand in a row are of many, and are no colour to go by)
             line = [colours[x, ya] for x in range(a, b)]
@@ -251,7 +274,7 @@ def _frames(img, boxes):
             if any(max(c[k] for c in line) - min(c[k] for c in line) > 16 for k in range(3)):
                 tone = None
             fx0, fx1 = side(a - 1, -1, ya, yb, yb - ya + 2, tone), side(b, 1, ya, yb, yb - ya + 2, tone)
-            if fx0 is not None and fx1 is not None and yb - ya <= 3 * (y1 - y0) + 6:
+            if clear and fx0 is not None and fx1 is not None and yb - ya <= 3 * (y1 - y0) + 6:
                 frame = (left + fx0 + 1, top + ya, left + fx1, top + yb + 1)
         frames.append(frame)
     if frames[0] is not None and all(f == frames[0] for f in frames):
