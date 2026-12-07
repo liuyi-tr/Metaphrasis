@@ -12,7 +12,9 @@ OCR: tools/local/review_1207/drafts/right_probe2.py). Two ways led there:
    several places with nothing before them.
 3. the OCR left out the Chinese at the head of the second row and read that row as beginning further right: rows
    that end at one place and begin at several were a paragraph set at the right. A row that is read as beginning
-   to the right of where its paragraph begins, with ink on its row before that, now begins where its ink begins.
+   to the right of where its paragraph begins, with ink on its row before that, now begins where its ink begins:
+   at the quote mark that opens it, too (looked for in the middle half of the row's height only, that row began
+   at the first Chinese character, five pixels on: the review of 2026-12-07).
 
 The rows are drawn by Windows; the lines are given as the OCR gave them on such a page, with boxes that hug the
 text drawn here. No request and no OCR."""
@@ -130,6 +132,9 @@ print("2 OK a paragraph at the right is still set at the right")
 img, lines = paragraph(ROWS, [LEFT] * 3, skip=(1, HEAD))
 left = min(l.box[0] for l in lines)
 assert lines[1].box[0] - left > 2 * SIZE, "(the second row is not read as beginning further right: nothing is checked) %r" % ([l.box for l in lines],)
+head = paragraph(ROWS, [LEFT] * 3)[1][1].box[0]   # (where the ink of the second row begins: its quote mark)
+begins = [b[0] for b in render._ink_begins(img.load(), img.size, render._row_boxes(lines), WHITE, SIZE)]
+assert abs(begins[1] - head) <= 1, "the row whose head the OCR left out is taken to begin at %d, its ink (a quote mark) at %d" % (begins[1], head)
 for said in (None, "left"):
     got = drawn(img, lines, said)
     assert len(got) >= 2 and all(abs(a - left) <= 3 for a, _ in got), "a paragraph at the left, the head of its second row not read (the model saying %r): the rows of its translation begin at %r, the source's at %d" % (

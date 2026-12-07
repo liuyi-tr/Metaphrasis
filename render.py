@@ -2968,15 +2968,18 @@ def _row_boxes(members):
 def _ink_begins(px, size, rows, bg, text_size):
     """The rows of a paragraph (see _row_boxes), each from where its ink begins. A row read as beginning to the right
     of where the paragraph begins, with ink on its row before that, begins at that ink: words in another script at
-    the head of a row that the OCR left out ("“不再提醒” and ...", read as "and ..."). Looked for in the middle half
-    of the row's height, from where the paragraph begins to the row; ink is a few columns that run up to about a
-    space before the row (a speck far off is not)."""
+    the head of a row that the OCR left out ("“不再提醒” and ...", read as "and ..."). Looked for over the row's
+    height but a tenth of it at the top and at the bottom (in the middle half only, the quote mark that opens such
+    a head was missed, and the row began at the first character after it: the review of 2026-12-07), from where the
+    paragraph begins to the row; ink is a few columns that run up to about a space before the row (a speck far off
+    is not)."""
     little = max(3, 0.15 * text_size)
     first = min(r[0] for r in rows)
     out = []
     for a, b, c, d in rows:
         if a - first > 2 * little:
-            top, bottom = max(0, round(b + (d - b) / 4)), min(size[1], round(d - (d - b) / 4) + 1)
+            rim = max(1, round((d - b) / 10))
+            top, bottom = max(0, b + rim), min(size[1], d - rim)
             inked = [x for x in range(max(0, round(first)), min(size[0], round(a) - 1))
                      if any(not _is_background(px[x, y], bg) for y in range(top, bottom))]
             if len(inked) >= max(2, 0.2 * text_size) and inked[-1] >= a - 1.5 * text_size:
