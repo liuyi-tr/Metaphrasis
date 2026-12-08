@@ -31,4 +31,14 @@ for text in ("key 0123456789abcdef0123456789abcdef", "md5=d41d8cd98f00b204e98009
              "my password is Abc12345xyz", "request: 0123456789abcdef0123456789abcdef"):
     assert redact.redact(text) != text, "no longer masked: %r" % text
 print("2 OK keys, hex with no such name before it, a password said are masked as before")
+
+# 3 ---- a text that holds, of itself, what was put in for such a number while the rest was looked at (a nul, a
+# number, a nul): it is said as it is. (It made an IndexError, or a number from elsewhere in the line was put there)
+NUL = chr(0)
+for text in ("a" + NUL + "5" + NUL + "b", NUL + "0" + NUL + " request id: 9f86d081884c7d659a2feaa0c55ad015",
+             "request id: 9f86d081884c7d659a2feaa0c55ad015 " + NUL + "1" + NUL):
+    assert redact.redact(text) == text, "%r -> %r" % (text, redact.redact(text))
+out = redact.redact("request id: 9f86d081884c7d659a2feaa0c55ad015 " + NUL + "0" + NUL + " sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z")
+assert out == "request id: 9f86d081884c7d659a2feaa0c55ad015 " + NUL + "0" + NUL + " sk-***", out
+print("3 OK a text that holds what is put in for such a number meanwhile is said as it is")
 print("ALL OK")

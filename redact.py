@@ -55,17 +55,22 @@ def redact(text):
     for line in text.split("\n"):
         original = line
         kept = []
+        # (what stands for a number kept meanwhile is a character the line does not hold: a nul, a number and a nul
+        # of the text itself are not taken for it)
+        mark = next((c for c in map(chr, range(0xE000, 0xF900)) if c not in line), None)
 
         def keep_id(m):
             kept.append(m.group("id"))
-            return m.group(0)[:m.start("id") - m.start(0)] + "\x00%d\x00" % (len(kept) - 1)
-        line = _REQUEST_ID.sub(keep_id, line)
+            return m.group(0)[:m.start("id") - m.start(0)] + "%s%d%s" % (mark, len(kept) - 1, mark)
+        if mark:
+            line = _REQUEST_ID.sub(keep_id, line)
         for pattern, keep in _PATTERNS:
             line = pattern.sub(lambda m, k=keep: m.group(0)[:k] + "***", line)
         line = _LONG_TOKEN.sub(lambda m: "***" if _random_looking(m.group(0)) else m.group(0), line)
         line = _HEX.sub(lambda m: "***" if _letter_and_digit(m.group(0)) else m.group(0), line)
         line = _SAID.sub(lambda m: m.group("head") + "***" if _letter_and_digit(m.group("value")) else m.group(0), line)
-        line = re.sub("\x00(\\d+)\x00", lambda m: kept[int(m.group(1))], line)
+        if kept:
+            line = re.sub(mark + r"(\d+)" + mark, lambda m: kept[int(m.group(1))], line)
         hit = line != original
         stripped = original.strip()
         if not hit and previous_hit and _TAIL.match(stripped) and _random_looking(stripped):
