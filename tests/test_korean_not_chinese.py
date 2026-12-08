@@ -21,6 +21,10 @@ character on the page). Now:
 2. with the computer's own engines: a page of Korean, a page of Chinese, a page of English
 3. in the program: the page of Korean is translated, with the right pack or with none; the page of Chinese is
    left as it is, as before
+4. Korean with Latin words beside it (a row of ID, PW, OS; Windows, Microsoft Store): it was told as Korean only
+   with three times as many characters as Latin words, and was taken for Japanese (into Japanese: "Japanese
+   already", nothing translated; read with the pack for Japanese, where that is the one installed). Now as for the
+   pages of Korean above; English is what it was
 
 No request is made: the model is stood in for. The two engines are the computer's own."""
 from _app import APP
@@ -164,4 +168,34 @@ else:
     asked, kinds, read_with = run_job(english_page, packs=set())
     assert kinds == ["job_done"] and asked[0][1] is False, "a page of English: %r, unreliable %r" % (kinds, asked and asked[0][1])
     print("3 OK the page of Korean is translated: with the pack for Korean when it is there, never with the one for Japanese, else read by the model; Chinese and English as before")
+
+# 4 ---- Korean with Latin words beside it
+# (as the engine for Chinese read three pages made for this: two lines of Korean over a row of ID PW OS UI PC AI OK IP
+# ON; an update notice with Windows, PC and Microsoft Store in it; one line of Korean over a shorter row)
+WITH_LATIN = ["星 彐 旦 号 叫 斜 矧 0 CI 趔 亞 昌 öH 平 矧 ID PW OS IJI PC AI OK 甲 ON",
+              "Windows 吲 0 丨 旦 号 鬯 斜 LI 匚 卜 PCS 丑 天 | 匚 卜 矧 Microsoft Sto re 垦 渊 0 恒 LI 匚 卜 ，",
+              "号 6 卜 世 己 | 科 0 丨 LI 匚 卜 ID PW OS UI PC AI OK"]
+for text in WITH_LATIN:
+    assert ocr_win.is_korean_text(text), "Korean with Latin words beside it is not told as Korean: %s" % text
+# (and as it read a page of English with bars, brackets and a row of the same letters, at 13 and 20 pixels)
+for text in ("l | I 丨 卜 Settings and privacy for this account l 丨 卜",
+             "Sign in | Settings | Help | About | Privacy | Terms [Cance 刂 [OKJ [ApplyJ [CloseJ [RetryJ [lgnore] IJUID: 凵 IJ-CCC-IJUIJ | CPU 12 ％ | "
+             "GPIJ 3 ％ | RAM 4 GB ltem [ 1 ] | ltem [ 2 ] | ltem [ 3 ] | lll | | | 旧 | File Edit View TooIs HeIp | ID PW OS IJI PC AI OK",
+             "Sign in | Settings | Help | About | Privacy | Terms [Cance 刂 [OK] [Apply] [Close] [Retry] 卩 gnore] UUID: 凵 U-CCC-UUU | CPU 12 ％ | "
+             "GPU 3 ％ | RA M 4GB ltem [ 1 ] | ltem [ 2 ] | ltem [ 3 ] | 田 | 田 | | File Edit View T001s Help | ID PW OS UI PC AI OK"):
+    assert not ocr_win.is_korean_text(text), "English is taken for Korean: %r" % text
+ABBR = [(40, 60, "로그인 정보를 입력하세요", 20, True), (40, 110, "아이디와 비밀번호를 확인해 주세요", 15, False), (40, 150, "ID   PW   OS   UI   PC   AI   OK   IP   ON", 15, False)]
+NAMES = [(40, 60, "Windows 업데이트를 설치하는 중입니다", 20, True), (40, 110, "PC를 끄지 마세요. Microsoft Store 앱도 함께 업데이트됩니다.", 15, False)]
+if not ocr_win.has_language("zh"):
+    print("4 (no OCR engine for Chinese here: only what it read elsewhere is checked)")
+else:
+    for texts in (ABBR, NAMES):
+        page = drawn(texts, "ko")
+        insp = ocr_win.inspect(page)
+        read = " ".join(l.text for l in insp.lines)
+        assert getattr(insp, "korean", False) and ocr_win.is_foreign(insp, ocr_win.recognize(page)), "a page of Korean with Latin words is not told as Korean: %s" % read
+        asked, kinds, read_with = run_job(page, packs={"ja"}, target="日文")
+        assert kinds == ["job_done"] and len(asked) == 1 and "ja" not in read_with, \
+            "a page of Korean with Latin words, into Japanese, with the pack for Japanese only: %r, read with %r" % (kinds, read_with)
+    print("4 OK Korean with Latin words beside it is Korean: into Japanese it is translated, and not read with the pack for Japanese; English is what it was")
 print("ALL OK")

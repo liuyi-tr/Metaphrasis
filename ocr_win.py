@@ -384,11 +384,13 @@ def is_chinese_text(text):
 def is_korean_text(text):
     """From the Chinese engine's output: the content looks Korean. That engine reads Korean as Chinese characters,
     a good part of them shapes that Chinese does not use (_HANGUL_GHOSTS): one in ten of what it read, at least.
-    Not a text with Latin words in number (English, of which it reads an l or a bar as 丨): for a page that mixes
-    Korean with those, is_foreign has its other ways."""
+    Not a text with more Latin words than such characters (English, of which it reads an l or a bar as 丨, a U as
+    凵: a page of it gives a handful of characters to some forty words). Korean with a row of ID, PW, OS beside it,
+    or Windows and Microsoft Store in it, gives more characters than words, if not three times as many: it was taken
+    for Japanese then (is_foreign), and into Japanese it was "Japanese already"."""
     hanzi, words, kana, _ = _script_stats(text)
     odd = sum(c in _HANGUL_GHOSTS for c in text)
-    return not kana and hanzi >= 4 and hanzi >= 3 * words and odd >= max(2, hanzi * 0.1)
+    return not kana and hanzi >= 4 and hanzi >= words and odd >= max(2, hanzi * 0.1)
 
 
 _LCMAP_SIMPLIFIED, _LCMAP_TRADITIONAL = 0x02000000, 0x04000000
