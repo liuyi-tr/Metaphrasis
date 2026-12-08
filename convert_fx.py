@@ -101,9 +101,45 @@ def window_frame(window):
     return seen
 
 
+user32.GetWindow.restype = wintypes.HWND
+user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.IsIconic.argtypes = [wintypes.HWND]
+user32.GetWindowLongW.restype = ctypes.c_long
+user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+
+
+def in_front(window, box):
+    """Another window that lies in front of `window` where box (left, top, right, bottom on the screen) is, and that a
+    look at the screen (grab) shows there; None when there is none, or `window` is not known. Such a window is
+    visible, not minimized, not hidden away by Windows (cloaked: its own flyouts while they are not wanted, the
+    windows of another desktop) and not layered (a look at the screen does not show those, nor the layers made
+    here). The little preview of a program that comes up while the mouse rests on it in the taskbar is one: it lies
+    in front of everything. What is asked is the order the windows lie in, not the screen."""
+    if not window:
+        return None
+    other = window
+    for _ in range(2000):  # (the windows may be put in another order meanwhile: the walk never goes round and round)
+        other = user32.GetWindow(other, 3)  # (3: the next window in front of it)
+        if not other:
+            return None
+        if not user32.IsWindowVisible(other) or user32.IsIconic(other) or user32.GetWindowLongW(other, -20) & 0x80000:  # (-20, 0x80000: layered)
+            continue
+        cloaked, r = wintypes.DWORD(0), wintypes.RECT()
+        if dwmapi.DwmGetWindowAttribute(other, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) == 0 and cloaked.value:  # (14: cloaked)
+            continue
+        if dwmapi.DwmGetWindowAttribute(other, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0 or r.right <= r.left:  # (9: as it is drawn)
+            if not user32.GetWindowRect(other, ctypes.byref(r)):
+                continue
+        if r.left < box[2] and box[0] < r.right and r.top < box[3] and box[1] < r.bottom:
+            return other
+    return None
+
+
 def grab(box):
     """What is on the screen in box (left, top, right, bottom), on whichever monitor that is. The layers made here are
-    not in it: it shows what lies under them."""
+    not in it: it shows what lies under them. Any other window in front of what is looked at is (see in_front)."""
     return ImageGrab.grab(bbox=box, all_screens=True)
 
 
@@ -1554,6 +1590,21 @@ class Look:
         self.everything = False  # does the result take the place of all the box holds? (see replacing)
         self.window = None  # the window the box is in (known when the result goes in),
         self.room = None    # ... and how much room the box had then above and below its lines (None: not known)
+        self._told_front = False
+
+    def _seen(self, box):
+        """Is there nothing in front of the box's window where box is (see in_front)? A picture taken there now would
+        hold the window that is, and laid over the box it would go on showing it there after that window has gone:
+        the little preview of a program that comes up while the mouse rests on it in the taskbar stood in the box,
+        as it was, until the converted text had been typed past it. Nothing is laid then: the text goes in as it
+        does where nothing can be laid."""
+        other = in_front(user32.GetForegroundWindow(), box)  # (the box has the keyboard: its window is in front)
+        if other and not self._told_front:
+            self._told_front = True
+            kind = ctypes.create_unicode_buffer(128)
+            user32.GetClassNameW(other, kind, 128)
+            log.info("Convert: another window (of the kind %s) lies in front of the input box; nothing is laid over it", kind.value or "?")
+        return not other
 
     def waiting(self, place):
         """The text is taken and the answer is awaited: the light that passes over a screenshot while its translation
@@ -1563,7 +1614,7 @@ class Look:
         try:
             import inputbox
             found = (self.cover.box, self.cover.picture.convert("RGB")) if self.cover else box_picture(self.session, self.scale)
-            if not found:
+            if not found or not self.cover and not self._seen(found[0]):
                 return
             box, picture = found[:2]
             lines = [types.SimpleNamespace(box=(max(0, int(l) - box[0]), max(0, int(t) - box[1]),
@@ -1603,6 +1654,8 @@ class Look:
     def _lay(self, kind):
         try:
             found = box_picture(self.session, self.scale)
+            if found and not self._seen(found[0]):
+                return None
             if found:
                 layer = kind(found[0], found[1], self.scale)
                 layer.up()
@@ -1637,6 +1690,8 @@ class Look:
                     self._told = True
                     log.info("Convert: the input box does not say where it is on the screen, or is as big as a page; nothing is laid over it")
                 return
+            if not self._seen(found[0]):
+                return
             box, picture, more = found  # (the box, and the little more above and below it that it is drawn on)
             lines = [l for l in self.session.box_lines() if l[2] - l[0] >= 1 and l[3] - l[1] >= 1]
             self.room = lines and (max(0.0, min(l[1] for l in lines) - (box[1] + more)), max(0.0, box[3] - more - max(l[3] for l in lines))) or None
@@ -1670,6 +1725,8 @@ class Look:
             # the box's own rectangle in what is covered
             core = (x0 - box[0], y0 - box[1] + more, x1 - box[0], y1 - box[1] - more)
             if grow:
+                if not self._seen(box):  # (the picture holds the room the box may grow into as well)
+                    return
                 picture = grab(box)
                 try:
                     if seen and around[1] <= box[1] and box[3] <= around[3]:
@@ -1714,6 +1771,9 @@ class Look:
                 area = [max(area[0], inside[0]), max(area[1], inside[1]), min(area[2], inside[2]), min(area[3], inside[3])]
             if area[2] - area[0] < 8 or area[3] - area[1] < 8:
                 log.info("Convert (rising): the box's text is said to be outside the window it is in")
+                return None
+            shown = rise_fx.bands(lines)  # (of the picture, the veil shows the box's lines as they were: a band for each)
+            if not self._seen((area[0], max(area[1], int(shown[0][0])), area[2], min(area[3], math.ceil(shown[-1][1])))):
                 return None
             old = grab(tuple(area))
             first = old.crop((0, max(0, int(lines[0][1]) - area[1]), old.width, max(1, int(lines[0][3]) - area[1])))

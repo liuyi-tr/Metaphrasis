@@ -1361,4 +1361,83 @@ look = fx.Look(Box(BOX), 1.0)
 look.taking(), look.taken(), look.replacing(), look.replaced(), look.over()
 assert story == [] and look.cover is None and look.change is None
 print("6 OK over one conversion: the box is covered while its text is taken, the old text is held while the new goes in, and nothing is left lying there however it ends")
+
+# ---------- 7) another window in front of the box: nothing is laid over it ----------
+# A picture of the box taken while another window lies in front of it holds that window (a look at the screen shows
+# it), and laid over the box it went on showing it after the window had gone: the little preview of a program that
+# comes up while the mouse rests on it in the taskbar stood in the box, as it was, until the converted text had been
+# typed past it. Whatever is laid over the box shows what the screen showed there when it was laid: with another
+# window in front of the box nothing is laid, and the text goes in as it does where nothing can be laid
+import types
+import rise
+import rise_fx
+
+PREVIEW = (300, 150, 640, 420)   # where the other window is
+
+
+def overlaps(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def screen(box):   # a look at the screen there shows that window, in front of the box (with its two lines of text)
+    im = lines_image([34, 12]).resize((box[2] - box[0], box[3] - box[1]))
+    ImageDraw.Draw(im).rectangle((PREVIEW[0] - box[0], PREVIEW[1] - box[1], PREVIEW[2] - box[0] - 1, PREVIEW[3] - box[1] - 1), fill=(40, 90, 160))
+    return im
+
+
+class Typed(Box):   # a box that also says what it holds and where its lines are, for the typing (rise.py)
+    def box_state(self):
+        return "中" * 20, self.lines, self.rect
+
+
+fx.grab = screen
+fx.window_part = lambda window, box: Image.new("RGB", (box[2] - box[0], box[3] - box[1]), PAPER)   # (the window as it draws itself)
+fx.window_frame = lambda window: (38, 8, 902, 702)
+fx.in_front = lambda window, box: 4242 if overlaps(box, PREVIEW) else None
+LINES = [(108.0, 214.0, 400.0, 234.0)]
+del story[:]
+look = fx.Look(Typed(BOX, LINES), 1.0)
+look.taking()                      # the text is taken: no picture of the box hides the selecting
+look.taken()
+look.waiting(ib.focus_place())     # the answer is awaited: no light over the text
+assert look.cover is None and look.light is None and story == [], (story, look.light)
+job = types.SimpleNamespace(marks=[], lines=[], new="", left=None)
+assert look.rising(job) is None and look.veil is None   # the answer goes in: no veil over the text, and it goes in the usual way
+look.replacing("中" * 20, "short")
+assert look.change is None and story == [], story        # ... with nothing laid over the box either
+look.over()
+assert story == [], story
+# where the other window is beside the box and not in front of it, all is as it always is
+PREVIEW = (800, 150, 1000, 420)
+look = fx.Look(Typed(BOX, LINES), 1.0)
+look.taking()
+look.taken()
+assert story == ["cover up", "cover goes"] and look.cover.box == WITH, story
+veil = look.rising(job)
+assert veil is not None and veil.area[1] < BOX[1] and veil.area[3] > BOX[3], veil   # (over the box's text and the room it may grow into)
+veil.end("unfit")
+look.replacing("中" * 20, "short")
+assert story[-1] == "change up" and look.change.box == WITH, story
+look.over()
+# the other window is in the room above the box, which the box grows into when the result has more lines than it
+# has room for. The veil shows nothing of what was there (only the box's lines, as they were), and is laid; the
+# picture laid over the box as the result goes in all at once holds that room as well: it is not laid then
+PREVIEW = (300, 60, 640, 170)
+del story[:]
+look = fx.Look(Typed(BOX, LINES), 1.0)
+veil = look.rising(job)
+assert veil is not None and overlaps(veil.area, PREVIEW), veil.area
+veil.end("unfit")
+look.replacing("中" * 40, "short")                       # (a result that fits: only the box is covered, and the window is not in front of that)
+assert story == ["change up"] and look.change.box == WITH, story
+look.over()
+del story[:]
+look = fx.Look(Typed(BOX, LINES), 1.0)
+look.replacing("中" * 40, "word " * 80)                   # (one that grows the box)
+assert look.change is None and story == [], (story, look.change and look.change.box)
+fx.in_front = lambda window, box: (_ for _ in ()).throw(OSError("Windows does not say"))   # nothing here may stop a conversion
+look = fx.Look(Typed(BOX, LINES), 1.0)
+look.taking(), look.taken(), look.replacing(), look.replaced(), look.over()
+assert look.rising(job) is None and look.cover is None and look.change is None and story == [], story
+print("7 OK with another window in front of the box (the preview of a program in the taskbar, say) no picture of it is laid there: no picture while the text is taken, no light, no veil, no picture while the result goes in")
 print("ALL OK")
