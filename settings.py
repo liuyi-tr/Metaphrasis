@@ -748,17 +748,20 @@ def load_config():
     addition = ""
     lang = comment_language(text)  # appended explanations match the language of the comments already in the file
     blocks = _option_blocks(lang)
-    if "[options]" not in text:  # old config without [options]: append the whole section, leave the rest alone
+    spans, last = _options_spans(text)
+    if not spans:  # old config without [options]: append the whole section, leave the rest alone
         addition = "\n[options]\n" + "".join(block for _, block in blocks)
     else:  # [options] exists but some keys are missing: append just those
         for key, block in blocks:
-            if key not in text:
+            if not any(_option_line(key).search(text, start, end) for start, end in spans):
                 # A file from before there was such a switch was recording all along: it stays on, and can be turned
                 # off. Such a file has none of the options that came with it. One that has them was written with
                 # the switch in it: there the line was taken out by the user, and comes back as off
                 if key == "save_history" and "save_images" not in text and "source_language" not in text:
                     block = block.replace("save_history = false", "save_history = true").replace(*_UPGRADE_NOTE[lang])
                 addition += block
+        if addition and not last:  # (a section the user put after it: the lines go under a header of their own)
+            addition = "\n[options]\n" + addition
     if addition:
         try:  # added at the end as the file itself is written: its encoding and its line endings
             nl = "\r\n" if "\r\n" in text else "\n"
@@ -1059,6 +1062,21 @@ def mark_guide_done():
         _write_config(_set_in(text, "options", "guide", "done", nl), bom)
 
 
+def _options_spans(text):
+    """Where the parser finds [options] in the text: (start, end) of what is under each [options] header (the name
+    as it is spelled; a comment that names it is none), and whether the last section is [options]. A span starts
+    before the header's \\r, so that a line put there ends as the others do."""
+    headers = list(_HEADER.finditer(text))
+    spans = [(m.start() + len(m.group(0).rstrip("\r")), headers[i + 1].start() if i + 1 < len(headers) else len(text))
+             for i, m in enumerate(headers) if m.group(1) == "options"]
+    return spans, bool(headers) and headers[-1].group(1) == "options"
+
+
+def _option_line(key):
+    """A line that sets the key, as the parser reads one: the key spelled any way, with "=" or ":"."""
+    return re.compile(rf"^[ \t]*{re.escape(key)}[ \t]*[=:][^\r\n]*", re.M | re.I)
+
+
 def set_option(key, value):
     """Change one key under [options] in config.ini (used by the tray menu). Only that line changes; everything else, comments, encoding and line endings stay.
 
@@ -1070,11 +1088,8 @@ def set_option(key, value):
     text = read_text(CONFIG_PATH) if raw else DEFAULT_CONFIG
     nl = "\r\n" if "\r\n" in text else "\n"
     line = f"{key} = {value}"
-    pattern = re.compile(rf"^[ \t]*{re.escape(key)}[ \t]*[=:][^\r\n]*", re.M | re.I)
-    headers = list(_HEADER.finditer(text))
-    # (section names are read as they are spelled. A span starts before the header's \r: a line put there ends in nl)
-    spans = [(m.start() + len(m.group(0).rstrip("\r")), headers[i + 1].start() if i + 1 < len(headers) else len(text))
-             for i, m in enumerate(headers) if m.group(1) == "options"]
+    pattern = _option_line(key)
+    spans, _ = _options_spans(text)
     if not spans:
         text = text.rstrip("\r\n") + nl + nl + "[options]" + nl + line + nl
     elif any(pattern.search(text, start, end) for start, end in spans):
