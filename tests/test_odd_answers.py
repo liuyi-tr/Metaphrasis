@@ -76,4 +76,24 @@ assert got == ("blocks", ["你的更改已保存。", "关闭", "关闭"]), got
 got = outcome({"blocks": [{"line_ids": [0], "translation": "你的更改已保存。"}, {"line_ids": [1], "translation": "关闭"}]})
 assert got == ("blocks", ["你的更改已保存。", "关闭"]), "an answer in the shape asked for: %r" % (got,)
 print("3 OK a block whose line numbers are one number or a string keeps its translation; an answer as asked for is as before")
+
+# 4 ---- the same in the last resort after three refusals, a few lines at a time: a piece answered in another shape is
+# one with no translation, as one the filter stopped (an error of Python's ended the whole translation)
+def in_pieces(answer):
+    real = translator._call
+    translator._call = answering(answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False))
+    try:
+        return [b.translation for b in translator._chunked_fallback(OPENAI, PICTURE, LINES, list(LINES), {}, {"model": "m"}, None)]
+    except Exception as e:  # (what must not happen)
+        return "%s: %s" % (type(e).__name__, e)
+    finally:
+        translator._call = real
+
+
+for answer in ({"blocks": 5}, {"blocks": None}, {"blocks": "你的更改已保存。"}, {"blocks": {"line_ids": [0], "translation": "你的更改已保存。"}}, [], 5):
+    got = in_pieces(answer)
+    assert got == [translator.t(translator.BLOCKED_NOTE)], "the answer %r, in pieces: %r" % (answer, got)
+got = in_pieces({"blocks": [{"line_ids": [0], "translation": "你的更改已保存。"}, {"line_ids": 1, "translation": "关闭"}]})
+assert got == ["你的更改已保存。", "关闭"], "an answer as asked for, in pieces: %r" % (got,)
+print("4 OK the same a few lines at a time, after three refusals: a piece in another shape has no translation, as one stopped")
 print("ALL OK")

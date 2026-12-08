@@ -959,7 +959,8 @@ def _chunked_fallback(cfg, image, lines, masked, table, text_params, on_progress
             if resp.stop_reason != "refusal":
                 texts = [b.text for b in resp.content if b.type == "text"]
                 data = json.loads(_strip_fences(texts[-1]) if texts else "")
-                items = data.get("blocks", []) if isinstance(data, dict) else []
+                items = data.get("blocks") if isinstance(data, dict) else None
+                items = items if isinstance(items, list) else []  # (another shape: a piece with no translation)
         except (TranslateError, json.JSONDecodeError) as e:
             log.warning("Chunked retry failed: %s", e)
         got = _blocks_from(items, lines, used) if items else []
