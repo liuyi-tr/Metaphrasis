@@ -132,6 +132,8 @@ def in_front(window, box):
         if dwmapi.DwmGetWindowAttribute(other, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0 or r.right <= r.left:  # (9: as it is drawn)
             if not user32.GetWindowRect(other, ctypes.byref(r)):
                 continue
+        if r.right <= r.left or r.bottom <= r.top:  # (of no size: it shows nothing, not even where it is)
+            continue
         if r.left < box[2] and box[0] < r.right and r.top < box[3] and box[1] < r.bottom:
             return other
     return None
@@ -1597,8 +1599,16 @@ class Look:
         hold the window that is, and laid over the box it would go on showing it there after that window has gone:
         the little preview of a program that comes up while the mouse rests on it in the taskbar stood in the box,
         as it was, until the converted text had been typed past it. Nothing is laid then: the text goes in as it
-        does where nothing can be laid."""
-        other = in_front(user32.GetForegroundWindow(), box)  # (the box has the keyboard: its window is in front)
+        does where nothing can be laid. Only within the box's window: what is covered round the box may reach a few
+        pixels out of it (see spill), and below a window that fills the screen the taskbar is there, which is always
+        in front of it, and stays."""
+        window = user32.GetForegroundWindow()  # (the box has the keyboard: its window is in front)
+        inside = window_frame(window)
+        if inside:
+            box = (max(box[0], inside[0]), max(box[1], inside[1]), min(box[2], inside[2]), min(box[3], inside[3]))
+            if box[2] <= box[0] or box[3] <= box[1]:
+                return True
+        other = in_front(window, box)
         if other and not self._told_front:
             self._told_front = True
             kind = ctypes.create_unicode_buffer(128)

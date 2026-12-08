@@ -106,10 +106,14 @@ try:
     assert fx.in_front(box_window, BOX) == other
     user32.SetWindowPos(other, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
     assert fx.in_front(box_window, BOX) is None
+    # a window that is there and of no size at all shows nothing (Windows keeps the one that shows the preview of a
+    # program in the taskbar so, at the top left corner of the screen, while it is not wanted): not even where it is
+    window(-5700, -4770, 0, 0, WS_EX_TOPMOST)
+    assert fx.in_front(box_window, BOX) is None
     # no window known: nothing to go by, and nothing is said to be in front
     assert fx.in_front(None, BOX) is None and fx.in_front(0, BOX) is None
 finally:
     for hwnd in made:
         user32.DestroyWindow(hwnd)
-print("1 OK a window in front of the box's, over the box, is found; one that is hidden, minimized, cloaked, layered, beside the box or behind its window is not")
+print("1 OK a window in front of the box's, over the box, is found; one that is hidden, minimized, cloaked, layered, of no size, beside the box or behind its window is not")
 print("ALL OK")

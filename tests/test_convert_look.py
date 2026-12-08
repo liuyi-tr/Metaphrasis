@@ -1435,6 +1435,20 @@ del story[:]
 look = fx.Look(Typed(BOX, LINES), 1.0)
 look.replacing("中" * 40, "word " * 80)                   # (one that grows the box)
 assert look.change is None and story == [], (story, look.change and look.change.box)
+# the taskbar lies in front of every window, right below a window that fills the screen. A box at the bottom of such a
+# window is covered with a few pixels more below it than it has (see spill): they are the taskbar's, and that is not
+# in front of the box. Only what lies in front of the box's window, within that window, counts
+PREVIEW = (0, 702, 1920, 750)
+look = fx.Look(Typed((100.0, 640.0, 700.0, 700.0), [(108.0, 660.0, 400.0, 680.0)]), 1.0)
+look.taking()
+look.taken()
+assert story[-2:] == ["cover up", "cover goes"] and look.cover.box[3] > 702, (story, look.cover.box)
+fx.window_frame = lambda window: None   # (a window that does not say where it is: the box and what is round it, as they are)
+look = fx.Look(Typed((100.0, 640.0, 700.0, 700.0), [(108.0, 660.0, 400.0, 680.0)]), 1.0)
+look.taking()
+assert look.cover is None
+fx.window_frame = lambda window: (38, 8, 902, 702)
+del story[:]
 fx.in_front = lambda window, box: (_ for _ in ()).throw(OSError("Windows does not say"))   # nothing here may stop a conversion
 look = fx.Look(Typed(BOX, LINES), 1.0)
 look.taking(), look.taken(), look.replacing(), look.replaced(), look.over()
