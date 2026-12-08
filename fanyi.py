@@ -2070,6 +2070,12 @@ class App:
             elif how == "spared":  # the clipboard holds something of the user's that could not be put back: it is not written to
                 log.info("Convert: what the clipboard holds now could not be put back afterwards; it is left alone, and the result is shown in a window")
                 ui(self._show_converted, out)
+            elif not how and inputbox.snapshot(owner) is None:
+                # it would be handed over on the clipboard, but the user has copied something meanwhile that could not
+                # be put back (or another program holds the clipboard): that is not written over either
+                log.info("Convert: the box changed, could not be reached or did not take the text; the clipboard holds something "
+                         "that could not be put back (%s): it is left alone, and the result is shown in a window", inputbox.clipboard_kinds(owner))
+                ui(self._show_converted, out)
             elif not how:
                 log.info("Convert: the box changed, could not be reached or did not take the text; copied instead of replacing")
                 try:

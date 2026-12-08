@@ -446,7 +446,7 @@ def fake_convert(cfg, text, language, cancelled=None):
         # (otherwise: the whole answer had already arrived; it is handed back as usual)
     if move == "copies something":   # the user copies something of their own while the API works
         world["clipboard"], world["seq"] = "用户刚复制的", world["seq"] + 1
-    if move == "copies what cannot be kept":  # ... something of a kind that could not be put back (only its own program knows it)
+    if move in ("copies what cannot be kept", "edits the box, copies what cannot be kept"):  # ... something of a kind that could not be put back (only its own program knows it)
         world["clipboard"], world["keepable"], world["seq"] = "<只有原软件才认的东西>", False, world["seq"] + 1
     if move == "window":            # clicks into another program; the selection stays in the box
         world["window"], world["on"] = ELSEWHERE, "theirs"
@@ -456,7 +456,7 @@ def fake_convert(cfg, text, language, cancelled=None):
         world["on"], world["selection"], world["all_selected"] = "other field", "", False
     elif move == "click in the box":  # the caret moves, nothing is selected any more, the text is the same
         world["selection"], world["all_selected"] = "", False
-    elif move == "edits the box":
+    elif move in ("edits the box", "edits the box, copies what cannot be kept"):
         world["selection"], world["all_selected"], world["whole"] = "", False, world["whole"] + "，再加一句"
     elif move == "selects something else":
         world["selection"], world["all_selected"] = "别的字", False
@@ -528,6 +528,7 @@ convert_fx.grab = lambda box: Image.new("RGB", (box[2] - box[0], box[3] - box[1]
 ib.Session = FakeSession
 ib._chord, ib._tap, ib.copy_selection, ib.set_clipboard_text = fake_chord, fake_chord, fake_copy, fake_set
 ib.snapshot = lambda owner: {13: world["clipboard"]} if world["keepable"] else None
+ib.clipboard_kinds = lambda owner: "<the kinds, for the log>"  # (the real clipboard is not opened: it is the user's)
 ib.restore = fake_restore
 ib.sequence = lambda: world["seq"]
 def fake_front():
@@ -785,6 +786,13 @@ reset(move="copies what cannot be kept")
 go()
 assert world["clipboard"] == "<只有原软件才认的东西>", "what the user copied meanwhile was overwritten, and is gone: the clipboard holds %r" % world["clipboard"]
 assert "Ctrl+V" not in keys and world["pasted"] is None and shown == [ENGLISH] and not errors and not toasts, (keys, world["pasted"], shown, errors, toasts)
+# ... and the box was changed meanwhile as well: the result cannot go in, and is not handed over on the clipboard
+# either, written over what the user copied: it is shown in a window
+for selection, copied in (("我明天再回你", "我明天再回你"), ("", None)):
+    reset(selection=selection, copied=copied, move="edits the box, copies what cannot be kept")
+    go()
+    assert world["clipboard"] == "<只有原软件才认的东西>", "what the user copied meanwhile was written over, with the result: the clipboard holds %r" % world["clipboard"]
+    assert "Ctrl+V" not in keys and world["pasted"] is None and shown == [ENGLISH] and not errors and not toasts, (keys, world["pasted"], shown, errors, toasts)
 # the keyboard leaves the box, or Ctrl goes down, in the last moment before the paste: no Ctrl+V; the result is handed over on the clipboard
 for move in ("leaves at the end", "holds ctrl at the end"):
     reset(move=move)
