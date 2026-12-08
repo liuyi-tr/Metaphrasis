@@ -531,7 +531,15 @@ ib.focus_place = lambda: (fake_front(), 22)
 ib._front = fake_front
 fanyi.CONVERT_WAIT = 0.25  # (how long a finished conversion waits for a user who has gone elsewhere: minutes, in earnest)
 ib._hands_off = lambda quiet=0.6, timeout=4.0: not world["typing"]
-ib.wait_keys_up = lambda extra=(), timeout=2.0: not world["holding"]
+def fake_keys_up(extra=(), timeout=2.0):
+    if world["holding"] and world.get("held for"):   # (a key held for so many looks, let go right after the last of them)
+        world["held for"] -= 1
+        world["holding"] = bool(world["held for"])
+        return False
+    return not world["holding"]
+
+
+ib.wait_keys_up = fake_keys_up
 T.convert_text = fake_convert
 real_sleep = time.sleep
 fanyi.time.sleep = lambda s: real_sleep(min(s, 0.01))
@@ -946,6 +954,10 @@ def fake_type_over(eat, text):
         story.append("typed")
     if world["move"] == "leaves while it is typed" and keys.count("typed") == 5:   # the user clicks into another program
         world["window"], world["on"] = ELSEWHERE, "theirs"
+    elif world["move"] == "goes to another field while it is typed" and keys.count("typed") == 5:   # ... into another field of the window
+        world["on"] = "other field"
+    elif world["move"] == "holds a key while it is typed" and keys.count("typed") == 5:   # ... holds a key down, and lets go a moment later
+        world["holding"], world["held for"] = True, 2
     return True
 
 
@@ -1080,6 +1092,24 @@ go(real_whole=PLAIN)
 assert keys.count("typed") == 5 and "Ctrl+V" not in keys and world["window"] == ELSEWHERE, keys
 left = world["whole"]
 assert left != ANSWER and left != PLAIN and left.startswith(ANSWER[:10]) and left.endswith(PLAIN[-6:]), left
+# the user clicks into another field of the same window while it is typed: the typing stops at once. Once their hands
+# are off the keyboard, the box is given it back for a moment, all of the answer goes in the place of what the box
+# holds (part answer, part old text: it was left so, with the answer on the clipboard), and the keyboard goes back
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER, move="goes to another field while it is typed")
+go(real_whole=PLAIN)
+assert keys.count("typed") == 5 and keys[-2:] == ["Ctrl+A", "Ctrl+V"] and world["whole"] == ANSWER, (keys, world["whole"], toasts)
+assert world["on"] == "other field" and world["returns"] == 1 and not toasts and world["clipboard"] == "旧的剪贴板内容", (world["on"], toasts)
+# ... and in a box that cannot say what is selected, the same: it is the text the box holds that is looked at
+reset(selection=None, copied=None, whole=PLAIN, answer=ANSWER, move="goes to another field while it is typed")
+go(real_whole=PLAIN)
+assert keys.count("typed") == 5 and keys[-2:] == ["Ctrl+A", "Ctrl+V"] and world["whole"] == ANSWER and world["on"] == "other field", (keys, world["whole"], toasts)
+# the user holds a key down while it is typed (on the way to a shortcut of their own): the typing stops at once. A
+# key still held when all of the box is to be selected again: nothing is pasted (it would go in where the caret is,
+# in the middle of the text, when the key is let go just after), and the answer is copied instead
+reset(selection="", copied=None, whole=PLAIN, answer=ANSWER, move="holds a key while it is typed")
+go(real_whole=PLAIN)
+assert keys.count("typed") == 5 and "Ctrl+V" not in keys and world["pasted"] is None, (keys, world["whole"])
+assert world["clipboard"] == ANSWER and "没能放回" in toasts[-1], (world["clipboard"], toasts)
 # switched off again in the tray menu: written to the settings file, and the usual way
 app._tray_action("convert_typing")
 assert app.cfg.convert_typing is False and settings.load_config().convert_typing is False and toasts[-1].startswith("逐行打字已关闭"), toasts

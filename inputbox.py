@@ -1136,9 +1136,12 @@ def put_in_place(session, place, selection, text, owner, whole=None, everything=
         if focus_place() != place or not session.box_focused():
             if _front() != place[0]:
                 return "elsewhere"
-            if selection is None or not _hands_off():
+            # (a box that cannot say what is selected is gone back to only for all it holds: its text says whether it
+            # is as it was. So is one the answer was put into bit by bit when the user left it on the way: rise.py)
+            known = selection is not None or (everything and whole is not None)
+            if not known or not _hands_off():
                 log.info("Convert: not put in place: the keyboard is in another field of the window, and %s",
-                         "the box cannot say what is selected" if selection is None else "the user is using the keyboard or the mouse")
+                         "the box cannot say what is selected" if not known else "the user is using the keyboard or the mouse")
                 return ""
             away = _front()
             session.mark_away()
@@ -1175,8 +1178,10 @@ def put_in_place(session, place, selection, text, owner, whole=None, everything=
             ok = before.whole == whole
             if not ok:
                 why = "the box no longer holds the text it held (%s -> %s characters)" % (_length(whole), _length(before.whole))
-            elif everything:
-                select_all(session)
+            elif everything and select_all(session) == "":
+                # (a key held down, and Ctrl+A not sent; or the box showed nothing selected: what is pasted would go in
+                # where the caret is, beside the text it is to replace)
+                ok, why = False, "the box did not select its text again"
         if ok:
             kept = snapshot(owner)
         if ok and kept is None:
