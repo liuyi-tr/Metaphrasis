@@ -385,7 +385,9 @@ class Guide:
             if company in KEYLESS:   # no company, no server of one, no key: what does not answer is a program on this computer
                 self._say(t(NO_ANSWER_LOCAL))
             else:
-                self._say(t(NOT_TAKEN) if getattr(answer, "open_config", False) else t(NO_ANSWER))
+                # (only a refusal of the key is a key not taken: a server that cannot be reached, a system proxy that
+                # cannot be used, an address with nothing there are not, though config.ini is where they are put right)
+                self._say(t(NOT_TAKEN) if getattr(answer, "key_refused", False) else t(NO_ANSWER))
             return self._refresh()
         self.app.models[company] = list(answer)   # the tray's list of models, without asking a second time
         if not answer:

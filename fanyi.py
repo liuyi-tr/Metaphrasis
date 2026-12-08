@@ -1264,7 +1264,7 @@ class App:
         elif kind == "job_done":
             self._job_done(ev[1], ev[2])
         elif kind == "job_failed":
-            self._job_failed(ev[1], ev[2], ev[3])
+            self._job_failed(*ev[1:])
         elif kind == "job_skipped":
             self._job_skipped(ev[1], ev[2])
         elif kind == "call":
@@ -1749,7 +1749,7 @@ class App:
             log.info("Job %d cancelled; request aborted", job.id)
         except translator.TranslateError as e:
             log.warning("Job %d failed: %s", job.id, e)
-            self.events.put(("job_failed", job.id, str(e), e.open_config))
+            self.events.put(("job_failed", job.id, str(e), e.open_config, e.key_refused))
         except Exception as e:
             log.exception("Job %d crashed", job.id)
             self.events.put(("job_failed", job.id, t("翻译时出错：{e}\n（详细信息见 运行日志.txt）", e=e), False))
@@ -1819,12 +1819,12 @@ class App:
             t("仍然翻译 (Enter)"), lambda: self._start_job(dataclasses.replace(job.cfg, skip_chinese=False),
                                                        job.screen_box, job.crop)))
 
-    def _job_failed(self, job_id, message, open_config):
+    def _job_failed(self, job_id, message, open_config, key_refused=False):
         job = self.jobs.pop(job_id, None)
         if job is None:
             return
         self._close_job_windows(job)
-        if self.guide and self.guide.alive and self.guide.failed(open_config):
+        if self.guide and self.guide.alive and self.guide.failed(key_refused):
             return  # the guide's step for a first translation says so itself, in plain words; a key that was not taken leads back to the key
         self.show_error(message, open_config=open_config, box=job.screen_box)
 

@@ -184,7 +184,7 @@ assert settings.load_config().model == "m-b" and g.step == "translate" and not e
 print("3 OK the key: company, key and model are the user's to pick; the page of keys opens only for the company picked")
 
 # ... a company that does not take the key, or cannot be reached: said in plain words, and the user stays at the key
-for problem, word in ((translator.TranslateError("API Key 无效或没有权限（401），请检查 config.ini 里的 api_key。", True), "不认这个 Key"),
+for problem, word in ((translator._http_error(401, "Incorrect API key provided", None), "不认这个 Key"),   # (as the program makes it of a 401)
                       (translator.TranslateError("连接接口超时，请检查网络（必要时在 config.ini 里设置 proxy）。"), "连不上")):
     g = fresh()
     g.next()
@@ -340,7 +340,7 @@ g.next()
 settle()
 app._run_job = lambda job, cfg: None
 job = app._start_job(app.cfg, (-3200, -2400, 320, 120), Image.new("RGB", (320, 120), (255, 255, 255)))
-app._job_failed(job.id, "API Key 无效或已被停用，请检查 config.ini 里的 api_key。", True)
+app._job_failed(job.id, "API Key 无效或已被停用，请检查 config.ini 里的 api_key。", True, True)   # (offers config.ini; the key refused)
 settle()
 assert not errors and g.step == "key" and not job.overlay.alive, (errors, g.step)
 g.next()

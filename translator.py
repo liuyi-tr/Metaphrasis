@@ -207,9 +207,13 @@ OWN_TEXT = "截图尺寸：{w}×{h} 像素。\n本机 OCR 读不了这张截图�
 
 
 class TranslateError(Exception):
-    def __init__(self, message, open_config=False):
+    """open_config: the window that tells of it offers to open config.ini (a key, an address, a model or a proxy to
+    put right there). key_refused: the company has refused the key itself (a key that is not valid, or may not be
+    used for this). Only then does the guide say that the key is not taken: test_guide_cannot_reach.py."""
+    def __init__(self, message, open_config=False, key_refused=False):
         super().__init__(message)
         self.open_config = open_config
+        self.key_refused = key_refused
 
 
 class ModelUnavailable(TranslateError):
@@ -506,7 +510,7 @@ def _masked(text, cfg=None):
 def _http_error(status, detail, cfg):
     short = _masked(detail.strip(), cfg)[:200]
     if status in (401, 403):
-        return TranslateError(t("API Key 无效或没有权限（{status}），请检查 config.ini 里的 api_key。\n{short}", status=status, short=short), True)
+        return TranslateError(t("API Key 无效或没有权限（{status}），请检查 config.ini 里的 api_key。\n{short}", status=status, short=short), True, key_refused=True)
     # The service names the model it was asked for in its refusal: it does not take that model (a name typed wrongly,
     # or one this service does not have). Services answer this with different numbers (404 at one, 400 at another), so
     # it is told by the name. Said in plain words, with the way to put it right; else all the user got was the number
@@ -768,9 +772,9 @@ def _call(cfg, params, on_text, plain=False, alive=None):
             alive()
         return _stream(_client(cfg), params, on_text, alive)
     except anthropic.AuthenticationError as e:
-        raise TranslateError(t("API Key 无效或已被停用，请检查 config.ini 里的 api_key。"), True) from e
+        raise TranslateError(t("API Key 无效或已被停用，请检查 config.ini 里的 api_key。"), True, key_refused=True) from e
     except anthropic.PermissionDeniedError as e:  # (the model named is the one this request asked for: not always the one in the settings)
-        raise ModelUnavailable(t("这个 API Key 没有权限使用模型 {model}：{msg}", model=params["model"], msg=_masked(e.message, cfg)), True) from e
+        raise ModelUnavailable(t("这个 API Key 没有权限使用模型 {model}：{msg}", model=params["model"], msg=_masked(e.message, cfg)), True, key_refused=True) from e
     except anthropic.NotFoundError as e:
         raise ModelUnavailable(t("找不到模型 {model}，请检查 config.ini 里的 model。", model=params["model"]), True) from e
     except anthropic.RateLimitError as e:
