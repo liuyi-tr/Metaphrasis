@@ -183,6 +183,26 @@ settle()
 assert settings.load_config().model == "m-b" and g.step == "translate" and not errors, (g.step, errors)
 print("3 OK the key: company, key and model are the user's to pick; the page of keys opens only for the company picked")
 
+# 3a ---- the company is switched in the tray menu while the card shows another one's models: the way on puts the
+# company on the card in use again, with its key and the model picked there. (It wrote that model into the settings
+# of the company of the tray, and every start after it stopped at a model that company has not got)
+g = fresh()
+g.next()
+g.pick_company("deepseek")
+g.key.set(KEY)
+g.next()
+settle()
+assert g.models == ["m-a", "m-b"], g.models
+g.pick_model("m-b")
+app._use_company("claude")
+settle()
+assert settings.load_config().company == "claude"
+g.next()
+settle()
+saved = settings.load_config()
+assert (saved.company, saved.api_key, saved.model) == ("deepseek", KEY, "m-b") and g.step == "translate" and not errors,     "the way on after the tray switched to another company: %r, step %s, errors %r" % ((saved.company, saved.model), g.step, errors)
+print("3a OK a company switched in the tray menu while the card shows another's models: the way on puts the card's company in use, with its key and model")
+
 # ... a company that does not take the key, or cannot be reached: said in plain words, and the user stays at the key
 for problem, word in ((translator._http_error(401, "Incorrect API key provided", None), "不认这个 Key"),   # (as the program makes it of a 401)
                       (translator.TranslateError("连接接口超时，请检查网络（必要时在 config.ini 里设置 proxy）。"), "连不上")):

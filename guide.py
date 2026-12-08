@@ -353,6 +353,9 @@ class Guide:
             return self._say(problem)
         try:
             if self.models and self.model:   # the company has taken the key and listed its models: the one picked is noted
+                # (in the settings of that company: another may have been put in use from the tray meanwhile, and its
+                # settings would have been given a model it has not got. The card's company is put in use again)
+                settings.switch_company(company, api_key=key, base_url=url if company == "custom" else None)
                 settings.set_api_value("model", self.model)
                 self.app._reload()
                 return self._key_done()
