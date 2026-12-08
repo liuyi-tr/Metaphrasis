@@ -801,7 +801,7 @@ def _blocks_from(items, lines, used):
         if not isinstance(item, dict):
             continue
         ids = []
-        for i in item.get("line_ids") or []:
+        for i in item.get("line_ids") if isinstance(item.get("line_ids"), list) else []:
             if isinstance(i, int) and i in valid_ids and i not in used:
                 used.add(i)
                 ids.append(i)
@@ -850,17 +850,23 @@ def _parse(resp, lines):
         raise TranslateError(t("安全过滤拒绝了这段内容（多半是误判，常见于提到密钥、密码、账号的文字）。\n换个范围框选，避开那几行再试。"))
     if resp.stop_reason == "max_tokens":
         raise TranslateError(t("截图里的文字太多，译文被截断了，请分成几次框选。"))
-    return _blocks_from(_answer(resp).get("blocks", []), lines, set())
+    items = _answer(resp).get("blocks")
+    return _blocks_from(items if isinstance(items, list) else [], lines, set())
 
 
 def _answer(resp):
-    """What the model answered, as the object it is asked for."""
+    """What the model answered, as the object it is asked for. (Another shape, the list by itself, a string, a
+    number, is said to be one, in plain words: it ended in an error of Python's that the window showed as it was)"""
     texts = [b.text for b in resp.content if b.type == "text"]
     try:
-        return json.loads(_strip_fences(texts[-1]) if texts else "")
+        data = json.loads(_strip_fences(texts[-1]) if texts else "")
     except json.JSONDecodeError as e:
         log.error("Unparseable response (%d chars)", len(texts[-1]) if texts else 0)
         raise TranslateError(t("模型返回的格式不正确，请重试。")) from e
+    if not isinstance(data, dict):
+        log.error("Response is no object but %s", type(data).__name__)
+        raise TranslateError(t("模型返回的格式不正确，请重试。"))
+    return data
 
 
 def source_text(lines, blocks):
@@ -1028,12 +1034,13 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
         except ValueError:
             return
         if own:  # (no lines to draw yet: the text is shown as it comes where text is shown)
-            items = [i for i in (data.get("extra") if isinstance(data, dict) else None) or [] if isinstance(i, dict)]
+            items = data.get("extra") if isinstance(data, dict) else None
+            items = [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
             if items:
                 on_progress([Block([], str(i.get("translation") or "")) for i in items[:-1]], [Block([], str(items[-1].get("translation") or ""))])
             return
         items = data.get("blocks") if isinstance(data, dict) else None
-        if items:
+        if isinstance(items, list) and items:   # (a number or an object there, in an answer in another shape, is no list of blocks)
             used = set()
             done = _blocks_from(items[:-1], lines, used)
             on_progress(_restore_blocks(done, table, masked), _restore_blocks(_blocks_from(items[-1:], lines, used), table, masked))
