@@ -24,7 +24,8 @@ character on the page). Now:
 4. Korean with Latin words beside it (a row of ID, PW, OS; Windows, Microsoft Store): it was told as Korean only
    with three times as many characters as Latin words, and was taken for Japanese (into Japanese: "Japanese
    already", nothing translated; read with the pack for Japanese, where that is the one installed). Now as for the
-   pages of Korean above; English is what it was
+   pages of Korean above; English is what it was. Japanese, of katakana (ト is read as 卜) or with Latin words, and a
+   table in Chinese with bars between its cells, are not Korean: no shape that only Korean gives is in them
 
 No request is made: the model is stood in for. The two engines are the computer's own."""
 from _app import APP
@@ -184,6 +185,14 @@ for text in ("l | I 丨 卜 Settings and privacy for this account l 丨 卜",
              "Sign in | Settings | Help | About | Privacy | Terms [Cance 刂 [OK] [Apply] [Close] [Retry] 卩 gnore] UUID: 凵 U-CCC-UUU | CPU 12 ％ | "
              "GPU 3 ％ | RA M 4GB ltem [ 1 ] | ltem [ 2 ] | ltem [ 3 ] | 田 | 田 | | File Edit View T001s Help | ID PW OS UI PC AI OK"):
     assert not ocr_win.is_korean_text(text), "English is taken for Korean: %r" % text
+# Japanese, of whose katakana ト the engine makes 卜, with Latin words or without; a table in Chinese with bars between
+# its cells, read as 丨: none of them has a shape that only Korean gives. (Taken for Korean: a page of katakana since
+# the shapes were counted, the others when Latin words beside Korean were let be)
+for text in ("卜 、 丿 丿 只 卜 尹 丿 一 卜 丆 力 0 丿 卜 水 亻 丿 卜 日 勿 亻 冫 只 卜 尹 0 卜 、 丿 丿 八 一 涉 力 、 5 尹 力 0 丿 二 日 夕 亻 丿 b 〖 〈 凯 、 。",
+             "Wi · Fi 匕 Bluetooth 0 設 定 丿 乜 、 丿 卜 Microsoft 尹 力 0 丿 卜 ℃ Wi nd ows 仁 亻 冫 亻 丿",
+             "BIuetooth 匕 尹 八 亻 只 礻 、 丿 卜 丿 一 夕 匕 亻 冫 夕 一 礻 、 丿 卜 Windows Update Microsoft 丆 力 0 丿 卜",
+             "名 称 丨 Name 类 型 lType 默 认 丨 Default 丨 说 明 丨 N ote"):
+    assert not ocr_win.is_korean_text(text), "taken for Korean: %s" % text
 ABBR = [(40, 60, "로그인 정보를 입력하세요", 20, True), (40, 110, "아이디와 비밀번호를 확인해 주세요", 15, False), (40, 150, "ID   PW   OS   UI   PC   AI   OK   IP   ON", 15, False)]
 NAMES = [(40, 60, "Windows 업데이트를 설치하는 중입니다", 20, True), (40, 110, "PC를 끄지 마세요. Microsoft Store 앱도 함께 업데이트됩니다.", 15, False)]
 if not ocr_win.has_language("zh"):
@@ -197,5 +206,16 @@ else:
         asked, kinds, read_with = run_job(page, packs={"ja"}, target="日文")
         assert kinds == ["job_done"] and len(asked) == 1 and "ja" not in read_with, \
             "a page of Korean with Latin words, into Japanese, with the pack for Japanese only: %r, read with %r" % (kinds, read_with)
-    print("4 OK Korean with Latin words beside it is Korean: into Japanese it is translated, and not read with the pack for Japanese; English is what it was")
+    KATAKANA = [(40, 60, "トップ  ストア  ノート  アカウント  ポイント  ログイン", 15, False), (40, 110, "ストアのトップページからアカウントにログインしてください。", 15, False)]
+    LATIN_JA = [(40, 60, "Wi-Fi と Bluetooth の設定をリセット", 15, False), (40, 110, "Microsoft アカウントで Windows にサインイン", 15, False)]
+    for texts in (KATAKANA, LATIN_JA):
+        page = drawn(texts, "ja")
+        insp = ocr_win.inspect(page)
+        assert not getattr(insp, "korean", False), "a page of Japanese is taken for Korean: %s" % " ".join(l.text for l in insp.lines)
+        asked, kinds, read_with = run_job(page, packs={"ja", "ko"}, target="简体中文")
+        assert kinds == ["job_done"] and "ja" in read_with and "ko" not in read_with, "a page of Japanese, with both packs: read with %r" % (read_with,)
+        asked, kinds, read_with = run_job(page, packs=set(), target="日文")
+        assert kinds == ["job_skipped"] and asked == [], "a page of Japanese, into Japanese: %r" % (kinds,)
+    print("4 OK Korean with Latin words beside it is Korean: into Japanese it is translated, and not read with the pack for Japanese; English is what it was; "
+          "Japanese, of katakana or with Latin words, is not Korean")
 print("ALL OK")

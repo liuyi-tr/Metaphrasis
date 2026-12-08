@@ -381,16 +381,28 @@ def is_chinese_text(text):
     return hanzi >= 4 and hanzi >= 3 * words
 
 
+# ... of which two are made of other things as well: 卜 of the katakana ト (トップ, アカウント, ポイント), 丨 of a bar or an l
+_HANGUL_ONLY = _HANGUL_GHOSTS - set("卜丨")
+
+
 def is_korean_text(text):
     """From the Chinese engine's output: the content looks Korean. That engine reads Korean as Chinese characters,
     a good part of them shapes that Chinese does not use (_HANGUL_GHOSTS): one in ten of what it read, at least.
     Not a text with more Latin words than such characters (English, of which it reads an l or a bar as 丨, a U as
     凵: a page of it gives a handful of characters to some forty words). Korean with a row of ID, PW, OS beside it,
-    or Windows and Microsoft Store in it, gives more characters than words, if not three times as many: it was taken
-    for Japanese then (is_foreign), and into Japanese it was "Japanese already"."""
+    or Windows and Microsoft Store in it, gives more characters than words, if not three times as many.
+
+    Among them one at least that only Korean gives (_HANGUL_ONLY), and not outweighed by the shapes it makes of
+    kana (_KANA_GHOSTS): a Japanese page of katakana, of which it reads ト as 卜, was taken for Korean, and a table
+    in Chinese with bars between its cells. Measured (2026-12-08) on 6 pages of Korean, 7 of Japanese, 2 of Chinese
+    and 1 of English, each drawn at 13, 15 and 20 pixels: none but the Korean had one such shape; Korean was told in
+    16 of its 18 (the two not told had one such shape and none: what the engine read of them is too little)."""
     hanzi, words, kana, _ = _script_stats(text)
     odd = sum(c in _HANGUL_GHOSTS for c in text)
-    return not kana and hanzi >= 4 and hanzi >= words and odd >= max(2, hanzi * 0.1)
+    only = sum(c in _HANGUL_ONLY for c in text)
+    kana_like = sum(c in _KANA_GHOSTS for c in text)
+    return (not kana and hanzi >= 4 and hanzi >= words and odd >= max(2, hanzi * 0.1)
+            and only >= 1 and 4 * only >= kana_like)
 
 
 _LCMAP_SIMPLIFIED, _LCMAP_TRADITIONAL = 0x02000000, 0x04000000
