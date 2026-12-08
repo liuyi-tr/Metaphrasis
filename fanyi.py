@@ -162,6 +162,7 @@ class ConvertRun:
 
     def __init__(self):
         self._lock = threading.Lock()
+        self._undoing = threading.Lock()  # held while that selection is being taken away (see unselect)
         self.state = "working"
         self._made = None  # (session, place, text): a selection the program made itself in the box (Ctrl+A)
 
@@ -172,13 +173,16 @@ class ConvertRun:
 
     def unselect(self):
         """Nothing is going to replace that selection after all (Esc, an error): it is taken away again, so that the
-        next key the user types does not wipe the whole message. Done once, whoever asks first."""
-        with self._lock:
-            made, self._made = self._made, None
-        if made:
-            import inputbox
-            if inputbox.unselect(*made):
-                log.info("Convert: the selection the program had made was taken away again")
+        next key the user types does not wipe the whole message. Done once, whoever asks first; whoever asks second
+        waits until it is done (Esc's thread and the end of the conversion: the conversion lets the box's session go
+        after this, and a session let go answers nothing, so the selection stayed)."""
+        with self._undoing:
+            with self._lock:
+                made, self._made = self._made, None
+            if made:
+                import inputbox
+                if inputbox.unselect(*made):
+                    log.info("Convert: the selection the program had made was taken away again")
 
     def forget(self):
         """The selection is about to be replaced by the result: it is no longer one to take away."""

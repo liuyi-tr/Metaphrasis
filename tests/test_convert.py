@@ -295,6 +295,7 @@ def reset(kind=ib.EDITABLE, selection="我明天再回你", copied="我明天再
 
 class FakeSession:
     seen = "a place made up for the test"  # what the real one notes down for the log
+    closed = False
 
     def look(self, tries=3, pause=0.35, keep=False):  # the place that has the keyboard now
         now = ib.Focus(world["kind"], world["selection"], world["whole"]) if world["window"] == BOX and world["on"] == "box" else ib.Focus(ib.UNKNOWN, None, None)
@@ -315,6 +316,10 @@ class FakeSession:
         return ib.Focus(world["kind"], world["selection"], world["whole"])
 
     def box_focused(self):
+        if world.get("slow to answer") and threading.current_thread().name == "unselect":
+            real_sleep(0.3)   # (the session's own thread answers Esc's question late: meanwhile the conversion has come to its end)
+        if self.closed:
+            return False      # (a closed session answers nothing: the real one gives up waiting after a while)
         return world["window"] == BOX and world["on"] == "box"
 
     def mark_away(self):
@@ -344,7 +349,7 @@ class FakeSession:
         return None  # (it does not say how its text is scrolled: all it holds is seen)
 
     def close(self):
-        pass
+        self.closed = True
 
 
 def fake_foreground(window):
@@ -389,6 +394,12 @@ def fake_chord(key):
 def fake_copy(owner, timeout=1.0):
     waits.append(timeout)
     fake_chord(0x43)
+    if world["move"] == "esc while it copies" and world["all_selected"]:   # Esc, as the program's own selection is copied
+        run = app._convert_run
+        app.events.put(("hotkey", "esc"))
+        end = time.monotonic() + 3
+        while (not run.cancelled or run._made is not None) and time.monotonic() < end:   # (and Esc has set about taking it away)
+            real_sleep(0.005)
     copied = world["real_whole"] if world["all_selected"] else world["copied"]
     if copied == "<a picture>":                     # the program copied something that is not text
         world["clipboard"], world["seq"] = copied, world["seq"] + 1
@@ -747,6 +758,12 @@ for selection, copied in (("我明天再回你", "我明天再回你"), ("", Non
     reset(selection=selection, copied=copied, early="esc")
     go()
     assert keys == [] and asked == [] and toasts == ["已取消，没有转换"] and not errors, (selection, keys, toasts)
+# Esc as the program's own selection is being copied: Esc sets about taking it away while the conversion comes to its
+# end. The selection is taken away all the same: the end of the conversion waits for that before it lets the box go
+reset(selection="", copied=None, move="esc while it copies")
+world["slow to answer"] = True
+go()
+assert keys == ALL and world["selection"] == "" and not world["all_selected"] and asked == [] and toasts == ["已取消，没有转换"], (keys, world, toasts)
 # the clipboard holds something that could not be put back afterwards: it is not overwritten, so nothing is converted
 reset(keepable=False)
 go()
