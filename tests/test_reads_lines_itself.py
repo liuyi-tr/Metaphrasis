@@ -17,6 +17,9 @@ there (ocr_win.missed_lines), and drawn. The scraps still say where the light pa
    names are set back to the picture's own size; so are those of the lines it names beside the OCR's
 3. a line cut through by the top or bottom of the picture is left out; its block is taken with its other lines
 4. a whole job: every line is drawn where it stood, and is part of the text
+5. a whole job where a line is too pale to be found on its ink, and one is cut through by the bottom of the picture:
+   they are not drawn, and they are still part of the text (it was only what was drawn: the text in the popup, the
+   one that is copied, the one in the history, had lost them)
 
 No request is made: the model's answers are made up here. The program's own windows, far off the screen."""
 from _app import APP
@@ -246,4 +249,24 @@ assert all(any(max(abs(a - b) for a, b in zip(l.box, box)) <= 1 for l in last_li
     [l.box for l in last_lines], true)
 assert not any(l.box == PIECES[0].box for l in last_lines), "a scrap of the OCR is among the lines that are drawn"
 print("4 OK a whole job: every line the model listed is drawn where it stood, and is part of the text; no scrap of the OCR is drawn")
+
+# 5 ---- lines that are not drawn are part of the text all the same
+PALE = (232, 232, 232)  # (on white: too little apart from it to be told for ink)
+tall = Image.new("RGB", (700, 330), WHITE)
+texts5 = [(40, 60, "ノートのバックアップ", J20, INK), (40, 130, "ノートはまずこのパソコンに保存されます。", J15, PALE),
+          (40, 200, "設定を開く", J15, INK), (40, 280, "オンラインのときにコピーが送られます。", J15, INK)]
+whole = gdi_text.draw(tall, [(x, base, text, f, colour) for x, base, text, f, colour in texts5])
+true5 = [ImageChops.difference(gdi_text.draw(tall, [(x, base, text, f, colour)]), tall).getbbox() for x, base, text, f, colour in texts5]
+edge = (true5[3][1] + true5[3][3]) // 2
+page = whole.crop((0, 0, 700, edge))   # (the last line is cut through its letters)
+true5[3] = (true5[3][0], true5[3][1], true5[3][2], edge)
+LISTED = [M([(true5[0], texts5[0][2])], "备份笔记本"), M([(true5[1], texts5[1][2])], "笔记本会先保存在这台电脑上。"),
+          M([(true5[2], texts5[2][2])], "打开设置"), M([(true5[3], texts5[3][2])], "联网时会把副本发送出去。")]
+taken = ocr_win.missed_lines(page, [], LISTED)
+assert [t[1] for t in taken] == ["备份笔记本", "打开设置"], "(the pale line or the cut one is taken: nothing is checked) %r" % ([t[1] for t in taken],)
+done, drawings, handed = a_job()
+assert handed.get("unreliable") is True and done is not None and not errors, (handed, done, errors)
+assert done.overlay is not None and len(drawings[-1][1]) == 2, "the two lines that stand on ink are not what is drawn: %r" % (drawings[-1][1],)
+assert done.text == "\n".join(m.translation for m in LISTED), "lines that are not drawn are lost from the text: %r" % done.text
+print("5 OK a line too pale to be found, and one cut by the edge, are not drawn, and are part of the text in their places")
 print("ALL OK")
