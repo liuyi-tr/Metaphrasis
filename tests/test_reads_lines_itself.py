@@ -20,7 +20,8 @@ there (ocr_win.missed_lines), and drawn. The scraps still say where the light pa
 5. a whole job where a line is too pale to be found on its ink, and one is cut through by the bottom of the picture:
    they are not drawn, and they are still part of the text (it was only what was drawn: the text in the popup, the
    one that is copied, the one in the history, had lost them)
-6. the same where the OCR's lines were handed over and the model put all of the text beside them
+6. the same where the OCR's lines were handed over and the model put all of the text beside them, also where none
+   of it is found on ink (its text was that of the blocks of the OCR's lines: none, 1b)
 
 No request is made: the model's answers are made up here. The program's own windows, far off the screen."""
 from _app import APP
@@ -98,7 +99,14 @@ assert " | " in said_to_model() and asked[0]["system"] == translator.system_prom
     "another service is not asked as before"
 result = ask({"blocks": [{"line_ids": [], "translation": "备份笔记本"}], "extra": []}, small, scraps, True)
 assert result.extra == [] and [b.translation for b in result.blocks] == ["备份笔记本"], "an answer with text and no lines is lost: %r" % (result,)
-print("1b OK another service is asked as before; an answer that lists no lines but has the text is kept as text")
+# the OCR's lines handed over (a script there is a pack for), and the model put all of the text beside them: that is
+# the text of the result (it was that of the blocks of the OCR's lines, none: what of it was not drawn was lost)
+lines = [OcrLine(0, "Bqckvp yovr", (20, 30, 110, 50))]
+result = ask({"blocks": [], "extra": named}, small, lines, False)
+assert " | " in said_to_model() and result.blocks == [] and len(result.extra) == 2, (result.blocks, result.extra)
+assert result.translation_text == "备份笔记本\n打开设置，开启同步", repr(result.translation_text)
+print("1b OK another service is asked as before; an answer that lists no lines but has the text is kept as text; "
+      "all of the text beside the OCR's lines is the text")
 
 # 2 ---- a picture that is sent smaller than it is
 big = Image.new("RGB", (2000, 1200), WHITE)
@@ -196,9 +204,8 @@ def a_job(read=None):
 
     def fake_translate(cfg, image, ocr_lines, on_progress=None, cancelled=None, unreliable=False):
         handed["unreliable"] = unreliable
-        # (as translator.translate gives it: the text of the lines the model listed is its text only where it was
-        # asked to list them all; where the OCR's lines were handed over, it is that of the blocks of those, none)
-        text = "\n".join(m.translation for m in LISTED) if unreliable else ""
+        # (as translator.translate gives it, 1b: with no blocks, the text of the lines the model named is the text)
+        text = "\n".join(m.translation for m in LISTED)
         return translator.Result(blocks=[], source_text="", translation_text=text, first_text_seconds=0.1, usage=None, extra=list(LISTED))
 
     drawings = []
@@ -276,9 +283,13 @@ assert done.text == "\n".join(m.translation for m in LISTED), "lines that are no
 print("5 OK a line too pale to be found, and one cut by the edge, are not drawn, and are part of the text in their places")
 
 # 6 ---- the OCR's lines were handed over, and the model put all of the text beside them (they were scraps of no use):
-# the same. (The text of such an answer is that of the blocks of the OCR's lines, none: all of it was lost)
-done, drawings, handed = a_job(read=[OcrLine(0, "Bqckvp yovr", (true5[0][0], true5[0][1], true5[0][0] + 90, true5[0][3]))])
+# the same; also where none of it is found on ink
+SCRAP = [OcrLine(0, "Bqckvp yovr", (true5[0][0], true5[0][1], true5[0][0] + 90, true5[0][3]))]
+done, drawings, handed = a_job(read=SCRAP)
 assert handed.get("unreliable") is False and done is not None and not errors, (handed, done, errors)
 assert done.overlay is not None and done.text == "\n".join(m.translation for m in LISTED), "the OCR's lines handed over, and all the text beside them: %r" % done.text
+LISTED = [LISTED[1], LISTED[3]]  # (the pale line and the cut one)
+done, drawings, handed = a_job(read=SCRAP)
+assert done is not None and not errors and done.text == "\n".join(m.translation for m in LISTED), "none of the text beside the OCR's lines drawn: %r" % (done and done.text)
 print("6 OK the OCR's lines handed over and all of the text named beside them: all of it is the text, what is not drawn too")
 print("ALL OK")

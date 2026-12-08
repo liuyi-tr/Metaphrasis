@@ -1087,7 +1087,7 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
         raise TranslateError(t("截图里没有找到需要翻译的文字。"))
     result = make_result(lines, blocks, first_text_seconds=state["first"] or 0.0, usage=resp.usage)
     result.extra = extra
-    if own and extra:
+    if extra and not blocks:  # (the model listed the lines itself; or put all of the text beside the OCR's lines)
         result.translation_text = "\n".join(m.translation for m in extra)
     if unreliable:  # keep OCR garbage out of the history
         result = replace(result, source_text=t("（日文等本机 OCR 不支持的文字：原文由模型直接从截图读取）"))
