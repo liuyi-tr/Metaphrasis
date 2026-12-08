@@ -101,7 +101,24 @@ assert (cfg.company, cfg.api_key, cfg.base_url) == ("custom", "sk-TESTcustom", "
 assert settings.url_problem("http://example.com/v1") and settings.url_problem("ftp://x") and not settings.url_problem("http://localhost:1234/v1") and not settings.url_problem("https://a.b/v1")
 settings.switch_company("custom", api_key="sk-TESTcustom2")  # same company: just the key changes
 assert settings.load_config().api_key == "sk-TESTcustom2" and settings.load_config().base_url == "https://llm.example.com/v1"
-print("E OK  custom endpoint: address saved with the key; plain http only for local addresses")
+# an address no host can be read out of (a [ without its ], a port that is no number): said in plain words, as a wrong
+# address, in the window of the tray's box and at the start. (A ValueError of Python's came out of both: the box's
+# save did nothing, and the program did not start, with "Invalid IPv6 URL")
+for bad in ("http://[::1:11434/v1", "https://[fe80::1/v1", "https://llm.example.com:port/v1", "https://llm.example.com:99999/v1", "https:///v1"):
+    said = settings.url_problem(bad)
+    assert said and "base_url" in said, (bad, said)
+    settings.switch_company("custom", base_url=bad)
+    try:
+        settings.load_config()
+        raise AssertionError("an address no host can be read out of is taken: %s" % bad)
+    except settings.ConfigError as e:
+        assert "base_url" in str(e), (bad, str(e))
+for good in ("http://[::1]:11434/v1", "https://[2001:db8::1]/v1", "http://localhost:1234/v1", "https://llm.example.com:8443/v1"):
+    assert not settings.url_problem(good), (good, settings.url_problem(good))
+    settings.switch_company("custom", base_url=good)
+    assert settings.load_config().base_url == good
+settings.switch_company("custom", base_url="https://llm.example.com/v1")
+print("E OK  custom endpoint: address saved with the key; plain http only for local addresses; one with no host to be read out of it is said to be wrong")
 
 # F ---- [options] stays last, so the upgrade that appends missing options still lands in [options]
 settings.switch_company("claude")

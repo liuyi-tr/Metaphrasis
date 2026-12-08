@@ -796,6 +796,8 @@ def load_config():
             base_url = "https://api.openai.com/v1"
         if not base_url.startswith(("http://", "https://")):
             raise ConfigError(t("config.ini 里的 base_url 要以 http:// 或 https:// 开头：{url}", url=_said_url(base_url)))
+        if _no_host(base_url):
+            raise ConfigError(t("config.ini 里的 base_url 写得不对，读不出是哪个地址：{url}", url=_said_url(base_url)))
         if base_url.startswith("http://") and not _is_local_address(base_url):
             raise ConfigError(t("config.ini 里的 base_url 用的是不加密的 http://，API Key 和截图会明文传出去。"
                                 "请改成 https://（只有本机和局域网地址才允许 http）：{url}", url=_said_url(base_url)))
@@ -881,6 +883,8 @@ def url_problem(url):
     """A message if an endpoint address typed by the user cannot be used, else None."""
     if not url.startswith(("http://", "https://")):
         return t("config.ini 里的 base_url 要以 http:// 或 https:// 开头：{url}", url=_said_url(url))
+    if _no_host(url):
+        return t("config.ini 里的 base_url 写得不对，读不出是哪个地址：{url}", url=_said_url(url))
     if url.startswith("http://") and not _is_local_address(url):
         return t("config.ini 里的 base_url 用的是不加密的 http://，API Key 和截图会明文传出去。"
                  "请改成 https://（只有本机和局域网地址才允许 http）：{url}", url=_said_url(url))
@@ -1070,6 +1074,17 @@ def set_option(key, value):
     else:
         text = text.rstrip("\r\n") + nl + nl + "[options]" + nl + line + nl
     _write_config(text, bom)
+
+
+def _no_host(url):
+    """Can no host be read out of the address: a [ without its ], a port that is no number or too big, nothing
+    between // and the path? (Python says so by a ValueError of its own, which came out as it was)"""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        parts.port  # (raises for a port that is no number, or too big)
+        return not parts.hostname
+    except ValueError:
+        return True
 
 
 def _is_local_address(url):
