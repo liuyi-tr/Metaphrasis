@@ -75,4 +75,15 @@ for header in ("[options] ; mine", "[options]\u3000", "[options]\u00a0"):
     assert now() == "[api]\r\napi_key = x\r\n\r\n" + header + "\r\nconvert_typing = false\r\ntarget_language = Deutsch\r\n", (header, now())
     assert loads().target_language == "Deutsch" and loads().convert_typing is False, (header, now())
 print("5 OK a header with a comment or a full-width or no-break space after it is [options], as the parser reads it")
+
+# 6 ---- a line the parser reads the choice from that is not found to be changed (a full-width space before its =,
+# or at its start): the choice is read all the same (the line put in was read before the user's, which won)
+for start in ("[api]\napi_key = x\n\n[options]\ntarget_language\u3000= English\nuse_cache = true\n",
+              "[api]\napi_key = x\n\n[options]\n\u3000target_language = English\nuse_cache = true\n",
+              "[saved.x]\n\u3000[options]\ntarget_language = English\n[api]\napi_key = x\n"):
+    put(start)
+    settings.set_option("target_language", "Deutsch")
+    assert loads().target_language == "Deutsch", (start, now())
+    assert now().startswith(start) or now().count("Deutsch") == 1, (start, now())
+print("6 OK a line the choice is read from that is not found: the choice is read all the same")
 print("ALL OK")

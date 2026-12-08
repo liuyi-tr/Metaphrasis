@@ -734,10 +734,31 @@ def ensure_files():
         _save_config(text.replace("\n", os.linesep).encode("utf-8"))
 
 
-def load_config():
-    ensure_files()
+def _parsed(text):
+    """The text as the program reads it (raises configparser.Error where it cannot be read)."""
     parser = configparser.ConfigParser(interpolation=None, comment_prefixes=(";", "#"),
                                        inline_comment_prefixes=None, strict=False)
+    # A line is read without the blanks before it. To the parser a line that begins with a blank is the rest of
+    # the line before it: " api_key = …" under "provider = claude" made the provider "claude api_key = …",
+    # which was then said to be wrong, key and all. No setting has a second line, and what writes a line here
+    # (_set_in) takes such a line for the line it is.
+    parser.read_string("\n".join(line.lstrip(" \t") for line in text.split("\n")))
+    return parser
+
+
+def _ends_in_options(text):
+    """Is a line added at the end of the text read as one of [options]? (The parser is asked: a section the user
+    put after it, a header our patterns do not find, are as it reads them)"""
+    probe = "metaphrasis_end_of_file"
+    try:
+        parser = _parsed(text + ("" if text.endswith("\n") or not text else "\n") + probe + " = 1\n")
+    except configparser.Error:
+        return False
+    return parser.has_option("options", probe) and probe not in parser.defaults()
+
+
+def load_config():
+    ensure_files()
     text = read_text(CONFIG_PATH)
     if "convert_language" not in text:  # a file last written by a version before 1.1
         try:
@@ -748,19 +769,22 @@ def load_config():
     addition = ""
     lang = comment_language(text)  # appended explanations match the language of the comments already in the file
     blocks = _option_blocks(lang)
-    spans, last = _options_spans(text)
-    if not spans:  # old config without [options]: append the whole section, leave the rest alone
+    try:  # what the file has is what the parser reads in it, however it is written (a pattern of ours missed some)
+        held = _parsed(text)
+    except configparser.Error:
+        held = None  # (a file that cannot be read is not added to: it is said below)
+    if held is not None and not held.has_section("options"):  # old config without [options]: append the whole section, leave the rest alone
         addition = "\n[options]\n" + "".join(block for _, block in blocks)
-    else:  # [options] exists but some keys are missing: append just those
+    elif held is not None:  # [options] exists but some keys are missing: append just those
         for key, block in blocks:
-            if not any(_option_line(key).search(text, start, end) for start, end in spans):
+            if not held.has_option("options", key):
                 # A file from before there was such a switch was recording all along: it stays on, and can be turned
                 # off. Such a file has none of the options that came with it. One that has them was written with
                 # the switch in it: there the line was taken out by the user, and comes back as off
                 if key == "save_history" and "save_images" not in text and "source_language" not in text:
                     block = block.replace("save_history = false", "save_history = true").replace(*_UPGRADE_NOTE[lang])
                 addition += block
-        if addition and not last:  # (a section the user put after it: the lines go under a header of their own)
+        if addition and not _ends_in_options(text):  # (a section the user put after it: the lines go under a header of their own)
             addition = "\n[options]\n" + addition
     if addition:
         try:  # added at the end as the file itself is written: its encoding and its line endings
@@ -772,11 +796,7 @@ def load_config():
         except OSError:
             pass
     try:
-        # A line is read without the blanks before it. To the parser a line that begins with a blank is the rest of
-        # the line before it: " api_key = …" under "provider = claude" made the provider "claude api_key = …",
-        # which was then said to be wrong, key and all. No setting has a second line, and what writes a line here
-        # (_set_in) takes such a line for the line it is.
-        parser.read_string("\n".join(line.lstrip(" \t") for line in text.split("\n")))
+        parser = _parsed(text)
     except configparser.Error as e:
         # (from None: the parser's own message quotes the line it could not read, and would be logged with this one)
         raise ConfigError(t("config.ini 格式有误，请检查：\n{e}", e=_lines_of(e))) from None
@@ -1063,13 +1083,13 @@ def mark_guide_done():
 
 
 def _options_spans(text):
-    """Where the parser finds [options] in the text: (start, end) of what is under each [options] header (the name
-    as it is spelled; a comment that names it is none), and whether the last section is [options]. A span starts
-    before the header's \\r, so that a line put there ends as the others do.
+    """Where [options] is in the text: (start, end) of what is under each [options] header (the name as it is
+    spelled; a comment that names it is none). A span starts before the header's \\r, so that a line put there ends
+    as the others do.
 
-    The headers are found as the parser finds them: a line that begins with [ (after spaces and tabs, which
+    The headers are found with the parser's pattern: a line that begins with [ (after spaces and tabs, which
     load_config takes off) and has a ] after the name, whatever follows it ("[options] ; mine", a full-width or a
-    no-break space). (One that begins with another blank, a full-width space, goes on the line before, to the parser)"""
+    no-break space). (Where the parser reads the file otherwise, set_option sees it, and puts the line where it is read)"""
     headers, at = [], 0
     for line in text.split("\n"):  # (the parser's lines: a \r stays on the end of one, and goes with the blanks)
         m = configparser.ConfigParser.SECTCRE.match(line.lstrip(" \t").rstrip())
@@ -1078,7 +1098,7 @@ def _options_spans(text):
         at += len(line) + 1
     spans = [(end_of_header, headers[i + 1][1] if i + 1 < len(headers) else len(text))
              for i, (name, _, end_of_header) in enumerate(headers) if name == "options"]
-    return spans, bool(headers) and headers[-1][0] == "options"
+    return spans
 
 
 def _option_line(key):
@@ -1091,22 +1111,32 @@ def set_option(key, value):
 
     The line is looked for as the program reads the file: under the [options] header itself (not where a comment
     names it, nor under another section), with the key spelled any way and written with "=" or ":". Every such line
-    is changed: of two, the one read last counts. One that is not there is put at the top of [options]."""
+    is changed: of two, the one read last counts. One that is not there is put at the top of [options].
+
+    Then the parser is asked what it reads. Where that is not the choice (a line it reads that our pattern does not
+    find: a full-width space before the =, or at its start), the file is left as it was, and the line goes at its
+    end, under a header of its own: read last, it counts."""
     raw = CONFIG_PATH.read_bytes() if CONFIG_PATH.exists() else b""
     bom = raw.startswith(codecs.BOM_UTF8)
-    text = read_text(CONFIG_PATH) if raw else DEFAULT_CONFIG
+    was = text = read_text(CONFIG_PATH) if raw else DEFAULT_CONFIG
     nl = "\r\n" if "\r\n" in text else "\n"
     line = f"{key} = {value}"
     pattern = _option_line(key)
-    spans, _ = _options_spans(text)
+    spans = _options_spans(text)
+    at_end = was.rstrip("\r\n") + nl + nl + "[options]" + nl + line + nl
     if not spans:
-        text = text.rstrip("\r\n") + nl + nl + "[options]" + nl + line + nl
+        text = at_end
     elif any(pattern.search(text, start, end) for start, end in spans):
         for start, end in reversed(spans):
             text = text[:start] + pattern.sub(lambda m: line, text[start:end]) + text[end:]
     else:
         start = spans[0][0]
         text = text[:start] + nl + line + text[start:]
+    try:
+        if _parsed(text).get("options", key, fallback=None) != line.split("=", 1)[1].strip():
+            text = at_end
+    except configparser.Error:
+        pass  # (a file that cannot be read: what is in it is said when it is read)
     _write_config(text, bom)
 
 

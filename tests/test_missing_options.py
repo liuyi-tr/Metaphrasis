@@ -78,4 +78,18 @@ for header in ("[options] ; mine", "[options]\u3000", "[options]\u00a0", "  [opt
     assert (cfg.target_language, cfg.save_images) == ("English", True) and now().count("[options]") == 1, (header, now())
     assert "\r\n" + header + "\r\ntarget_language = English\r\nsave_images = true\r\n" in now() and "\r\r" not in now(), (header, now())
 print("5 OK a header with a comment or a full-width or no-break space after it is [options], as the parser reads it")
+
+# 6 ---- what the parser reads the user's choice from, however it is written: a full-width space before the [ of the
+# header right after another header, or before the = of the line; a line begun with one, first under the header; the
+# choice set under [DEFAULT]. (No default line is added after it, read last in its place)
+for start in ("[saved.x]\n\u3000[options]\ntarget_language = English\nsave_images = true\n[api]\napi_key = x\n",
+              "[api]\napi_key = x\n\n[options]\ntarget_language\u3000= English\nsave_images\u00a0= true\n",
+              "[api]\napi_key = x\n\n[options]\n\u3000target_language = English\nsave_images = true\n",
+              "[DEFAULT]\ntarget_language = English\nsave_images = true\n\n[api]\napi_key = x\n\n[options]\nconvert_typing = true\n"):
+    put(start)
+    cfg = settings.load_config()
+    assert (cfg.target_language, cfg.save_images) == ("English", True), (start, now())
+    assert now().startswith(start) and settings.load_config().target_language == "English", (start, now())
+    assert len(re.findall(r"target_language", now())) == 1, (start, now())
+print("6 OK the choice is read where the parser reads it, however it is written; no default is added after it")
 print("ALL OK")
