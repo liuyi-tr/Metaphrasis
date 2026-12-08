@@ -1060,19 +1060,29 @@ def mark_guide_done():
 
 
 def set_option(key, value):
-    """Change one key under [options] in config.ini (used by the tray menu). Only that line changes; everything else, comments, encoding and line endings stay."""
+    """Change one key under [options] in config.ini (used by the tray menu). Only that line changes; everything else, comments, encoding and line endings stay.
+
+    The line is looked for as the program reads the file: under the [options] header itself (not where a comment
+    names it, nor under another section), with the key spelled any way and written with "=" or ":". Every such line
+    is changed: of two, the one read last counts. One that is not there is put at the top of [options]."""
     raw = CONFIG_PATH.read_bytes() if CONFIG_PATH.exists() else b""
     bom = raw.startswith(codecs.BOM_UTF8)
     text = read_text(CONFIG_PATH) if raw else DEFAULT_CONFIG
     nl = "\r\n" if "\r\n" in text else "\n"
     line = f"{key} = {value}"
-    pattern = re.compile(rf"^[ \t]*{re.escape(key)}[ \t]*=[^\r\n]*", re.M)
-    if pattern.search(text):
-        text = pattern.sub(lambda m: line, text, count=1)
-    elif "[options]" in text:
-        text = text.replace("[options]", "[options]" + nl + line, 1)
-    else:
+    pattern = re.compile(rf"^[ \t]*{re.escape(key)}[ \t]*[=:][^\r\n]*", re.M | re.I)
+    headers = list(_HEADER.finditer(text))
+    # (section names are read as they are spelled. A span starts before the header's \r: a line put there ends in nl)
+    spans = [(m.start() + len(m.group(0).rstrip("\r")), headers[i + 1].start() if i + 1 < len(headers) else len(text))
+             for i, m in enumerate(headers) if m.group(1) == "options"]
+    if not spans:
         text = text.rstrip("\r\n") + nl + nl + "[options]" + nl + line + nl
+    elif any(pattern.search(text, start, end) for start, end in spans):
+        for start, end in reversed(spans):
+            text = text[:start] + pattern.sub(lambda m: line, text[start:end]) + text[end:]
+    else:
+        start = spans[0][0]
+        text = text[:start] + nl + line + text[start:]
     _write_config(text, bom)
 
 
