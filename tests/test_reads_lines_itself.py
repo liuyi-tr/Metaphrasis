@@ -20,6 +20,7 @@ there (ocr_win.missed_lines), and drawn. The scraps still say where the light pa
 5. a whole job where a line is too pale to be found on its ink, and one is cut through by the bottom of the picture:
    they are not drawn, and they are still part of the text (it was only what was drawn: the text in the popup, the
    one that is copied, the one in the history, had lost them)
+6. the same where the OCR's lines were handed over and the model put all of the text beside them
 
 No request is made: the model's answers are made up here. The program's own windows, far off the screen."""
 from _app import APP
@@ -189,12 +190,16 @@ def wait(seconds):
         time.sleep(0.01)
 
 
-def a_job():
+def a_job(read=None):
+    """read: the lines the engine for English reads (not given: a picture in a script this computer has no pack for)"""
     handed = {}
 
     def fake_translate(cfg, image, ocr_lines, on_progress=None, cancelled=None, unreliable=False):
         handed["unreliable"] = unreliable
-        return translator.Result(blocks=[], source_text="", translation_text="\n".join(m.translation for m in LISTED), first_text_seconds=0.1, usage=None, extra=list(LISTED))
+        # (as translator.translate gives it: the text of the lines the model listed is its text only where it was
+        # asked to list them all; where the OCR's lines were handed over, it is that of the blocks of those, none)
+        text = "\n".join(m.translation for m in LISTED) if unreliable else ""
+        return translator.Result(blocks=[], source_text="", translation_text=text, first_text_seconds=0.1, usage=None, extra=list(LISTED))
 
     drawings = []
     real_draw = render.render_translation
@@ -208,8 +213,8 @@ def a_job():
     del errors[:]
     job = app._start_job(cfg, FAR, page)
     kept = ocr_win.recognize, ocr_win.inspect, ocr_win.has_language, translator.translate, render.render_translation
-    ocr_win.recognize, translator.translate, render.render_translation = (lambda img, lang="en": []), fake_translate, watched
-    ocr_win.inspect = lambda img: ocr_win.Inspection(False, True, [OcrLine(l.id, l.text, l.box) for l in PIECES])
+    ocr_win.recognize, translator.translate, render.render_translation = (lambda img, lang="en": [OcrLine(l.id, l.text, l.box) for l in read or []]), fake_translate, watched
+    ocr_win.inspect = lambda img: ocr_win.Inspection(False, not read, [] if read else [OcrLine(l.id, l.text, l.box) for l in PIECES])
     ocr_win.has_language = lambda prefix: False
     try:
         run_job(app, job, cfg)
@@ -269,4 +274,11 @@ assert handed.get("unreliable") is True and done is not None and not errors, (ha
 assert done.overlay is not None and len(drawings[-1][1]) == 2, "the two lines that stand on ink are not what is drawn: %r" % (drawings[-1][1],)
 assert done.text == "\n".join(m.translation for m in LISTED), "lines that are not drawn are lost from the text: %r" % done.text
 print("5 OK a line too pale to be found, and one cut by the edge, are not drawn, and are part of the text in their places")
+
+# 6 ---- the OCR's lines were handed over, and the model put all of the text beside them (they were scraps of no use):
+# the same. (The text of such an answer is that of the blocks of the OCR's lines, none: all of it was lost)
+done, drawings, handed = a_job(read=[OcrLine(0, "Bqckvp yovr", (true5[0][0], true5[0][1], true5[0][0] + 90, true5[0][3]))])
+assert handed.get("unreliable") is False and done is not None and not errors, (handed, done, errors)
+assert done.overlay is not None and done.text == "\n".join(m.translation for m in LISTED), "the OCR's lines handed over, and all the text beside them: %r" % done.text
+print("6 OK the OCR's lines handed over and all of the text named beside them: all of it is the text, what is not drawn too")
 print("ALL OK")

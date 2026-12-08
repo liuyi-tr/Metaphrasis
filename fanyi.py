@@ -1728,10 +1728,13 @@ class App:
                         overlay = render.render_translation(crop, every, more, {} if by_itself else memo, lang=target, parts=parts, onto=overlay)
                         last = (last or []) + parts
                         # (lines the model listed itself are the picture's whole text, in its order: one that is not
-                        # found on ink, too pale or cut by the edge, is not drawn and stays in the text)
+                        # found on ink, too pale or cut by the edge, is not drawn and stays in the text. Also where
+                        # the OCR's lines were handed over and it put all of the text beside them: the text of the
+                        # result is that of the blocks of the OCR's lines then, none)
                         result = dataclasses.replace(
                             result, blocks=result.blocks + more,
-                            translation_text=result.translation_text if by_itself else "\n".join([result.translation_text] + [b.translation for b in more]),
+                            translation_text="\n".join(m.translation for m in named) if by_itself
+                            else "\n".join([result.translation_text] + [b.translation for b in more]),
                             source_text=result.source_text if unreliable else "\n".join(
                                 [result.source_text] + [" ".join(l.text for l in new) for new, _, _ in taken]))
                 except Exception:
