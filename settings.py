@@ -1065,11 +1065,20 @@ def mark_guide_done():
 def _options_spans(text):
     """Where the parser finds [options] in the text: (start, end) of what is under each [options] header (the name
     as it is spelled; a comment that names it is none), and whether the last section is [options]. A span starts
-    before the header's \\r, so that a line put there ends as the others do."""
-    headers = list(_HEADER.finditer(text))
-    spans = [(m.start() + len(m.group(0).rstrip("\r")), headers[i + 1].start() if i + 1 < len(headers) else len(text))
-             for i, m in enumerate(headers) if m.group(1) == "options"]
-    return spans, bool(headers) and headers[-1].group(1) == "options"
+    before the header's \\r, so that a line put there ends as the others do.
+
+    The headers are found as the parser finds them: a line that begins with [ (after spaces and tabs, which
+    load_config takes off) and has a ] after the name, whatever follows it ("[options] ; mine", a full-width or a
+    no-break space). (One that begins with another blank, a full-width space, goes on the line before, to the parser)"""
+    headers, at = [], 0
+    for line in text.split("\n"):  # (the parser's lines: a \r stays on the end of one, and goes with the blanks)
+        m = configparser.ConfigParser.SECTCRE.match(line.lstrip(" \t").rstrip())
+        if m:
+            headers.append((m.group("header"), at, at + len(line.rstrip("\r"))))
+        at += len(line) + 1
+    spans = [(end_of_header, headers[i + 1][1] if i + 1 < len(headers) else len(text))
+             for i, (name, _, end_of_header) in enumerate(headers) if name == "options"]
+    return spans, bool(headers) and headers[-1][0] == "options"
 
 
 def _option_line(key):

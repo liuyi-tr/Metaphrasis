@@ -69,4 +69,13 @@ for start in ("[api]\napi_key = x\n\n[options]\nTarget_Language = English\n\n[sa
     settings.load_config()
     assert now() == once, (start, once, now())
 print("4 OK a file read twice is changed once")
+
+# 5 ---- a header with something after the ]: a comment, a full-width space, a no-break space. To the parser it is
+# [options] all the same (a whole section of defaults was added after it, read last: the user's choices were gone)
+for header in ("[options] ; mine", "[options]\u3000", "[options]\u00a0", "  [options]\t"):
+    put("[api]\r\napi_key = x\r\n\r\n" + header + "\r\ntarget_language = English\r\nsave_images = true\r\n")
+    cfg = settings.load_config()
+    assert (cfg.target_language, cfg.save_images) == ("English", True) and now().count("[options]") == 1, (header, now())
+    assert "\r\n" + header + "\r\ntarget_language = English\r\nsave_images = true\r\n" in now() and "\r\r" not in now(), (header, now())
+print("5 OK a header with a comment or a full-width or no-break space after it is [options], as the parser reads it")
 print("ALL OK")

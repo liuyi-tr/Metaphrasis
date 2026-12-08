@@ -65,4 +65,14 @@ settings.set_option("ui_language", "English")
 assert settings._get_in(now(), "options", "ui_language") == "English" and now().startswith("; 没有 [options] 的旧文件\n[api]\n"), now()
 assert loads().ui_language == "English", now()
 print("4 OK a file with no [options] but a comment naming it gets the section at its end")
+
+# 5 ---- a header with something after the ]: to the parser it is [options] all the same (another [options] was added
+# at the end with the choice, and the file was left with two)
+for header in ("[options] ; mine", "[options]\u3000", "[options]\u00a0"):
+    put("[api]\r\napi_key = x\r\n\r\n" + header + "\r\ntarget_language = English\r\n")
+    settings.set_option("target_language", "Deutsch")
+    settings.set_option("convert_typing", "false")
+    assert now() == "[api]\r\napi_key = x\r\n\r\n" + header + "\r\nconvert_typing = false\r\ntarget_language = Deutsch\r\n", (header, now())
+    assert loads().target_language == "Deutsch" and loads().convert_typing is False, (header, now())
+print("5 OK a header with a comment or a full-width or no-break space after it is [options], as the parser reads it")
 print("ALL OK")
