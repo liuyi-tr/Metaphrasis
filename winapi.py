@@ -2,6 +2,7 @@
 import ctypes
 import threading
 import time
+import unicodedata
 from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -177,7 +178,9 @@ def _key_below_esc():
 
 
 def parse_hotkey(text):
-    """Parse text like "Ctrl+Alt+T" or "Alt+~" into (modifiers, virtual key code)."""
+    """Parse text like "Ctrl+Alt+T" or "Alt+~" into (modifiers, virtual key code). Full-width characters, as an input
+    method for Chinese or Japanese writes them (Alt＋１), are the same keys."""
+    text = unicodedata.normalize("NFKC", text)
     parts = [p.strip().lower() for p in text.replace("＋", "+").split("+") if p.strip()]
     if not parts:
         raise ValueError("快捷键为空")
@@ -187,7 +190,7 @@ def parse_hotkey(text):
             raise ValueError(f"不认识的修饰键：{p}（可用 Ctrl / Alt / Shift / Win）")
         mods |= _MOD_NAMES[p]
     key = parts[-1]
-    if len(key) == 1 and key.isalnum():
+    if len(key) == 1 and key.isascii() and key.isalnum():   # (é, 中, あ are no key of their own: no virtual key is theirs)
         vk = ord(key.upper())
     elif key in _KEY_NAMES:
         vk = _KEY_NAMES[key]

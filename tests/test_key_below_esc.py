@@ -65,7 +65,19 @@ try:
                        ("Ctrl+Alt+T", (CTRL | ALT, 0x54)), ("Ctrl+Alt+Y", (CTRL | ALT, 0x59)), ("Alt+1", (ALT, 0x31)),
                        ("Ctrl+Shift+F9", (CTRL | SHIFT, 0x78)), ("Alt+;", (ALT, 0xBA)), ("Alt+/", (ALT, 0xBF)), ("Ctrl+Space", (CTRL, 0x20))):
         assert winapi.parse_hotkey(text) == want, (text, winapi.parse_hotkey(text))
-    print("2 OK the same for ` ～ and ·, with other modifiers too; a hotkey written with any other key is registered as it was written")
+    # written in full-width characters, as an input method for Chinese or Japanese writes them: the same keys. (They were
+    # taken as they were: Alt+１ on virtual key 0xFF11, which no keyboard has, and the hotkey did nothing.) A letter that
+    # is no key of its own on a keyboard is said to be one that cannot be used, as any other key that is not known
+    for text, want in (("Alt+１", (ALT, 0x31)), ("Ctrl+Alt+ｙ", (CTRL | ALT, 0x59)), ("Ｃｔｒｌ＋Ａｌｔ＋Ｔ", (CTRL | ALT, 0x54)),
+                       ("Ctrl+Shift+Ｆ９", (CTRL | SHIFT, 0x78)), ("Alt＋；", (ALT, 0xBA))):
+        assert winapi.parse_hotkey(text) == want, (text, winapi.parse_hotkey(text))
+    for text in ("Alt+é", "Alt+中", "Alt+あ", "Ctrl+Ω"):
+        try:
+            got = winapi.parse_hotkey(text)
+            raise AssertionError("a letter that is no key of a keyboard is taken: %s -> %r" % (text, got))
+        except ValueError as e:
+            assert "不认识的按键" in str(e), (text, str(e))
+    print("2 OK the same for ` ～ and ·, with other modifiers too; a hotkey written with any other key is registered as it was written; full-width characters are the same keys")
 
     # ---------- 3) a keyboard whose key below Esc is no key for a hotkey keeps 0xC0 ----------
     # A Japanese keyboard has 半角/全角 below Esc, the key that switches the input method: its layout file (kbd106.dll) has
