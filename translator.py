@@ -902,7 +902,9 @@ def _mask_lines(lines):
                     return word
                 if word not in rev:
                     key = f"⟦{len(table) + 1}⟧"
-                    table[key] = word
+                    # (a pattern may take in a placeholder an earlier one made: Bash(echo $⟦1⟧). What it stands for
+                    # is the line's own text, with that one put back in it: the placeholders are put back once)
+                    table[key] = PLACEHOLDER_RE.sub(lambda p: table.get(f"⟦{p.group(1)}⟧", p.group(0)), word)
                     rev[word] = key
                 return rev[word]
             text = pat.sub(sub, text)
