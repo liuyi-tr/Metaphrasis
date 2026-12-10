@@ -16,6 +16,8 @@ import ctypes
 import os
 from ctypes import wintypes
 
+from PIL import Image
+
 import convert_fx as fx
 
 fx._this_process = -1   # (the windows made here stand for another program's, unless said otherwise below)
@@ -39,6 +41,9 @@ user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LP
 user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
 user32.DestroyWindow.argtypes = [wintypes.HWND]
+user32.GetWindow.restype = wintypes.HWND
+user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
 user32.GetWindowLongW.restype = ctypes.c_long
 user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
@@ -111,21 +116,43 @@ try:
     assert fx.in_front(box_window, BOX) is None
     # a window that is there and of no size at all shows nothing (Windows keeps the one that shows the preview of a
     # program in the taskbar so, at the top left corner of the screen, while it is not wanted): not even where it is
-    window(-5700, -4770, 0, 0, WS_EX_TOPMOST)
+    nothing = window(-5700, -4770, 0, 0, WS_EX_TOPMOST)
     assert fx.in_front(box_window, BOX) is None
     # no window known: nothing to go by, and nothing is said to be in front
     assert fx.in_front(None, BOX) is None and fx.in_front(0, BOX) is None
     # the program's own windows do not count: the translation it lays over the place a screenshot was taken of stays
-    # there, in front of everything, until the user closes it, and the reply is often converted right below it. What
-    # a picture shows of it there is what is seen of it all the while (it was counted, and the user's replies went
-    # in without the typing, three times on the first morning)
+    # there, in front of everything, until the user closes it, and the reply is often converted right below it (it
+    # was counted, and the user's replies went in without the typing, three times on the first morning). They are
+    # told of instead, wherever they are, from the backmost on: what is laid over the box goes right below them, so
+    # that they are seen as they are, and nothing of the box is drawn over them
     translation = window(-5600, -4900, 300, 200, WS_EX_TOPMOST)
     assert fx.in_front(box_window, BOX) == translation         # (counted while the windows made here stand for another program's)
     fx._this_process = os.getpid()
-    assert fx.in_front(box_window, BOX) is None                # one of the program's own
+    mine = []
+    assert fx.in_front(box_window, BOX, mine) is None          # one of the program's own
+    assert mine == [nothing, translation], (mine, nothing, translation)   # (all of them in front of the box's window, the backmost first)
+    assert fx.in_front(box_window, BOX) is None                # (and nobody need be told)
+    # what is laid over the box then lies right below the backmost of them, from its first frame on: still in front of
+    # the box's window, and behind the program's own
+    look = fx.Look(None, 1.0)
+    look.below = nothing
+    cover = look._made(fx.Cover, BOX, Image.new("RGB", (BOX[2] - BOX[0], BOX[3] - BOX[1]), (250, 250, 250)), 1.0)
+    try:
+        assert cover.up(2.0) and cover.hwnd, "the layer did not come up"
+        ahead = user32.GetWindow(cover.hwnd, 3)   # (3: the next window in front of it)
+        while ahead and not user32.IsWindowVisible(ahead):   # (Windows keeps an unseen window of its own for the input method right in front of the layer)
+            ahead = user32.GetWindow(ahead, 3)
+        assert ahead == nothing, "the layer is not right below the program's own window"
+        ahead, behind = cover.hwnd, []
+        while ahead:
+            ahead = user32.GetWindow(ahead, 2)   # (2: the next window behind it)
+            behind.append(ahead)
+        assert box_window in behind, "the layer is not in front of the box's window"
+    finally:
+        cover.close()
     fx._this_process = -1
 finally:
     for hwnd in made:
         user32.DestroyWindow(hwnd)
-print("1 OK a window in front of the box's, over the box, is found; one that is hidden, minimized, cloaked, layered, of no size, beside the box, behind its window or the program's own is not")
+print("1 OK a window in front of the box's, over the box, is found; one that is hidden, minimized, cloaked, layered, of no size, beside the box, behind its window or the program's own is not (those are told of, the backmost first)")
 print("ALL OK")

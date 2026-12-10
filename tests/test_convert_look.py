@@ -1393,7 +1393,7 @@ class Typed(Box):   # a box that also says what it holds and where its lines are
 fx.grab = screen
 fx.window_part = lambda window, box: Image.new("RGB", (box[2] - box[0], box[3] - box[1]), PAPER)   # (the window as it draws itself)
 fx.window_frame = lambda window: (38, 8, 902, 702)
-fx.in_front = lambda window, box: 4242 if overlaps(box, PREVIEW) else None
+fx.in_front = lambda window, box, own=None: 4242 if overlaps(box, PREVIEW) else None
 LINES = [(108.0, 214.0, 400.0, 234.0)]
 del story[:]
 look = fx.Look(Typed(BOX, LINES), 1.0)
@@ -1449,7 +1449,40 @@ look.taking()
 assert look.cover is None
 fx.window_frame = lambda window: (38, 8, 902, 702)
 del story[:]
-fx.in_front = lambda window, box: (_ for _ in ()).throw(OSError("Windows does not say"))   # nothing here may stop a conversion
+# one of the program's own windows lies in front of the box's (the translation laid over the place a screenshot was
+# taken of, which stays until the user closes it): everything is laid as it always is, but right below that window,
+# from the first frame on. Laid in front of it, what is laid would draw the box (the box as its window draws it, the
+# paper the typing goes over, the light on the letters) over the translation
+OWN = 777
+
+
+def own_in_front(window, box, own=None):
+    if own is not None:
+        own.append(OWN)
+    return None
+
+
+fx.in_front = own_in_front
+look = fx.Look(Typed(BOX, LINES), 1.0)
+look.taking()
+assert story[-1] == "cover up" and look.cover.below == OWN, story
+look.taken()
+look.cover = None
+look.waiting(ib.focus_place())
+assert look.light is not None and look.light.below == OWN, look.light
+veil = look.rising(job)
+assert veil is not None and veil.below == OWN
+veil.end("unfit")
+look.replacing("中" * 20, "short")
+assert story[-1] == "change up" and look.change.below == OWN, story
+look.over()
+fx.in_front = lambda window, box, own=None: None      # (with none of them there: in front of everything, as always)
+look = fx.Look(Typed(BOX, LINES), 1.0)
+look.taking()
+assert look.cover.below is None
+look.over()
+del story[:]
+fx.in_front = lambda window, box, own=None: (_ for _ in ()).throw(OSError("Windows does not say"))   # nothing here may stop a conversion
 look = fx.Look(Typed(BOX, LINES), 1.0)
 look.taking(), look.taken(), look.replacing(), look.replaced(), look.over()
 assert look.rising(job) is None and look.cover is None and look.change is None and story == [], story

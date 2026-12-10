@@ -113,16 +113,17 @@ user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintyp
 _this_process = os.getpid()
 
 
-def in_front(window, box):
+def in_front(window, box, own=None):
     """Another window that lies in front of `window` where box (left, top, right, bottom on the screen) is, and that a
     look at the screen (grab) shows there; None when there is none, or `window` is not known. Such a window is
     visible, not minimized, not hidden away by Windows (cloaked: its own flyouts while they are not wanted, the
     windows of another desktop) and not layered (a look at the screen does not show those, nor the layers made
     here). The little preview of a program that comes up while the mouse rests on it in the taskbar is one: it lies
-    in front of everything. What is asked is the order the windows lie in, not the screen. The program's own windows
-    are not counted: they stay where they are until the user closes them (the translation laid over the place a
-    screenshot was taken of, which a reply is often converted right below), so what a picture shows of them is what
-    is seen of them all the while."""
+    in front of everything. What is asked is the order the windows lie in, not the screen.
+    The program's own windows are not counted: they stay where they are until the user closes them (the translation
+    laid over the place a screenshot was taken of, which a reply is often converted right below). They are told of
+    instead, wherever they are: `own`, a list, is given those in front of `window`, the backmost first, so that what
+    is laid over the box can go right below them (see Look._made)."""
     if not window:
         return None
     other = window
@@ -132,11 +133,13 @@ def in_front(window, box):
             return None
         if not user32.IsWindowVisible(other) or user32.IsIconic(other) or user32.GetWindowLongW(other, -20) & 0x80000:  # (-20, 0x80000: layered)
             continue
-        owner = wintypes.DWORD(0)
-        if user32.GetWindowThreadProcessId(other, ctypes.byref(owner)) and owner.value == _this_process:
-            continue
         cloaked, r = wintypes.DWORD(0), wintypes.RECT()
         if dwmapi.DwmGetWindowAttribute(other, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) == 0 and cloaked.value:  # (14: cloaked)
+            continue
+        owner = wintypes.DWORD(0)
+        if user32.GetWindowThreadProcessId(other, ctypes.byref(owner)) and owner.value == _this_process:
+            if own is not None:
+                own.append(other)
             continue
         if dwmapi.DwmGetWindowAttribute(other, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0 or r.right <= r.left:  # (9: as it is drawn)
             if not user32.GetWindowRect(other, ctypes.byref(r)):
@@ -1602,6 +1605,7 @@ class Look:
         self.window = None  # the window the box is in (known when the result goes in),
         self.room = None    # ... and how much room the box had then above and below its lines (None: not known)
         self._told_front = False
+        self.below = None   # the backmost of the program's own windows in front of the box's (see in_front): what is laid goes right below it
 
     def _seen(self, box):
         """Is there nothing in front of the box's window where box is (see in_front)? A picture taken there now would
@@ -1617,13 +1621,25 @@ class Look:
             box = (max(box[0], inside[0]), max(box[1], inside[1]), min(box[2], inside[2]), min(box[3], inside[3]))
             if box[2] <= box[0] or box[3] <= box[1]:
                 return True
-        other = in_front(window, box)
+        mine = []
+        other = in_front(window, box, mine)
+        self.below = mine[0] if mine else None
         if other and not self._told_front:
             self._told_front = True
             kind = ctypes.create_unicode_buffer(128)
             user32.GetClassNameW(other, kind, 128)
             log.info("Convert: another window (of the kind %s) lies in front of the input box; nothing is laid over it", kind.value or "?")
         return not other
+
+    def _made(self, kind, *args, **kwargs):
+        """A layer of this kind, made with these, in its place from its first frame on: right below the program's own
+        windows in front of the box's, when there are any (they are seen as they are, and nothing of the box is drawn
+        over them: the translation laid over the place a screenshot was taken of, say), and otherwise in front of
+        everything (see layered.LayeredAnimation.below)."""
+        layer = kind.__new__(kind)
+        layer.below = self.below  # (before the layer's own thread is started, which puts it in its place)
+        layer.__init__(*args, **kwargs)
+        return layer
 
     def waiting(self, place):
         """The text is taken and the answer is awaited: the light that passes over a screenshot while its translation
@@ -1644,7 +1660,7 @@ class Look:
                 lines = [types.SimpleNamespace(box=row) for row in text_rows(picture, max(4, round(6 * self.scale)))]
             if not lines:
                 return
-            light = self.light = waiting_fx.Shimmer((box[0], box[1], box[2] - box[0], box[3] - box[1]), self.scale, halo=False)
+            light = self.light = self._made(waiting_fx.Shimmer, (box[0], box[1], box[2] - box[0], box[3] - box[1]), self.scale, halo=False)
             light.place(picture, lines)
             where = self.session.box_rect()
 
@@ -1676,7 +1692,7 @@ class Look:
             if found and not self._seen(found[0]):
                 return None
             if found:
-                layer = kind(found[0], found[1], self.scale)
+                layer = self._made(kind, found[0], found[1], self.scale)
                 layer.up()
                 return layer
             if not self._told:
@@ -1755,7 +1771,7 @@ class Look:
                 except OSError:
                     before = None
             covered = box
-            layer = Change(box, picture, self.scale, core=core, under=lambda: window_part(window, covered), spill=more, before=before)
+            layer = self._made(Change, box, picture, self.scale, core=core, under=lambda: window_part(window, covered), spill=more, before=before)
             layer.up()
             self.change = layer
         except Exception:
@@ -1797,7 +1813,7 @@ class Look:
             old = grab(tuple(area))
             first = old.crop((0, max(0, int(lines[0][1]) - area[1]), old.width, max(1, int(lines[0][3]) - area[1])))
             paper = max(first.getcolors(first.width * first.height), key=lambda found: found[0])[1]  # the commonest colour where the text is
-            veil = rise_fx.Veil(tuple(area), old, lines, job, paper, self.scale)
+            veil = self._made(rise_fx.Veil, tuple(area), old, lines, job, paper, self.scale)
             veil.up()
             self.veil = veil
             return veil
