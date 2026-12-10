@@ -13,9 +13,12 @@ usage: test_in_front.py [app dir]"""
 from _app import APP
 
 import ctypes
+import os
 from ctypes import wintypes
 
 import convert_fx as fx
+
+fx._this_process = -1   # (the windows made here stand for another program's, unless said otherwise below)
 
 user32, dwmapi = ctypes.WinDLL("user32"), ctypes.WinDLL("dwmapi")
 WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
@@ -112,8 +115,17 @@ try:
     assert fx.in_front(box_window, BOX) is None
     # no window known: nothing to go by, and nothing is said to be in front
     assert fx.in_front(None, BOX) is None and fx.in_front(0, BOX) is None
+    # the program's own windows do not count: the translation it lays over the place a screenshot was taken of stays
+    # there, in front of everything, until the user closes it, and the reply is often converted right below it. What
+    # a picture shows of it there is what is seen of it all the while (it was counted, and the user's replies went
+    # in without the typing, three times on the first morning)
+    translation = window(-5600, -4900, 300, 200, WS_EX_TOPMOST)
+    assert fx.in_front(box_window, BOX) == translation         # (counted while the windows made here stand for another program's)
+    fx._this_process = os.getpid()
+    assert fx.in_front(box_window, BOX) is None                # one of the program's own
+    fx._this_process = -1
 finally:
     for hwnd in made:
         user32.DestroyWindow(hwnd)
-print("1 OK a window in front of the box's, over the box, is found; one that is hidden, minimized, cloaked, layered, of no size, beside the box or behind its window is not")
+print("1 OK a window in front of the box's, over the box, is found; one that is hidden, minimized, cloaked, layered, of no size, beside the box, behind its window or the program's own is not")
 print("ALL OK")

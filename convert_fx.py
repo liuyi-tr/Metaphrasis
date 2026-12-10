@@ -14,6 +14,7 @@ A box that does not say where it is on the screen is converted all the same, wit
 import ctypes
 import logging
 import math
+import os
 import threading
 import time
 import types
@@ -108,6 +109,8 @@ user32.IsIconic.argtypes = [wintypes.HWND]
 user32.GetWindowLongW.restype = ctypes.c_long
 user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+_this_process = os.getpid()
 
 
 def in_front(window, box):
@@ -116,7 +119,10 @@ def in_front(window, box):
     visible, not minimized, not hidden away by Windows (cloaked: its own flyouts while they are not wanted, the
     windows of another desktop) and not layered (a look at the screen does not show those, nor the layers made
     here). The little preview of a program that comes up while the mouse rests on it in the taskbar is one: it lies
-    in front of everything. What is asked is the order the windows lie in, not the screen."""
+    in front of everything. What is asked is the order the windows lie in, not the screen. The program's own windows
+    are not counted: they stay where they are until the user closes them (the translation laid over the place a
+    screenshot was taken of, which a reply is often converted right below), so what a picture shows of them is what
+    is seen of them all the while."""
     if not window:
         return None
     other = window
@@ -125,6 +131,9 @@ def in_front(window, box):
         if not other:
             return None
         if not user32.IsWindowVisible(other) or user32.IsIconic(other) or user32.GetWindowLongW(other, -20) & 0x80000:  # (-20, 0x80000: layered)
+            continue
+        owner = wintypes.DWORD(0)
+        if user32.GetWindowThreadProcessId(other, ctypes.byref(owner)) and owner.value == _this_process:
             continue
         cloaked, r = wintypes.DWORD(0), wintypes.RECT()
         if dwmapi.DwmGetWindowAttribute(other, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) == 0 and cloaked.value:  # (14: cloaked)
