@@ -128,12 +128,26 @@ seen = ocr_win.recognize(the_card)
 assert any(middle(l)[1] < 40 for l in seen) and sum(middle(l)[1] > 175 for l in seen) >= 3, show(seen)
 print("0 OK the pictures: lines of English among Chinese, the whole counting as Chinese")
 
-# 1 ---- two lines of English above nine of Chinese: the two lines are handed to the model, the Chinese is not
-asked, kinds = run_job(both)
-assert len(asked) == 1 and kinds == ["job_done"], "two lines of English above nine of Chinese: asked %d times, reported %r" % (len(asked), kinds)
+# 1 ---- two lines of English above lines of Chinese with no word of another language in them: the two lines are
+# handed to the model, the Chinese is not
+plain = page_with(ENGLISH, CHINESE[0:1] + ["版本更新以后，导出对话框经过重新设计，操作更加简单清楚。", "启动速度在大多数笔记本电脑上都有明显的提升。"]
+                 + CHINESE[3:5] + ["修复了粘贴很大的图片时偶尔会崩溃的问题。"] + CHINESE[7:9])
+assert ocr_win.inspect(plain).chinese, "(the page with plain Chinese is not taken for Chinese here: nothing is checked)"
+asked, kinds = run_job(plain)
+assert len(asked) == 1 and kinds == ["job_done"], "two lines of English above eight of Chinese: asked %d times, reported %r" % (len(asked), kinds)
 assert all(middle(l)[1] < 70 for l in asked[0]), "a line of the Chinese was handed over: %r" % show(l for l in asked[0] if middle(l)[1] >= 70)
 assert any(middle(l)[1] < 30 for l in asked[0]) and any(30 <= middle(l)[1] < 70 for l in asked[0]), "not both lines of English: %r" % show(asked[0])
-print("1 OK two lines of English above nine of Chinese: the English is translated, the Chinese is left")
+print("1 OK two lines of English above plain Chinese: the English is translated, the Chinese is left")
+
+# 1b ---- two lines of English above nine of Chinese with words of another language inside them (hybrid graphics):
+# all of it is handed over, the lines of the engine for Chinese, the English with it (the review of 2026-12-14,
+# fourth round: the English alone was handed over, and the words inside the Chinese were not translated)
+insp = ocr_win.inspect(both)
+asked, kinds = run_job(both)
+assert len(asked) == 1 and kinds == ["job_done"], "two lines of English above nine of Chinese: asked %d times, reported %r" % (len(asked), kinds)
+assert len(asked[0]) == len(insp.lines), "not all of it was handed over: %r" % show(asked[0])
+assert any(middle(l)[1] < 30 for l in asked[0]) and any(30 <= middle(l)[1] < 70 for l in asked[0]), "not both lines of English: %r" % show(asked[0])
+print("1b OK two lines of English above Chinese with words of another language in it: all of it is handed over")
 
 # 2 ---- the card: its heading and its three buttons are handed to the model, its title and text are not
 asked, kinds = run_job(the_card)

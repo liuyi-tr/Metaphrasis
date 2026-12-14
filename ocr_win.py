@@ -542,14 +542,19 @@ def foreign_among_chinese(lines, chinese):
     return kept
 
 
-def foreign_words(chinese):
+def foreign_words(chinese, apart=()):
     """The words of another language in a picture in Chinese, as the engine for Chinese read its lines (chinese:
     Inspection.lines): a word of two letters or more with a small letter in it, or of four or more in capitals. A
     word of another language is to be translated wherever it stands (he said so, 2026-12-14: "有外语不管在哪里都要翻译
     出来"); before, inside a line of Chinese it was part of the Chinese, and nothing was translated. Capitals alone,
     three or fewer (PDF, MB, ID, API), are no words of a language. Words in kana are no words here: the engine reads
-    no kana in a picture that is Chinese (is_chinese_text)."""
-    return [w for line in chinese for w in re.findall(r"[A-Za-z]{2,}", line.text) if len(w) >= 4 or not w.isupper()]
+    no kana in a picture that is Chinese (is_chinese_text). Lines on the rows of apart (lines in another language by
+    themselves, foreign_among_chinese) are left out: those are translated as they are."""
+    def on_row_of(a, b):
+        return min(a[3], b[3]) - max(a[1], b[1]) > 0.5 * min(a[3] - a[1], b[3] - b[1])
+
+    return [w for line in chinese if not any(on_row_of(line.box, a.box) for a in apart)
+            for w in re.findall(r"[A-Za-z]{2,}", line.text) if len(w) >= 4 or not w.isupper()]
 
 
 def is_japanese_text(text):
