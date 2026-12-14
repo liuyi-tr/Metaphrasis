@@ -22,10 +22,11 @@ No request is made: the model is stood in for. The two engines are the computer'
 from _app import APP
 
 import dataclasses
+import os
 import queue
 import types
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 import fanyi
 import gdi_text
@@ -204,16 +205,50 @@ def beside_picture(size):
     return gdi_text.draw(img, [(14, 15 + lh * i + size, t, f, (30, 30, 30)) for i, t in enumerate(para)])
 
 
-for label, picture in (("a chat with pictures beside the messages, 16px", chat(16)), ("a menu with icons, 15px", menu(15)),
-                       ("boxes to tick, 13px", ticks(13)), ("boxes to tick, 14px", ticks(14)),
-                       ("a paragraph beside a picture, 14px", beside_picture(14)), ("a paragraph beside a picture, 16px", beside_picture(16))):
+def grid(size, rowh, pad):
+    """A table with grey lines, the text a few pixels off the line on its left."""
+    cells = [["姓名", "部门", "城市", "状态"], ["张三", "销售部", "北京", "已完成"], ["李四", "技术部", "上海", "进行中"],
+             ["王五", "财务部", "广州", "未开始"], ["赵六", "人事部", "深圳", "已完成"]]
+    f, colw = gdi_text.font(size, False, "zh"), 72
+    img = Image.new("RGB", (colw * 4 + 40, rowh * len(cells) + 30), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    for c in range(5):
+        d.line((20 + colw * c, 0, 20 + colw * c, img.height), fill=(212, 212, 212))
+    for r in range(len(cells) + 2):
+        d.line((0, 15 + rowh * r, img.width, 15 + rowh * r), fill=(212, 212, 212))
+    return gdi_text.draw(img, [(20 + colw * c + pad + 1, 15 + rowh * r + rowh // 2 + size // 2 - 1, t, f, (0, 0, 0))
+                               for r, row in enumerate(cells) for c, t in enumerate(row)])
+
+
+EMOJI = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "seguiemj.ttf")
+
+
+def with_emoji(said, emoji, size, dark=False):
+    """A message in a chat with a colour emoji right after it, two pixels off (the review of 2026-12-14, second round)."""
+    ground, ink = ((38, 38, 36), (236, 236, 230)) if dark else ((255, 255, 255), (30, 30, 30))
+    f = gdi_text.font(size, False, "zh")
+    w = int(f.getlength(said))
+    img = gdi_text.draw(Image.new("RGB", (w + 60, int(size * 2.6)), ground), [(14, int(size * 1.6), said, f, ink)])
+    ImageDraw.Draw(img).text((14 + w + 2, int(size * 1.6)), emoji, font=ImageFont.truetype(EMOJI, size), embedded_color=True, anchor="ls")
+    return img
+
+
+emoji = [("%s%s %dpx%s" % (said, e, size, ", dark" if dark else ""), with_emoji(said, e, size, dark))
+         for said, e, size, dark in (("哈哈哈哈太好笑了", "\U0001F602", 14, False), ("哈哈哈哈太好笑了", "\U0001F602", 18, False),
+                                     ("收到，马上处理", "\U0001F64F", 15, False), ("这个方案我觉得可以", "\U0001F44D", 16, False),
+                                     ("今天天气真不错", "\U0001F60A", 16, False), ("哈哈哈哈太好笑了", "\U0001F602", 16, True))] \
+    if os.path.exists(EMOJI) else print("(no font for colour emoji here: the messages with an emoji are not checked)") or []
+for label, picture in emoji + [("a table with grey lines, 12px", grid(12, 20, 3)), ("a table with grey lines, 13px", grid(13, 22, 3)),
+                               ("a chat with pictures beside the messages, 16px", chat(16)), ("a menu with icons, 15px", menu(15)),
+                               ("boxes to tick, 13px", ticks(13)), ("boxes to tick, 14px", ticks(14)),
+                               ("a paragraph beside a picture, 14px", beside_picture(14)), ("a paragraph beside a picture, 16px", beside_picture(16))]:
     insp = ocr_win.inspect(picture)
     read = " ".join(l.text for l in insp.lines)
     assert ocr_win.is_chinese_text(read), "(%s: not Chinese by its text here: nothing is checked) %s" % (label, read)
     assert insp.chinese, "%s is no longer taken for Chinese: %s" % (label, read)
     asked, kinds, read_with = run_job(picture)
     assert asked == [] and kinds == ["job_skipped"], "%s is no longer left as it is: reported %r" % (label, kinds)
-print("3b OK Chinese with pictures, icons or boxes to tick on its rows is Chinese already, as before")
+print("3b OK Chinese with an emoji after it, pictures, icons, boxes to tick or the lines of a table on its rows is Chinese already, as before")
 
 # 3c ---- a page of Chinese is not looked over for ink left unread: on a whole screen that took seconds, on every
 # capture (the review of 2026-12-14: 1.4 s more at 1920x1080, 3.6 s at 2560x1440). Only a short text is
@@ -229,7 +264,22 @@ finally:
     ocr_win.ink_mask = real_mask
 assert insp.chinese, "(a page of Chinese is not taken for Chinese here: nothing is checked)"
 assert calls == [], "a page of Chinese (%d characters read) is looked over for unread ink: %r" % (len(" ".join(l.text for l in insp.lines).split()), calls)
-print("3c OK a page of Chinese is not looked over for ink left unread")
+
+# a few lines of big text (a slide): short, but each row a hundred and more pixels high. Its ink is worked out on a
+# picture made small (on bands round each row, as they are, it took longer than on the whole screen at once)
+slide = Image.new("RGB", (1920, 1080), (255, 255, 255))
+slide = gdi_text.draw(slide, [(60, 220 + 210 * i, t, gdi_text.font(150, False, "zh"), (20, 20, 60))
+                              for i, t in enumerate(["今天我们讨论一下明年的", "工作计划和预算安排", "请大家提前准备好材料"])])
+calls = []
+ocr_win.ink_mask = lambda img: calls.append(img.size) or real_mask(img)
+try:
+    insp = ocr_win.inspect(slide)
+finally:
+    ocr_win.ink_mask = real_mask
+assert insp.chinese, "(the slide is not taken for Chinese here: nothing is checked) %s" % " ".join(l.text for l in insp.lines)
+looked = sum(a * b for a, b in calls) / (slide.width * slide.height)
+assert looked <= 0.1, "the ink of a slide of big Chinese is worked out on %.2f of its area: %r" % (looked, calls)
+print("3c OK a page of Chinese is not looked over for ink left unread; a slide of big text, on a picture made small")
 
 # 4 ---- small Chinese of which the engine leaves much unread: handed to the model (paid for); into Japanese, not "Japanese already"
 picture = line(*SMALL_CHINESE)

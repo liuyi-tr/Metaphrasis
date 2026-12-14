@@ -578,11 +578,16 @@ class Inspection:
 # Only ink that goes on from the words read counts, no further than _NEAR line heights from one: counted over the
 # whole width of the rows, a picture beside a message, icons before the items of a menu, boxes to tick were ink left
 # unread, and 8 of 21 such pictures of Chinese were not Chinese (the review of 2026-12-14); counted so, none (at most
-# 0.074), and of the Japanese as many as before. And only a short text is looked at (_SHORT characters read, at
-# most): the ink of a whole screen took seconds to work out, on every capture, and a line of Japanese among a page
-# of Chinese is taken for Chinese all the same
+# 0.074), and of the Japanese as many as before. Only ink of the colours of the text's strokes counts: a colour emoji
+# right after a message is close by, and 10 of 17 messages of Chinese with one were not Chinese (the review of
+# 2026-12-14, second round); now none for the emoji (some short messages are still, where the engine left characters
+# of them out). And only a short text is looked at (_SHORT characters read, at most): the ink of a whole screen took
+# seconds to work out, on every capture, and a line of Japanese among a page of Chinese is taken for Chinese all the
+# same; a row higher than _TALL is looked at made small (5 rows of big text on a slide took 1.9 s; now 0.15 s)
 _UNREAD = 0.1
 _NEAR = 0.3
+_OFF = 32
+_TALL = 32
 _SHORT = 60
 _COUNTED = re.compile(r"[一-鿿]|[A-Za-z0-9]+")
 
@@ -601,12 +606,23 @@ def _rows(lines):
     return rows
 
 
+def _off_the_way(colour, ground, text):
+    """How far a colour lies off the colours between the ground and the text (those of the edges of its strokes)."""
+    way = [t - g for t, g in zip(text, ground)]
+    span = sum(d * d for d in way)
+    k = min(1.0, max(0.0, sum((c - g) * d for c, g, d in zip(colour, ground, way)) / span)) if span else 1.0
+    return max(abs(c - g - k * d) for c, g, d in zip(colour, ground, way))
+
+
 def _unread_ink(img, lines):
     """Of the ink beside the words the engine read, the share it left unread. Row by row (its lines on one row taken
-    together), from a line height before the first word read to a line height past the last: ink outside the boxes
-    of the words (a pixel round each), in a stretch of columns no further than _NEAR line heights from one of them,
-    is left unread; an icon, a box to tick, a picture beside the text stands further off, and is not counted either
-    way. Worked out on a band round each row only. 0 where there is no ink there."""
+    together), from a line height before the first word read to a line height past the last; all the ink there is
+    counted, and as left unread the ink outside the boxes of the words (a pixel round each), in a stretch of columns
+    no further than _NEAR line heights from one of them, of the colours of the text's strokes on its ground: taken
+    together (the coloured edges of ClearType even out so), no further than _OFF off them. An icon, a box to tick, a
+    picture beside the text stands further off; a colour emoji right after it is of other colours: such ink counts
+    in all the ink there, not as left unread. A row higher than _TALL is looked at made small, to that height. Worked
+    out on a band round each row only. 0 where there is no ink there."""
     w, h = img.size
     left = total = 0
     for row in _rows(lines):
@@ -614,27 +630,40 @@ def _unread_ink(img, lines):
         tall = max(1, bottom - top)
         x0, x1 = max(0, min(l.box[0] for l in row) - tall), min(w, max(l.box[2] for l in row) + tall)
         band = (max(0, x0 - tall), max(0, top - tall), min(w, x1 + tall), min(h, bottom + tall))
-        ink = ink_mask(img.crop(band)).crop((x0 - band[0], top - band[1], x1 - band[0], bottom - band[1]))
-        words = [box for line in row for _, box in (line.words or ((line.text, line.box),))]
+        piece = img.crop(band).convert("RGB")
+        k = min(1.0, _TALL / tall)
+        if k < 1:
+            piece = piece.resize((max(1, round(piece.width * k)), max(1, round(piece.height * k))), Image.BOX)
+        at = lambda x, y: (round((x - band[0]) * k), round((y - band[1]) * k))
+        area = at(x0, top) + at(x1, bottom)
+        ink, colours = ink_mask(piece).crop(area), piece.crop(area)
+        words = [at(a0, b0) + at(a1, b1) for line in row for _, (a0, b0, a1, b1) in (line.words or ((line.text, line.box),))]
+        words = [(a0 - area[0], b0 - area[1], a1 - area[0], b1 - area[1]) for a0, b0, a1, b1 in words]
         read = Image.new("L", ink.size, 0)
         draw = ImageDraw.Draw(read)
         for a0, b0, a1, b1 in words:
-            draw.rectangle((a0 - 1 - x0, b0 - 1 - top, a1 - x0, b1 - top), fill=255)
-        spans = [(a0 - 1 - x0, a1 - x0) for a0, _, a1, _ in words]   # (the columns of each, a pixel round it)
+            draw.rectangle((a0 - 1, b0 - 1, a1, b1), fill=255)
+        spans = [(a0 - 1, a1) for a0, _, a1, _ in words]   # (the columns of each, a pixel round it)
         unread = ImageChops.subtract(ink, read)
+        wide, high = unread.size
+        strokes = ImageChops.multiply(ink, read)
+        text = ImageStat.Stat(colours, strokes).median if strokes.getbbox() else None
+        ground = ImageStat.Stat(colours, ImageChops.invert(ink)).median if ink.histogram()[0] else text
         turned = unread.transpose(Image.TRANSPOSE).tobytes()   # (its rows are the columns of the row)
-        high = unread.height
-        per_column = [turned[x * high:(x + 1) * high].count(255) for x in range(unread.width)]
+        per_column = [turned[x * high:(x + 1) * high].count(255) for x in range(wide)]
         x = 0
-        while x < len(per_column):
+        while x < wide:
             if not per_column[x]:
                 x += 1
                 continue
             start = x
-            while x < len(per_column) and per_column[x]:
+            while x < wide and per_column[x]:
                 x += 1
             gap = min((a0 - (x - 1) if x - 1 < a0 else start - a1 if start > a1 else 0) for a0, a1 in spans)
-            if gap <= _NEAR * tall:
+            if gap > _NEAR * tall * k:
+                continue
+            mean = ImageStat.Stat(colours.crop((start, 0, x, high)), unread.crop((start, 0, x, high))).mean
+            if text is None or _off_the_way(mean, ground, text) <= _OFF:
                 left += sum(per_column[start:x])
         total += ink.histogram()[255]
     return left / total if total else 0.0
