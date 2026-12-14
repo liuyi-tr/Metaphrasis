@@ -105,6 +105,19 @@ for name, picture in unread:
     assert right - left <= (x1 - x0) + 12 and bottom - top <= (y1 - y0) + 12, "%s: the lines %r reach far beyond the ink %r" % (name, [l.box for l in lines], (x0, y0, x1, y1))
 print("1 OK a word read by neither engine is read by the model, and set where its ink is")
 
+# 1b ---- a word the engine for Chinese reads as a few characters, too few to be Chinese, and the engine for English
+# not at all (こんにちは as 丸 仁 引). It was handed to the model as before; it is not "Chinese already" because of the
+# lines to go by: those stand where the engine for Chinese read a line (ocr_win.not_chinese_already)
+few = [(f"{t} ({f} {z}px, {'dark' if c is DARK else 'light'})", word(t, f, z, c)) for t, f, z, c in
+       (("こんにちは", "ja", 16, DARK), ("こんにちは", "zh", 16, DARK))]
+few = [(n, p) for n, p in few if ocr_win.inspect(p).lines and not ocr_win.inspect(p).chinese and not ocr_win.recognize(p)]
+assert few, "(the engine for Chinese reads none of these words as a few characters here: nothing is checked)"
+for name, picture in few:
+    asked, kinds = run_job(picture)
+    assert kinds == ["job_done"] and len(asked) == 1, "%s: the program reported %r and asked the model %d times" % (name, kinds, len(asked))
+    assert asked[0][1] is True and asked[0][0], "%s: asked with %r, unreliable %r" % (name, [l.box for l in asked[0][0]], asked[0][1])
+print("1b OK a word the engine for Chinese reads as a few characters, and the engine for English not at all, is translated where it stands")
+
 # 2 ---- what is not to change: nothing on the picture; a word of English; a word of Chinese
 asked, kinds = run_job(Image.new("RGB", (90, 45), DARK[0]))
 assert kinds == ["job_done"] and asked == [([], False)], "a picture with nothing on it: asked %r, reported %r" % (asked, kinds)
