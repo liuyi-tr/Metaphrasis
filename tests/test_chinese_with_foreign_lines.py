@@ -4,10 +4,12 @@ Two real cases, both answered with "the selection is Chinese already, nothing wa
 shows a picture of a Chinese window (two lines of English, nine of Chinese), and a card in Chinese with a heading and
 three buttons in English. Whether the English was translated hung on how much Chinese happened to stand beside it.
 
-What is to happen: the lines that are in another language are translated, the Chinese ones stay as they are. What is
-not to happen: a word of another language inside a line of Chinese (the name of a program, a term in brackets), or a
-name or a value on the row of its Chinese label, sends the selection to the model. Chinese with such words in it is
-Chinese already, and costs nothing.
+What is to happen: the lines that are in another language are translated, the Chinese ones stay as they are. And a
+word of another language inside a line of Chinese (a term in brackets, the name of a key), or a name or a value on
+the row of its Chinese label, sends the selection to the model as a whole: a word of another language is to be
+translated wherever it stands (he said so, 2026-12-14: "有外语不管在哪里都要翻译出来"), and the model leaves the
+Chinese, and names, as they are. It was "Chinese already" before, and cost nothing. Letters in capitals alone, three
+or fewer (PDF, MB, ID), are no words of a language: Chinese with only those in it is Chinese already, as before.
 
 No request is made: the model is stood in for. The two engines are the computer's own."""
 from _app import APP
@@ -143,15 +145,24 @@ assert any(middle(l)[0] < 120 for l in buttons) and any(370 < middle(l)[0] < 472
     "not all three buttons: %r" % show(buttons)
 print("2 OK a card in Chinese with a heading and buttons in English: those are translated, the Chinese is left")
 
-# 3 ---- Chinese with words of another language inside its lines is Chinese already: the model is not asked
+# 3 ---- Chinese with words of another language inside its lines is handed to the model as a whole, all its lines
 for name, picture in (("nine lines of Chinese with a term in brackets, 'PDF' and '50 MB' in them", page_with([], CHINESE)),
                       ("lines of Chinese with the names of programs and keys in them", page_with([], NAMES)),
-                      ("a page in Chinese with names and values in other letters on the rows of their labels", about()),
-                      ("one line of Chinese", page_with([], CHINESE[3:4]))):
+                      ("a page in Chinese with names and values in other letters on the rows of their labels", about())):
+    insp = ocr_win.inspect(picture)
+    assert insp.chinese, name + ": (the picture as a whole is not taken for Chinese here: nothing is checked)"
+    asked, kinds = run_job(picture)
+    assert len(asked) == 1 and kinds == ["job_done"], "%s: asked %d times, reported %r" % (name, len(asked), kinds)
+    assert len(asked[0]) == len(insp.lines), "%s: not all its lines were handed over: %r" % (name, show(asked[0]))
+print("3 OK Chinese with a word of another language inside a line or on the row of its label: all of it is handed over")
+
+# 3b ---- Chinese with no words of another language in it, or with capitals alone (PDF, 50 MB), is Chinese already
+for name, picture in (("one line of Chinese", page_with([], CHINESE[3:4])),
+                      ("two lines of Chinese with 'PDF' and '50 MB' in them", page_with([], CHINESE[5:7]))):
     assert ocr_win.inspect(picture).chinese, name + ": (the picture as a whole is not taken for Chinese here: nothing is checked)"
     asked, kinds = run_job(picture)
     assert asked == [] and kinds == ["job_skipped"], "%s: handed over %r, reported %r" % (name, [show(a) for a in asked], kinds)
-print("3 OK Chinese with a word of another language inside a line or on the row of its label: nothing is translated, nothing is asked")
+print("3b OK Chinese with no word of another language in it, or with capitals alone: nothing is translated, nothing is asked")
 
 # 4 ---- told not to skip Chinese, everything is handed over as before
 asked, kinds = run_job(both, skip_chinese=False)

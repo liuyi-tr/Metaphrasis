@@ -1666,12 +1666,17 @@ class App:
                     log.info("Job %d: nothing read; the model reads the image", job.id)
             # Into Chinese, a picture that is Chinese as a whole may still have lines in another language (a sentence
             # above a picture of a Chinese window, the buttons of a card): those are translated, the rest is left as
-            # it is (see ocr_win.foreign_among_chinese). With none of them, it is Chinese already, as before
-            if as_wanted and cfg.skip_chinese and chinese and lines:
-                apart = ocr_win.foreign_among_chinese(lines, insp.lines)
+            # it is (see ocr_win.foreign_among_chinese). With none of them, but words of another language inside its
+            # lines (a term in brackets, the name of a key), all of it is handed to the model, which leaves the
+            # Chinese as it is (ocr_win.foreign_words). With neither, it is Chinese already, as before
+            if as_wanted and cfg.skip_chinese and chinese:
+                apart = ocr_win.foreign_among_chinese(lines, insp.lines) if lines else []
                 if apart:
                     log.info("Job %d: Chinese but for %d lines in another language; only those are translated", job.id, len(apart))
                     lines, chinese = apart, False
+                elif ocr_win.foreign_words(insp.lines):
+                    log.info("Job %d: Chinese with words in another language in it; all of it is handed over", job.id)
+                    lines, chinese = insp.lines, False
             t1 = time.perf_counter()
             # already in the target language: skip (only decided for Chinese, Japanese and English targets; other targets always translate)
             # (a picture the engine for Chinese read as Chinese with much of it left unread, ocr_win._UNREAD, may be
