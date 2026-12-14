@@ -1671,7 +1671,10 @@ class App:
                     lines, chinese = apart, False
             t1 = time.perf_counter()
             # already in the target language: skip (only decided for Chinese, Japanese and English targets; other targets always translate)
-            already = (chinese and as_wanted) or (japanese and not korean and target == "ja") or nothing_left \
+            # (a picture the engine for Chinese read as Chinese with much of it left unread, ocr_win._UNREAD, may be
+            # small Chinese as well as Japanese: into Japanese it is not "Japanese already")
+            guessed = insp is not None and getattr(insp, "guessed", False)
+            already = (chinese and as_wanted) or (japanese and not korean and not guessed and target == "ja") or nothing_left \
                 or (target == "en" and not chinese and not japanese and ocr_win.is_english(lines))
             if cfg.skip_chinese and already:
                 log.info("Job %d: already %s, no API call", job.id, cfg.target_language)

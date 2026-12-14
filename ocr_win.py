@@ -4,7 +4,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from PIL import Image, ImageChops, ImageFilter, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 from winrt.windows.globalization import Language
 from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
 from winrt.windows.media.ocr import OcrEngine
@@ -562,6 +562,35 @@ class Inspection:
     japanese: bool
     lines: list  # lines from the Chinese engine (positions reliable; text unreliable for Japanese)
     korean: bool = False  # it looks Korean (see is_korean_text)
+    guessed: bool = False  # its text was Chinese by what was read, but much of its ink was left unread (see _UNREAD)
+
+
+# What the engine for Chinese reads of a line of Japanese, with no pack for Japanese on the computer: the kanji as
+# they are, the kana as the characters they are nearest to (おはよう、王さん！ as 认 王 岂 先 ！), with no kana and few of
+# the shapes of _KANA_GHOSTS in it. By its text a short line of it was Chinese, and nothing of it was translated
+# (2026-12-14, the reply of a model in Japanese, in a chat in Chinese). But it gives fewer characters than there are
+# kana, and their boxes do not reach over the rest: of the ink on the rows of its lines, a good part lies outside the
+# boxes of what it read. A tenth of it or more, measured (2026-12-14) on 40 lines of Japanese and 50 of Chinese, drawn
+# in 5 faces here and with 4 font settings of a browser, 3 sizes, light and dark: on 372 of the 527 pictures of
+# Japanese that were taken for Chinese; on 122 of the 1647 of Chinese, nearly all of them small text, of which the
+# engine leaves characters out as well (13 pixels: 今天天气不错 as 今 气 不 错). Such a picture is not taken for
+# Chinese: it is handed to the model, a request paid for where it was Chinese (tests/test_japanese_taken_for_chinese.py)
+_UNREAD = 0.1
+
+
+def _unread_ink(img, lines):
+    """Of the ink on the rows the engine's lines stand on (ink_mask), the share that lies outside the boxes of the
+    words it read there, a pixel round each. 0 where there is no ink on those rows."""
+    w, h = img.size
+    rows, read = Image.new("L", (w, h), 0), Image.new("L", (w, h), 0)
+    on_rows, in_words = ImageDraw.Draw(rows), ImageDraw.Draw(read)
+    for line in lines:
+        on_rows.rectangle((0, line.box[1], w - 1, line.box[3] - 1), fill=255)
+        for _, (x0, y0, x1, y1) in line.words or ((line.text, line.box),):
+            in_words.rectangle((x0 - 1, y0 - 1, x1, y1), fill=255)
+    ink = ImageChops.multiply(ink_mask(img), rows)
+    there = ink.histogram()[255]
+    return ImageChops.subtract(ink, read).histogram()[255] / there if there else 0.0
 
 
 def inspect(img):
@@ -571,7 +600,10 @@ def inspect(img):
         return Inspection(False, False, [])
     result, factor = _run(engine, img)
     text = " ".join(line.text for line in result.lines)
-    return Inspection(is_chinese_text(text), is_japanese_text(text), _lines_from(result, factor, img), is_korean_text(text))
+    lines = _lines_from(result, factor, img)
+    chinese = is_chinese_text(text)
+    guessed = chinese and _unread_ink(img, lines) >= _UNREAD
+    return Inspection(chinese and not guessed, is_japanese_text(text), lines, is_korean_text(text), guessed)
 
 
 def looks_chinese(img):
@@ -586,6 +618,8 @@ def is_foreign(insp, en_lines):
     if insp is None or insp.chinese:
         return False
     if insp.japanese or getattr(insp, "korean", False):  # (Korean by what the Chinese engine made of it, whatever the English engine did)
+        return True
+    if getattr(insp, "guessed", False):  # (Chinese by what it read, but much of the ink left unread: kana, most often; see _UNREAD)
         return True
     en_chars = sum(len(l.text.replace(" ", "")) for l in en_lines)
     zh_chars = sum(len(l.text.replace(" ", "")) for l in insp.lines)
