@@ -1639,6 +1639,16 @@ class App:
                 if unreliable:  # (where the engine's scraps leave much of the text out, its lines are told by the picture itself)
                     lines = ocr_win.where_text_is(crop, lines)
                 log.info("Job %d: looks %s, %s", job.id, tongue, "using %s OCR" % tongue if not unreliable else "no %s OCR pack, the model reads the image" % tongue)
+            # Neither engine read anything at all (a word or two in a script there is no pack for: おはよう, in a
+            # chat). The model was handed no lines, and its translation, with nothing to be set on, was shown in a
+            # window. As for a page in such a script: the model reads the picture, and the lines to go by are
+            # where its ink is; a word by itself, too tall for a line of a page there (ocr_win._ink_lines), is the
+            # one line (test_nothing_read.py). A picture with nothing on it is as it was
+            if not lines and not chinese and not japanese:
+                there = ocr_win.ink_mask(crop).getbbox()
+                if there:
+                    lines, unreliable = ocr_win.where_text_is(crop, []) or [ocr_win.OcrLine(0, "", there)], True
+                    log.info("Job %d: neither engine read anything; the model reads the image", job.id)
             # Into Chinese, a picture that is not Chinese as a whole: the lines of it that are in Chinese already (the
             # page's own words round a post in English, the time under it) are no text to be translated. The engine
             # for English makes scraps of them, and what the model made of those was written over the line. They are
