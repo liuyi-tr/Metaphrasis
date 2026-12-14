@@ -569,28 +569,75 @@ class Inspection:
 # they are, the kana as the characters they are nearest to (おはよう、王さん！ as 认 王 岂 先 ！), with no kana and few of
 # the shapes of _KANA_GHOSTS in it. By its text a short line of it was Chinese, and nothing of it was translated
 # (2026-12-14, the reply of a model in Japanese, in a chat in Chinese). But it gives fewer characters than there are
-# kana, and their boxes do not reach over the rest: of the ink on the rows of its lines, a good part lies outside the
-# boxes of what it read. A tenth of it or more, measured (2026-12-14) on 40 lines of Japanese and 50 of Chinese, drawn
-# in 5 faces here and with 4 font settings of a browser, 3 sizes, light and dark: on 372 of the 527 pictures of
-# Japanese that were taken for Chinese; on 122 of the 1647 of Chinese, nearly all of them small text, of which the
-# engine leaves characters out as well (13 pixels: 今天天气不错 as 今 气 不 错). Such a picture is not taken for
-# Chinese: it is handed to the model, a request paid for where it was Chinese (tests/test_japanese_taken_for_chinese.py)
+# kana, and their boxes do not reach over the rest: beside what it read lies ink it left unread. A tenth of the ink
+# there or more (see _unread_ink), measured (2026-12-14) on 40 lines of Japanese and 50 of Chinese, drawn in 5 faces
+# here and with 4 font settings of a browser, 3 sizes, light and dark: on 372 of the 527 pictures of Japanese that
+# were taken for Chinese; on 122 of the 1647 of Chinese, nearly all of them small text, of which the engine leaves
+# characters out as well (13 pixels: 今天天气不错 as 今 气 不 错). Such a picture is not taken for Chinese: it is handed
+# to the model, a request paid for where it was Chinese (tests/test_japanese_taken_for_chinese.py).
+# Only ink that goes on from the words read counts, no further than _NEAR line heights from one: counted over the
+# whole width of the rows, a picture beside a message, icons before the items of a menu, boxes to tick were ink left
+# unread, and 8 of 21 such pictures of Chinese were not Chinese (the review of 2026-12-14); counted so, none (at most
+# 0.074), and of the Japanese as many as before. And only a short text is looked at (_SHORT characters read, at
+# most): the ink of a whole screen took seconds to work out, on every capture, and a line of Japanese among a page
+# of Chinese is taken for Chinese all the same
 _UNREAD = 0.1
+_NEAR = 0.3
+_SHORT = 60
+_COUNTED = re.compile(r"[一-鿿]|[A-Za-z0-9]+")
+
+
+def _rows(lines):
+    """The engine's lines, taken together by the row they stand on (it gives stretches apart on a row as lines)."""
+    rows = []
+    for line in sorted(lines, key=lambda l: l.box[1]):
+        for row in rows:
+            top, bottom = min(l.box[1] for l in row), max(l.box[3] for l in row)
+            if min(bottom, line.box[3]) - max(top, line.box[1]) > 0.5 * min(bottom - top, line.box[3] - line.box[1]):
+                row.append(line)
+                break
+        else:
+            rows.append([line])
+    return rows
 
 
 def _unread_ink(img, lines):
-    """Of the ink on the rows the engine's lines stand on (ink_mask), the share that lies outside the boxes of the
-    words it read there, a pixel round each. 0 where there is no ink on those rows."""
+    """Of the ink beside the words the engine read, the share it left unread. Row by row (its lines on one row taken
+    together), from a line height before the first word read to a line height past the last: ink outside the boxes
+    of the words (a pixel round each), in a stretch of columns no further than _NEAR line heights from one of them,
+    is left unread; an icon, a box to tick, a picture beside the text stands further off, and is not counted either
+    way. Worked out on a band round each row only. 0 where there is no ink there."""
     w, h = img.size
-    rows, read = Image.new("L", (w, h), 0), Image.new("L", (w, h), 0)
-    on_rows, in_words = ImageDraw.Draw(rows), ImageDraw.Draw(read)
-    for line in lines:
-        on_rows.rectangle((0, line.box[1], w - 1, line.box[3] - 1), fill=255)
-        for _, (x0, y0, x1, y1) in line.words or ((line.text, line.box),):
-            in_words.rectangle((x0 - 1, y0 - 1, x1, y1), fill=255)
-    ink = ImageChops.multiply(ink_mask(img), rows)
-    there = ink.histogram()[255]
-    return ImageChops.subtract(ink, read).histogram()[255] / there if there else 0.0
+    left = total = 0
+    for row in _rows(lines):
+        top, bottom = min(l.box[1] for l in row), max(l.box[3] for l in row)
+        tall = max(1, bottom - top)
+        x0, x1 = max(0, min(l.box[0] for l in row) - tall), min(w, max(l.box[2] for l in row) + tall)
+        band = (max(0, x0 - tall), max(0, top - tall), min(w, x1 + tall), min(h, bottom + tall))
+        ink = ink_mask(img.crop(band)).crop((x0 - band[0], top - band[1], x1 - band[0], bottom - band[1]))
+        words = [box for line in row for _, box in (line.words or ((line.text, line.box),))]
+        read = Image.new("L", ink.size, 0)
+        draw = ImageDraw.Draw(read)
+        for a0, b0, a1, b1 in words:
+            draw.rectangle((a0 - 1 - x0, b0 - 1 - top, a1 - x0, b1 - top), fill=255)
+        spans = [(a0 - 1 - x0, a1 - x0) for a0, _, a1, _ in words]   # (the columns of each, a pixel round it)
+        unread = ImageChops.subtract(ink, read)
+        turned = unread.transpose(Image.TRANSPOSE).tobytes()   # (its rows are the columns of the row)
+        high = unread.height
+        per_column = [turned[x * high:(x + 1) * high].count(255) for x in range(unread.width)]
+        x = 0
+        while x < len(per_column):
+            if not per_column[x]:
+                x += 1
+                continue
+            start = x
+            while x < len(per_column) and per_column[x]:
+                x += 1
+            gap = min((a0 - (x - 1) if x - 1 < a0 else start - a1 if start > a1 else 0) for a0, a1 in spans)
+            if gap <= _NEAR * tall:
+                left += sum(per_column[start:x])
+        total += ink.histogram()[255]
+    return left / total if total else 0.0
 
 
 def inspect(img):
@@ -602,7 +649,7 @@ def inspect(img):
     text = " ".join(line.text for line in result.lines)
     lines = _lines_from(result, factor, img)
     chinese = is_chinese_text(text)
-    guessed = chinese and _unread_ink(img, lines) >= _UNREAD
+    guessed = chinese and len(_COUNTED.findall(text)) <= _SHORT and _unread_ink(img, lines) >= _UNREAD
     return Inspection(chinese and not guessed, is_japanese_text(text), lines, is_korean_text(text), guessed)
 
 

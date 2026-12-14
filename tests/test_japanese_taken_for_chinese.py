@@ -25,7 +25,7 @@ import dataclasses
 import queue
 import types
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 import fanyi
 import gdi_text
@@ -138,6 +138,98 @@ for case in CHINESE:
     asked, kinds, read_with = run_job(picture)
     assert asked == [] and kinds == ["job_skipped"], "%s is no longer left as it is: asked %r, reported %r" % (name(case), asked, kinds)
 print("3 OK lines of Chinese that the engine reads whole are Chinese already, as before")
+
+# 3b ---- Chinese with other things than text on its rows (a picture beside a message, icons before the items of a
+# menu, boxes to tick, a picture beside a paragraph): that ink is no text left unread, and it is Chinese already
+# (the review of 2026-12-14: counted over the whole width of the rows, 8 of 21 such pictures were not Chinese)
+def photo(w, h):
+    im = Image.new("RGB", (w, h))
+    px = im.load()
+    for y in range(h):
+        for x in range(w):
+            px[x, y] = (120 + x * 3 % 100, 90 + y * 2 % 120, 160 - (x + y) % 90)
+    d = ImageDraw.Draw(im)
+    d.ellipse((w * .25, h * .1, w * .75, h * .55), fill=(230, 190, 160))
+    d.rectangle((w * .15, h * .6, w * .85, h), fill=(40, 60, 120))
+    return im
+
+
+def chat(size):
+    f = gdi_text.font(size, False, "zh")
+    said = ["好的，没问题", "明天下午三点开会", "收到，我马上看一下", "谢谢你的帮助"]
+    img = Image.new("RGB", (420, 60 * len(said) + 20), (245, 245, 245))
+    d = ImageDraw.Draw(img)
+    for i, m in enumerate(said):
+        y = 20 + 60 * i
+        img.paste(photo(36, 36), (12, y))
+        d.rounded_rectangle((60, y, 60 + int(f.getlength(m)) + 24, y + 36), 6, fill=(255, 255, 255))
+    return gdi_text.draw(img, [(72, 20 + 60 * i + 18 + size // 2 - 1, m, f, (25, 25, 25)) for i, m in enumerate(said)])
+
+
+def menu(size):
+    f = gdi_text.font(size, False, "zh")
+    items = ["复制", "粘贴", "剪切", "删除", "重命名", "属性", "新建文件夹", "刷新"]
+    rh = int(size * 2.2)
+    img = Image.new("RGB", (200, rh * len(items) + 10), (249, 249, 249))
+    d = ImageDraw.Draw(img)
+    for i in range(len(items)):
+        top = 5 + rh * i + (rh - 16) // 2
+        d.rectangle((10, top, 25, top + 15), outline=(30, 120, 220), width=2)
+        d.line((13, top + 5, 22, top + 5), fill=(30, 120, 220), width=2)
+        d.line((13, top + 9, 20, top + 9), fill=(30, 120, 220), width=2)
+    return gdi_text.draw(img, [(36, 5 + rh * i + rh // 2 + size // 2 - 1, m, f, (20, 20, 20)) for i, m in enumerate(items)])
+
+
+def ticks(size):
+    f = gdi_text.font(size, False, "zh")
+    opts = ["开机时自动启动", "显示通知", "保存翻译记录", "使用代理服务器"]
+    rh = int(size * 2.4)
+    img = Image.new("RGB", (260, rh * len(opts) + 10), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    for i in range(len(opts)):
+        top = 5 + rh * i + (rh - 16) // 2
+        d.rectangle((10, top, 25, top + 15), outline=(80, 80, 80), width=1)
+        if i % 2 == 0:
+            d.rectangle((10, top, 25, top + 15), fill=(0, 103, 192))
+            d.line((13, top + 8, 17, top + 12, 23, top + 4), fill=(255, 255, 255), width=2)
+    return gdi_text.draw(img, [(34, 5 + rh * i + rh // 2 + size // 2 - 1, t, f, (20, 20, 20)) for i, t in enumerate(opts)])
+
+
+def beside_picture(size):
+    f = gdi_text.font(size, False, "zh")
+    para = ["近日，多地气温明显回升，", "市民纷纷走出家门踏青赏花，", "各大公园迎来客流高峰。", "专家提醒，春季气温变化大，"]
+    lh = int(size * 1.7)
+    img = Image.new("RGB", (560, lh * len(para) + 30), (255, 255, 255))
+    img.paste(photo(160, lh * len(para)), (380, 15))
+    return gdi_text.draw(img, [(14, 15 + lh * i + size, t, f, (30, 30, 30)) for i, t in enumerate(para)])
+
+
+for label, picture in (("a chat with pictures beside the messages, 16px", chat(16)), ("a menu with icons, 15px", menu(15)),
+                       ("boxes to tick, 13px", ticks(13)), ("boxes to tick, 14px", ticks(14)),
+                       ("a paragraph beside a picture, 14px", beside_picture(14)), ("a paragraph beside a picture, 16px", beside_picture(16))):
+    insp = ocr_win.inspect(picture)
+    read = " ".join(l.text for l in insp.lines)
+    assert ocr_win.is_chinese_text(read), "(%s: not Chinese by its text here: nothing is checked) %s" % (label, read)
+    assert insp.chinese, "%s is no longer taken for Chinese: %s" % (label, read)
+    asked, kinds, read_with = run_job(picture)
+    assert asked == [] and kinds == ["job_skipped"], "%s is no longer left as it is: reported %r" % (label, kinds)
+print("3b OK Chinese with pictures, icons or boxes to tick on its rows is Chinese already, as before")
+
+# 3c ---- a page of Chinese is not looked over for ink left unread: on a whole screen that took seconds, on every
+# capture (the review of 2026-12-14: 1.4 s more at 1920x1080, 3.6 s at 2560x1440). Only a short text is
+page = Image.new("RGB", (900, 420), (255, 255, 255))
+para = "近日多地气温明显回升市民纷纷走出家门踏青赏花各大公园迎来客流高峰专家提醒春季气温变化大请注意增减衣物"
+page = gdi_text.draw(page, [(16, 30 + 26 * i, (para * 3)[i * 3:i * 3 + 48], gdi_text.font(15, False, "zh"), (30, 30, 30)) for i in range(15)])
+calls = []
+real_mask = ocr_win.ink_mask
+ocr_win.ink_mask = lambda img: calls.append(img.size) or real_mask(img)
+try:
+    insp = ocr_win.inspect(page)
+finally:
+    ocr_win.ink_mask = real_mask
+assert insp.chinese, "(a page of Chinese is not taken for Chinese here: nothing is checked)"
+assert calls == [], "a page of Chinese (%d characters read) is looked over for unread ink: %r" % (len(" ".join(l.text for l in insp.lines).split()), calls)
+print("3c OK a page of Chinese is not looked over for ink left unread")
 
 # 4 ---- small Chinese of which the engine leaves much unread: handed to the model (paid for); into Japanese, not "Japanese already"
 picture = line(*SMALL_CHINESE)
