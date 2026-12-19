@@ -224,6 +224,7 @@ STRINGS = {
     "已关闭": {"zh-tw": "已關閉", "en": "off", "ja": "オフ", "ko": "꺼짐"},
     "截屏失败：{e}": {"zh-tw": "截圖失敗：{e}", "en": "Screen capture failed: {e}", "ja": "画面のキャプチャに失敗しました：{e}", "ko": "화면 캡처에 실패했습니다: {e}"},
     "缺少运行组件，请双击“{bat}”。\n{e}": {"zh-tw": "缺少執行元件，請按兩下“{bat}”。\n{e}", "en": "A required component is missing. Double-click “{bat}”.\n{e}", "ja": "必要なコンポーネントがありません。“{bat}” をダブルクリックしてください。\n{e}", "ko": "필요한 구성 요소가 없습니다. “{bat}”을(를) 더블클릭하세요.\n{e}"},
+    "拖动鼠标框选要翻译的区域　　Esc / 右键 取消": {"zh-tw": "拖曳滑鼠框選要翻譯的區域　　Esc / 右鍵 取消", "en": "Drag to select the area to translate　　Esc / right-click to cancel", "ja": "ドラッグして翻訳する範囲を選択　　Esc / 右クリックでキャンセル", "ko": "번역할 영역을 드래그해서 선택하세요　　Esc / 오른쪽 클릭으로 취소"},
     "框选的内容本来就是{lang}，没有调用翻译": {"zh-tw": "框選的內容本來就是{lang}，沒有呼叫翻譯", "en": "The selection is already in {lang}; nothing was translated", "ja": "選択した内容はすでに{lang}のため、翻訳しませんでした", "ko": "선택한 내용이 이미 {lang}이므로 번역하지 않았습니다"},
     "仍然翻译 (Enter)": {"zh-tw": "仍然翻譯 (Enter)", "en": "Translate anyway (Enter)", "ja": "それでも翻訳 (Enter)", "ko": "그래도 번역 (Enter)"},
     "翻译时出错：{e}\n（详细信息见 运行日志.txt）": {"zh-tw": "翻譯時出錯：{e}\n（詳細資訊見 运行日志.txt）", "en": "Translation failed: {e}\n(details in 运行日志.txt)", "ja": "翻訳中にエラーが発生しました：{e}\n（詳細は 运行日志.txt を参照）", "ko": "번역 중 오류가 발생했습니다: {e}\n(자세한 내용은 运行日志.txt 참조)"},

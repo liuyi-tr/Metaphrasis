@@ -26,6 +26,34 @@ assert i18n.system_language() in i18n.CODES and i18n.resolve("auto") in i18n.COD
 assert i18n.resolve("English") == "en" and i18n.resolve("日本語") == "ja" and i18n.resolve("繁體中文") == "zh-tw"
 print("1 OK 译文表", len(i18n.STRINGS), "条")
 
+# 1b) 框选时屏幕右下角那行提示跟着界面语言走（它写死成简体中文：英文、日文、韩文、繁体界面下每次框选都是中文。
+# 2026-12-18 Cursor 的审查报告里的一条）。在画它的时候才取译文：托盘里换了界面语言，下一次框选就是新语言
+import frame_style, selection_fx
+drawn = []
+real_label = frame_style.hint_label
+frame_style.hint_label = lambda text, scale: drawn.append(text) or real_label(text, scale)
+try:
+    for code in i18n.CODES:
+        i18n.set_language(code)
+        stub = types.SimpleNamespace(scale=1.0, origin=(0, 0), HINT=selection_fx.SelectionFx.HINT)
+        selection_fx.SelectionFx.prepare(stub)
+finally:
+    frame_style.hint_label = real_label
+    i18n.set_language("zh")
+hints = dict(zip(i18n.CODES, drawn))
+assert len(hints) == len(i18n.CODES), drawn
+assert "框选" in hints["zh"] and "Esc" in hints["zh"], hints["zh"]
+for code, text in hints.items():
+    assert "Esc" in text, (code, text)
+    if code != "zh":
+        assert text != hints["zh"], "the hint is in Simplified Chinese with the interface in %s: %s" % (code, text)
+assert not re.search(r"[\u4e00-\u9fff]", hints["en"]), hints["en"]
+# ... and is drawn in a face that has the letters of it: Microsoft YaHei has no Hangul, and every letter of the
+# Korean came out the same empty box (two letters drawn alone are the same picture then)
+for a, b in (("번", "역"), ("ド", "ラ"), ("拖", "曳")):
+    assert real_label(a, 1.0).tobytes() != real_label(b, 1.0).tobytes(), "%s and %s are drawn alike: no letters for them in the face of the hint" % (a, b)
+print("1b OK 框选提示跟着界面语言走，用有这些字的字体画：", " | ".join(hints[c] for c in ("en", "ja", "ko")))
+
 # 2) 配置：新文件 ui_language = auto；set_option 只改那一行，保留注释、BOM、CRLF；缺项时补在 [options] 下
 tmp = Path(tempfile.mkdtemp())
 settings.CONFIG_PATH = tmp / "new.ini"; c = settings.load_config()

@@ -10,6 +10,7 @@ from PIL import Image, ImageChops
 import frame_style
 import layered
 import winapi
+from i18n import t
 
 DIM_ALPHA = round(255 * 0.40)
 
@@ -36,7 +37,7 @@ def gentle(p):
 class SelectionFx(layered.LayeredAnimation):
     """After the mouse is released this layer stays on as the dimming for the waiting phase (border, glow, capsule and hint removed; the waiting effects take over). It is the same window throughout, so switching from selection to waiting doesn't flicker. finish() fades out on completion, close() fades out quickly on cancel."""
 
-    HINT = "拖动鼠标框选要翻译的区域　　Esc / 右键 取消"
+    HINT = "拖动鼠标框选要翻译的区域　　Esc / 右键 取消"  # (in the language of the interface when it is drawn: i18n.t)
     FADE_OUT = 0.50  # the selection is made: its grey and its frame fade away
     CANCEL_FADE = 0.15
 
@@ -84,7 +85,7 @@ class SelectionFx(layered.LayeredAnimation):
         # hint in the bottom-right corner of the screen under the mouse
         cx, cy = winapi.cursor_pos()
         _, _, right, bottom = winapi.work_area(cx, cy)
-        img = frame_style.hint_label(self.HINT, self.scale)
+        img = frame_style.hint_label(t(self.HINT), self.scale)
         gap = round(16 * self.scale)
         x1, y1 = right - self.origin[0] - gap, bottom - self.origin[1] - gap
         self.hint = (x1 - img.width, y1 - img.height, x1, y1, img)

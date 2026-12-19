@@ -17,6 +17,8 @@ SUPERSAMPLE = 4
 
 FONT_LIGHT = r"C:\Windows\Fonts\msyhl.ttc"  # Microsoft YaHei Light
 FONT_REGULAR = r"C:\Windows\Fonts\msyh.ttc"
+# Microsoft YaHei has no Hangul: the hint in Korean is drawn in Malgun Gothic (Semilight, as near as it has to Light)
+FONTS_KOREAN = (r"C:\Windows\Fonts\malgunsl.ttf", r"C:\Windows\Fonts\malgun.ttf")
 
 
 class Style:
@@ -134,7 +136,7 @@ def frame_alpha_pieces(w, h, scale):
 def hint_label(text, scale):
     """Usage hint for the bottom-right corner (RGBA): translucent dark rounded background, small white text."""
     ss = 4
-    font = _capsule_font(round(13 * scale * ss))
+    font = _capsule_font(round(13 * scale * ss), korean=any("\uac00" <= c <= "\ud7a3" or "\u1100" <= c <= "\u11ff" or "\u3130" <= c <= "\u318f" for c in text))
     h = round(30 * scale) * ss
     w = int(font.getlength(text) + 2 * round(12 * scale) * ss)
     img = Image.new("RGBA", (w, h), (31, 41, 55, 0))
@@ -222,8 +224,9 @@ def light_mask(path, center, length, scale, bounds):
 
 # ---------- size capsule ----------
 @lru_cache(maxsize=2)
-def _capsule_font(px):
-    path = FONT_LIGHT if os.path.exists(FONT_LIGHT) else FONT_REGULAR
+def _capsule_font(px, korean=False):
+    path = next((p for p in FONTS_KOREAN if os.path.exists(p)), FONT_LIGHT) if korean else FONT_LIGHT
+    path = path if os.path.exists(path) else FONT_REGULAR
     return ImageFont.truetype(path, px) if os.path.exists(path) else ImageFont.load_default(px)
 
 
