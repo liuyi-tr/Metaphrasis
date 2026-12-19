@@ -464,6 +464,11 @@ JSON_NOTE = ('\n\n输出格式：只输出一个 JSON 对象，不要任何多�
              '{"blocks": [{"line_ids": [行编号, ...], "translation": "译文"}, ...]}')
 # (another service is sent no form of the answer, only this: with the skipping on, "already" is shown in it)
 JSON_NOTE_ALREADY = JSON_NOTE.replace('{"blocks": ', '{"already": false, "blocks": ')
+# Another service that is shown the picture is asked how each block is set, as Claude is (ALIGN_RULE; he chose it,
+# 2026-12-19: the layout goes by the word, and without it has the margins of the source only). One that is not shown
+# it would guess from the words, and is not asked. tests/test_align_from_others.py
+ALIGN_RULE_OTHERS = ALIGN_RULE.replace("每个块（blocks 和 extra 里的都算）再给出 align", "每个块再给出 align")
+_WITH_ALIGN = ('"translation": "译文"}', '"translation": "译文", "align": "left 或 center 或 right"}')
 
 
 class _Resp:
@@ -513,8 +518,10 @@ def _to_openai_messages(params, with_image, plain=False):
         else:
             content.append({"type": "text", "text": block["text"]})
     already = "already" in params.get("output_config", {}).get("format", {}).get("schema", {}).get("properties", {})
-    return [{"role": "system", "content": params["system"] + ("" if plain else JSON_NOTE_ALREADY if already else JSON_NOTE)},
-            {"role": "user", "content": content}]
+    note = "" if plain else JSON_NOTE_ALREADY if already else JSON_NOTE
+    if with_image and not plain:   # (shown the picture: asked how each block is set, see ALIGN_RULE_OTHERS)
+        note = ALIGN_RULE_OTHERS + note.replace(*_WITH_ALIGN)
+    return [{"role": "system", "content": params["system"] + note}, {"role": "user", "content": content}]
 
 
 def _masked(text, cfg=None):

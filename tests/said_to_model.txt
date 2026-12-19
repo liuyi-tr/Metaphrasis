@@ -824,6 +824,15 @@ OCR 识别出的文字行，每行格式为「编号 | 左,上,宽,高 | 文字�
 输出格式：只输出一个 JSON 对象，不要任何多余文字，不要 Markdown 代码块。格式：
 {"already": false, "blocks": [{"line_ids": [行编号, ...], "translation": "译文"}, ...]}
 
+===== 5 told another service besides, shown the picture =====
+
+
+补充规则（对齐方式）：
+- 每个块再给出 align：这个块的文字在它所在的区域（卡片、按钮、单元格、一栏，或者整页）里是靠左（left）、居中（center）还是靠右（right）排的。按截图里看到的排法判断，不要按文字内容猜；多行的块看各行是左边对齐、中线对齐还是右边对齐。
+
+输出格式：只输出一个 JSON 对象，不要任何多余文字，不要 Markdown 代码块。格式：
+{"blocks": [{"line_ids": [行编号, ...], "translation": "译文", "align": "left 或 center 或 right"}, ...]}
+
 ===== 6 a message converted in the input box =====
 model: claude-fable-5-2
 max_tokens: 16000

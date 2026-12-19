@@ -102,6 +102,7 @@ said += ["===== 5 the system prompt into %s =====\n%s" % (target, translator.sys
          for target in ("繁體中文", "English", "日本語")]
 said.append("===== 5 told another service besides =====\n" + translator.JSON_NOTE)
 said.append("===== 5 told another service besides, the skipping on =====\n" + translator.JSON_NOTE_ALREADY)
+said.append("===== 5 told another service besides, shown the picture =====\n" + translator.ALIGN_RULE_OTHERS + translator.JSON_NOTE.replace(*translator._WITH_ALIGN))
 said.append(written("6 a message converted in the input box",
                     asked(lambda: translator.convert_text(config(), "明天下午三点开会，别迟到", "English"))))
 now = "\n\n".join(said) + "\n"
