@@ -75,6 +75,8 @@ _WORD = r"A-Za-z0-9_\-+.#/:@%&'’\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u0300-
 _TOKEN = re.compile(r"[" + _WORD + r"]+|\s+|.", re.S)
 # punctuation that must not start a line; it hangs on the previous line
 _NO_LINE_START = set("，。、；：！？）》」』】〕”’…—,.;:!?)]}%")
+# opening brackets and quotes that must not end a line; they go with the text that follows
+_NO_LINE_END = set("（《「『【〔“‘([{")
 _INK_RUN = re.compile(rb"[\x30-\xff]+")  # a run of pixels the text covers by a fifth or more
 
 
@@ -214,6 +216,15 @@ def _ends_blank(font, text):
             _empty_side(font, text[-1], True) if text[-1] in _WIDE_END else 0)
 
 
+def _open_at_end(text):
+    """The line without the opening marks it ends with, and those marks. A space after them is dropped with the break."""
+    text = text.rstrip()
+    i = len(text)
+    while i and text[i - 1] in _NO_LINE_END:
+        i -= 1
+    return text[:i].rstrip(), text[i:]
+
+
 def wrap(text, font, max_width, extra=None):
     lines = []
     for para in text.splitlines() or [""]:
@@ -225,15 +236,39 @@ def wrap(text, font, max_width, extra=None):
             if _length(font, cand, extra) <= max_width or (cur and tok in _NO_LINE_START):
                 cur = cand
                 continue
+            # the line is full. An opening bracket or quote at its end belongs with the text that follows, so it
+            # moves to the next line; a line that is only those marks is not left behind when the next character fits
+            held = ""
             if cur:
-                lines.append(cur.rstrip())
-                cur = ""
+                kept, held = _open_at_end(cur)
+                if kept:
+                    lines.append(kept)
+                elif not held:
+                    lines.append(cur.rstrip())
             if tok.isspace():
+                cur = held
                 continue
+            cur = held
+            if cur:
+                cand = cur + tok
+                if _length(font, cand, extra) <= max_width or tok in _NO_LINE_START:
+                    cur = cand
+                    continue
+                if len(tok) > 1 and _length(font, cur + tok[:1], extra) <= max_width:
+                    tok = cur + tok  # split the word, and keep its first character with the opening marks
+                    cur = ""
+                else:
+                    # this width holds the opening mark or the next character, not both
+                    lines.append(cur)
+                    cur = ""
             while len(tok) > 1 and _length(font, tok, extra) > max_width:  # force-split an overlong word
                 cut = len(tok) - 1
                 while cut > 1 and _length(font, tok[:cut], extra) > max_width:
                     cut -= 1
+                # the piece taken off must not be only the opening marks when one more character still fits
+                if (tok[0] in _NO_LINE_END and all(ch in _NO_LINE_END for ch in tok[:cut])
+                        and cut < len(tok) and _length(font, tok[:cut + 1], extra) <= max_width):
+                    cut += 1
                 lines.append(tok[:cut])
                 tok = tok[cut:]
             cur = tok
