@@ -1620,12 +1620,8 @@ class App:
             # (Korean, as far as the picture tells: it is read with the pack for Korean, never with the one for Japanese)
             korean = cfg.source_language == "auto" and insp is not None and getattr(insp, "korean", False)
             chinese = insp is not None and insp.chinese and not japanese
-            # (Chinese that is in the target language already: any Chinese, into Simplified Chinese, as it always was;
-            # into Traditional Chinese, Chinese with no character of Simplified Chinese in it, ocr_win.traditional_already.
-            # Into Traditional Chinese a selection of it was sent, paid for, and came back as it was)
-            as_wanted = target == "zh" or (target == "zh-tw" and chinese and ocr_win.traditional_already(" ".join(l.text for l in insp.lines)))
-            if chinese and (not as_wanted or not cfg.skip_chinese):
-                lines = insp.lines or lines  # Chinese source (translating to another language, or skip turned off): the English engine can't read hanzi, use the Chinese engine's lines
+            if chinese:
+                lines = insp.lines or lines  # Chinese: the English engine can't read hanzi, use the Chinese engine's lines
             if japanese:
                 pack, tongue = ("ko", "Korean") if korean else ("ja", "Japanese")
                 if ocr_win.has_language(pack):
@@ -1642,15 +1638,15 @@ class App:
             # Into Chinese, a picture that is not Chinese as a whole: the lines of it that are in Chinese already (the
             # page's own words round a post in English, the time under it) are no text to be translated. The engine
             # for English makes scraps of them, and what the model made of those was written over the line. They are
-            # left out (see ocr_win.not_chinese_already); when nothing else is left, nothing is translated
-            nothing_left = False
+            # left out (see ocr_win.not_chinese_already). Where nothing else is left, the lines of the engine for Chinese
+            # are handed over, and the model says whether there is anything to translate (translator.ALREADY_RULE)
             if target in ("zh", "zh-tw") and cfg.skip_chinese and insp is not None and not chinese and not japanese and lines:
                 # (into Traditional Chinese, the lines in Traditional Chinese: one with characters of Simplified Chinese is translated)
                 ours = insp.lines if target == "zh" else [l for l in insp.lines if ocr_win.traditional_already(l.text)]
                 kept = ocr_win.not_chinese_already(lines, ours)
                 if len(kept) < len(lines):
                     log.info("Job %d: %d of the %d lines are in Chinese already and are left as they are", job.id, len(lines) - len(kept), len(lines))
-                lines, nothing_left = kept, not kept
+                lines = kept or insp.lines
             # Nothing read by the engine for English, nor anything that is Chinese or in another script by the engine
             # for Chinese (a word or two in a script there is no pack for: おはよう, in a chat; こんにちは as 丸 仁 引). The
             # model was handed no lines, and its translation, with nothing to be set on, was shown in a window. As for
@@ -1659,36 +1655,13 @@ class App:
             # lines in Chinese already are left out, above: where the engine for Chinese read a few characters, the
             # ink's lines would be left out as such, and nothing translated.) A picture with nothing on it is as it
             # was (test_nothing_read.py)
-            if not lines and not chinese and not japanese and not nothing_left:
+            if not lines and not chinese and not japanese:
                 there = ocr_win.ink_mask(crop).getbbox()
                 if there:
                     lines, unreliable = ocr_win.where_text_is(crop, []) or [ocr_win.OcrLine(0, "", there)], True
                     log.info("Job %d: nothing read; the model reads the image", job.id)
-            # Into Chinese, a picture that is Chinese as a whole may still have lines in another language (a sentence
-            # above a picture of a Chinese window, the buttons of a card): those are translated, the rest is left as
-            # it is (see ocr_win.foreign_among_chinese). With words of another language inside its lines of Chinese
-            # (a term in brackets, the name of a key), all of it is handed to the model, the lines of the engine for
-            # Chinese, those in another language with them: the model leaves the Chinese as it is, and writes what
-            # the words mean beside them (ocr_win.foreign_words). With neither, it is Chinese already, as before
-            if as_wanted and cfg.skip_chinese and chinese:
-                apart = ocr_win.foreign_among_chinese(lines, insp.lines) if lines else []
-                if ocr_win.foreign_words(insp.lines, apart):
-                    log.info("Job %d: Chinese with words in another language in it; all of it is handed over", job.id)
-                    lines, chinese = insp.lines, False
-                elif apart:
-                    log.info("Job %d: Chinese but for %d lines in another language; only those are translated", job.id, len(apart))
-                    lines, chinese = apart, False
             t1 = time.perf_counter()
-            # already in the target language: skip (only decided for Chinese, Japanese and English targets; other targets always translate)
-            # (a picture the engine for Chinese read as Chinese with much of it left unread, ocr_win._UNREAD, may be
-            # small Chinese as well as Japanese: into Japanese it is not "Japanese already")
-            guessed = insp is not None and getattr(insp, "guessed", False)
-            already = (chinese and as_wanted) or (japanese and not korean and not guessed and target == "ja") or nothing_left \
-                or (target == "en" and not chinese and not japanese and ocr_win.is_english(lines))
-            if cfg.skip_chinese and already:
-                log.info("Job %d: already %s, no API call", job.id, cfg.target_language)
-                self.events.put(("job_skipped", job.id, t("框选的内容本来就是{lang}，没有调用翻译", lang=cfg.target_language)))
-                return
+            # (whether it is in the target language already is the model's to say: translator.ALREADY_RULE)
 
             try:  # the text has been found: the light starts to pass over it (for the eye only: it must never cost the translation)
                 job.light.place(crop, lines)
@@ -1718,6 +1691,10 @@ class App:
             info, label = "", cfg.model
             t2 = time.perf_counter()
             if job.id not in self.jobs:  # cancelled the moment it finished
+                return
+            if result.already and cfg.skip_chinese:
+                log.info("Job %d: already %s, said the model (%.1fs)", job.id, cfg.target_language, t2 - t0)
+                self.events.put(("job_skipped", job.id, t("框选的内容本来就是{lang}，不用翻译", lang=cfg.target_language)))
                 return
             overlay = last = None
             if lines and any(b.line_ids for b in result.blocks):
@@ -1844,7 +1821,7 @@ class App:
         if job is None:
             return
         self._close_job_windows(job)
-        # in case the guess was wrong (e.g. Japanese, Korean), "Translate anyway" skips the check
+        # "Translate anyway": asked again with the skipping off, the model is not asked whether it is already
         self.toast(message, anchor=job.screen_box, seconds=6, button=(
             t("仍然翻译 (Enter)"), lambda: self._start_job(dataclasses.replace(job.cfg, skip_chinese=False),
                                                        job.screen_box, job.crop)))

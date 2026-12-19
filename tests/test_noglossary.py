@@ -1,4 +1,5 @@
 """去掉术语表后的检查：接口签名、提示词、缓存键，再走一次跳过流程（）。"""
+import json
 import dataclasses, inspect, queue, sys, tempfile, time, types, logging
 from pathlib import Path
 from _app import APP
@@ -40,7 +41,14 @@ def run(cfg, img, name):
     print(f"   {name}: {ev[0]} {time.time()-t0:.1f}s")
     return ev
 
-ev = run(dataclasses.replace(base, target_language="English"), en_img, "英→英")
+# (English into English: the model says it is English already, 2026-12-19; its answer is made up here, no request)
+said = json.dumps({"already": True, "blocks": [], "extra": []})
+real_call = T._call
+T._call = lambda cfg, params, on_text, plain=False, alive=None: T._Resp(said, "end_turn", {"prompt_tokens": 1, "completion_tokens": 1})
+try:
+    ev = run(dataclasses.replace(base, target_language="English"), en_img, "英→英")
+finally:
+    T._call = real_call
 assert ev[0] == "job_skipped", ev
 print("2 OK 真实流程")
 print("ALL OK")

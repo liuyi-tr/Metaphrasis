@@ -132,13 +132,16 @@ for case in JAPANESE:
         "%s, with the pack for Japanese: read with %r, asked %r" % (name(case), read_with, [([l.text for l in a], u) for a, u in asked])
 print("2 OK a line of Japanese is translated: read with the pack for Japanese where it is there, else by the model")
 
-# 3 ---- lines of Chinese, read whole, are left as they are, as before
+# 3 ---- lines of Chinese, read whole, are Chinese: handed to the model with the lines of the engine for Chinese, as
+# read (the model says itself whether there is anything to translate, 2026-12-19: tests/test_already_said_by_model.py)
 for case in CHINESE:
     picture = line(*case)
-    assert ocr_win.inspect(picture).chinese, "%s is no longer taken for Chinese" % name(case)
+    insp = ocr_win.inspect(picture)
+    assert insp.chinese, "%s is no longer taken for Chinese" % name(case)
     asked, kinds, read_with = run_job(picture)
-    assert asked == [] and kinds == ["job_skipped"], "%s is no longer left as it is: asked %r, reported %r" % (name(case), asked, kinds)
-print("3 OK lines of Chinese that the engine reads whole are Chinese already, as before")
+    assert len(asked) == 1 and asked[0][1] is False and [l.text for l in asked[0][0]] == [l.text for l in insp.lines], \
+        "%s is no longer handed over as Chinese: asked %r, reported %r" % (name(case), [([l.text for l in a], u) for a, u in asked], kinds)
+print("3 OK lines of Chinese that the engine reads whole are Chinese: handed over as the engine for Chinese read them")
 
 # 3b ---- Chinese with other things than text on its rows (a picture beside a message, icons before the items of a
 # menu, boxes to tick, a picture beside a paragraph): that ink is no text left unread, and it is Chinese already
@@ -247,8 +250,8 @@ for label, picture in emoji + [("a table with grey lines, 12px", grid(12, 20, 3)
     assert ocr_win.is_chinese_text(read), "(%s: not Chinese by its text here: nothing is checked) %s" % (label, read)
     assert insp.chinese, "%s is no longer taken for Chinese: %s" % (label, read)
     asked, kinds, read_with = run_job(picture)
-    assert asked == [] and kinds == ["job_skipped"], "%s is no longer left as it is: reported %r" % (label, kinds)
-print("3b OK Chinese with an emoji after it, pictures, icons, boxes to tick or the lines of a table on its rows is Chinese already, as before")
+    assert len(asked) == 1 and asked[0][1] is False, "%s is no longer handed over as Chinese: unreliable %r" % (label, asked and asked[0][1])
+print("3b OK Chinese with an emoji after it, pictures, icons, boxes to tick or the lines of a table on its rows is Chinese, as before")
 
 # 3c ---- a page of Chinese is not looked over for ink left unread: on a whole screen that took seconds, on every
 # capture (the review of 2026-12-14: 1.4 s more at 1920x1080, 3.6 s at 2560x1440). Only a short text is

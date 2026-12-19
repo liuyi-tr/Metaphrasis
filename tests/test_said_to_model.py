@@ -85,6 +85,10 @@ def written(title, params):
 said = [
     written("1 a screenshot with lines (Claude)",
             asked(lambda: translator.translate(config(), PICTURE, LINES))),
+    written("1b a screenshot with lines, the skipping on: the model is asked whether it is the target language already (Claude)",
+            asked(lambda: translator.translate(config(skip_chinese=True), PICTURE, LINES))),
+    written("1c the same, into English, of another service",
+            asked(lambda: translator.translate(config(skip_chinese=True, provider="openai", model="gpt-x", target_language="English"), PICTURE, LINES))),
     written("2 a screenshot where the OCR found no lines (Claude)",
             asked(lambda: translator.translate(config(), PICTURE, []))),
     written("3a no OCR pack for the script (Claude)",

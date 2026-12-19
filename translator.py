@@ -203,6 +203,24 @@ OWN_RULES = """
 - extra 的每一项是一个块：lines 列出这个块里的每一个视觉行（一行一项），给出它在截图里的像素位置 left、top、right、bottom（紧贴这一行文字的四边）和这一行的原文 text（照截图原样写，不翻译）；translation 是整个块的译文。分组和翻译的要求与上面的分组规则相同：同一段落、同一句话的连续行合并成一个块，不同的按钮、菜单项、标题、表格单元格分成不同的块。
 - 不需要翻译的行（纯数字、品牌名、代码）也要列出，translation 原样照抄。
 - 页面里嵌着的图片中的小字、图标和装饰符号不用列。"""
+# Whether a selection is in the target language already was guessed by the program before it asked, by what the
+# OCR read (the scripts of Chinese, Japanese and English, words of another language inside Chinese, Traditional and
+# Simplified Chinese, ink the OCR left unread): some three hundred lines of rules, for three targets alone, and each
+# guess that went wrong left something unread that was to be translated. What it saved was one request of some 40
+# (19 of 762 in a month, his). Now the model is asked, and says so (he said so, 2026-12-19): with the skipping on
+# (cfg.skip_chinese, as the setting is still called), for any target. tests/test_already_said_by_model.py
+ALREADY_RULE = """
+
+补充规则（先回答 already）：
+- already：截图里的文字是不是已经全是{lang}、没有要翻译的。是，填 true，{empty}；不是，填 false。
+- already 只是另外回答的一件事：填 false 时，怎么翻译、怎么分块仍然完全按上面的要求，不受这一条影响。"""
+
+
+def _with_already(schema):
+    """The form of the answer, with "already" (true or false) in it as well."""
+    return dict(schema, properties=dict({"already": {"type": "boolean"}}, **schema["properties"]), required=["already"] + list(schema["required"]))
+
+
 OWN_TEXT = "截图尺寸：{w}×{h} 像素。\n本机 OCR 读不了这张截图里的文字，没有可用的行。请直接阅读截图，按补充规则把每一行文字连同位置放进 extra，blocks 填空数组 []。"
 
 
@@ -248,6 +266,7 @@ class Result:
     first_text_seconds: float = 0.0  # seconds from request to first text
     usage: object = None  # token usage, for cost estimates
     extra: list = field(default_factory=list)  # the blocks the OCR did not list (Missed): not drawn or shown until their ink is found
+    already: bool = False  # the model said the picture is in the target language already (ALREADY_RULE): nothing to draw
 
 
 _client_cache = None
@@ -1008,15 +1027,20 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
         said = _user_text(sent, seen, unreliable) + note
     else:
         said = _user_text(image.size, masked, unreliable) + note
+    # (with the skipping on, the model says whether the picture is in the target language already: ALREADY_RULE)
+    skip = getattr(cfg, "skip_chinese", False) is True
+    schema = SCHEMA_EXTRA if more else SCHEMA
+    already = ALREADY_RULE.format(lang=settings.lang_label(getattr(cfg, "target_language", "中文")),
+                                  empty="blocks 和 extra 都填空数组 []" if more else "blocks 填空数组 []") if skip else ""
     params = {
         "model": cfg.model,
         "max_tokens": CLAUDE_OUTPUT if claude else OUTPUT,  # (room for the thinking as well: see CLAUDE_OUTPUT)
-        "system": system + (OWN_RULES if own else EXTRA_RULES if more else "") + (ALIGN_RULE + SIGN_RULE if more else ""),
+        "system": system + (OWN_RULES if own else EXTRA_RULES if more else "") + (ALIGN_RULE + SIGN_RULE if more else "") + already,
         "messages": [{
             "role": "user",
             "content": [_image_block(image), {"type": "text", "text": said}],
         }],
-        "output_config": {"effort": cfg.effort, "format": {"type": "json_schema", "schema": SCHEMA_EXTRA if more else SCHEMA}},
+        "output_config": {"effort": cfg.effort, "format": {"type": "json_schema", "schema": _with_already(schema) if skip else schema}},
     }
     start = time.perf_counter()
     state = {"first": None, "last": 0.0}
@@ -1073,6 +1097,16 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
                 log.warning("Refused three times; translating in chunks and marking the blocked ones")
                 blocks = _chunked_fallback(cfg, image, lines, masked, table, text_only, on_progress, alive)
                 return make_result(lines, blocks, first_text_seconds=state["first"] or 0.0, usage=resp.usage)
+    if skip and _answer(resp).get("already") is True:
+        # (a model that says so and changes the text all the same, now and then, is taken at what it wrote: a block
+        # whose translation is not the text of its lines, or text the OCR left out, is translated)
+        data, said = _answer(resp), {l.id: re.sub(r"\s+", "", l.text) for l in lines}
+        changed = [b for b in data.get("blocks") or [] if isinstance(b, dict) and re.sub(r"\s+", "", str(b.get("translation") or ""))
+                   != "".join(said.get(i, "") for i in b.get("line_ids") or [] if isinstance(i, int))]
+        if not changed and not data.get("extra"):
+            log.info("The model says the picture is in the target language already")
+            return make_result(lines, [], first_text_seconds=state["first"] or 0.0, usage=resp.usage, already=True)
+        log.info("The model says the picture is in the target language already, and changes %d blocks of it: they are translated", len(changed))
     blocks = _restore_blocks(_parse(resp, lines), table, masked)
     extra = []
     if more:

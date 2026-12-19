@@ -130,7 +130,7 @@ assert kinds == ["job_done"] and len(asked) == 1 and asked[0][1] is False and [l
 if ocr_win.has_language("zh"):
     chinese = word("你好，有什么可以帮你的吗？", "zh", 16, DARK)
     assert ocr_win.inspect(chinese).chinese, "(a line of Chinese is not taken for Chinese here: nothing is checked)"
-    asked, kinds = run_job(chinese)
-    assert asked == [] and kinds == ["job_skipped"], "a line of Chinese is no longer left as it is: asked %r, reported %r" % (asked, kinds)
+    asked, kinds = run_job(chinese)   # (whether it is Chinese already is the model's to say, 2026-12-19)
+    assert len(asked) == 1 and asked[0][1] is False and asked[0][0], "a line of Chinese is no longer handed over as Chinese: asked %r, reported %r" % (asked, kinds)
 print("2 OK nothing on the picture, a word of English and a line of Chinese are as they were")
 print("ALL OK")

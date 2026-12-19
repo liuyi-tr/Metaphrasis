@@ -4,7 +4,8 @@ Two real cases, both answered with "the selection is Chinese already, nothing wa
 shows a picture of a Chinese window (two lines of English, nine of Chinese), and a card in Chinese with a heading and
 three buttons in English. Whether the English was translated hung on how much Chinese happened to stand beside it.
 
-What is to happen: the lines that are in another language are translated, the Chinese ones stay as they are. And a
+(2026-12-19: the model is handed all of it, and says itself whether there is anything to translate; see 1.)
+What was to happen: the lines that are in another language are translated, the Chinese ones stay as they are. And a
 word of another language inside a line of Chinese (a term in brackets, the name of a key), or a name or a value on
 the row of its Chinese label, sends the selection to the model as a whole: a word of another language is to be
 translated wherever it stands (he said so, 2026-12-14: "有外语不管在哪里都要翻译出来"), and the model leaves the
@@ -85,8 +86,9 @@ class Light:
 cfg = settings.load_config()
 
 
-def run_job(picture, skip_chinese=True):
-    """What the program does with a selection: the lines it hands to the model (one list for every time it asks) and what it reports."""
+def run_job(picture, skip_chinese=True, already=False):
+    """What the program does with a selection: the lines it hands to the model (one list for every time it asks) and
+    what it reports. already: the stand-in for the model says the picture is in Chinese already."""
     asked = []
     events = queue.Queue()
     job = types.SimpleNamespace(id=1, crop=picture, mode="overlay", screen_box=(0, 0, *picture.size), light=Light())
@@ -94,6 +96,8 @@ def run_job(picture, skip_chinese=True):
 
     def fake_translate(cfg, image, ocr_lines, on_progress=None, cancelled=None, unreliable=False):
         asked.append(list(ocr_lines))
+        if already and cfg.skip_chinese:
+            return translator.make_result(ocr_lines, [], first_text_seconds=0.1, usage=None, already=True)
         return translator.make_result(ocr_lines, [translator.Block([ocr_lines[0].id], "译文")], first_text_seconds=0.1, usage=None)
 
     real = translator.translate
@@ -128,58 +132,34 @@ seen = ocr_win.recognize(the_card)
 assert any(middle(l)[1] < 40 for l in seen) and sum(middle(l)[1] > 175 for l in seen) >= 3, show(seen)
 print("0 OK the pictures: lines of English among Chinese, the whole counting as Chinese")
 
-# 1 ---- two lines of English above lines of Chinese with no word of another language in them: the two lines are
-# handed to the model, the Chinese is not
+# 1 ---- a picture that is Chinese as a whole, whatever else stands in it (lines of English above, the heading and
+# buttons of a card, names and values beside their labels, a term in brackets, or nothing): the model is asked once,
+# with all of the lines of the engine for Chinese, the English among them; it translates what is to be translated,
+# and leaves the Chinese as it is (translator rule 5). The program sorted out the lines of another language itself
+# before (ocr_win.foreign_among_chinese, foreign_words), and skipped what it took for Chinese already; that is the
+# model's to say now (2026-12-19, translator.ALREADY_RULE)
 plain = page_with(ENGLISH, CHINESE[0:1] + ["版本更新以后，导出对话框经过重新设计，操作更加简单清楚。", "启动速度在大多数笔记本电脑上都有明显的提升。"]
                  + CHINESE[3:5] + ["修复了粘贴很大的图片时偶尔会崩溃的问题。"] + CHINESE[7:9])
-assert ocr_win.inspect(plain).chinese, "(the page with plain Chinese is not taken for Chinese here: nothing is checked)"
-asked, kinds = run_job(plain)
-assert len(asked) == 1 and kinds == ["job_done"], "two lines of English above eight of Chinese: asked %d times, reported %r" % (len(asked), kinds)
-assert all(middle(l)[1] < 70 for l in asked[0]), "a line of the Chinese was handed over: %r" % show(l for l in asked[0] if middle(l)[1] >= 70)
-assert any(middle(l)[1] < 30 for l in asked[0]) and any(30 <= middle(l)[1] < 70 for l in asked[0]), "not both lines of English: %r" % show(asked[0])
-print("1 OK two lines of English above plain Chinese: the English is translated, the Chinese is left")
-
-# 1b ---- two lines of English above nine of Chinese with words of another language inside them (hybrid graphics):
-# all of it is handed over, the lines of the engine for Chinese, the English with it (the review of 2026-12-14,
-# fourth round: the English alone was handed over, and the words inside the Chinese were not translated)
-insp = ocr_win.inspect(both)
-asked, kinds = run_job(both)
-assert len(asked) == 1 and kinds == ["job_done"], "two lines of English above nine of Chinese: asked %d times, reported %r" % (len(asked), kinds)
-assert len(asked[0]) == len(insp.lines), "not all of it was handed over: %r" % show(asked[0])
-assert any(middle(l)[1] < 30 for l in asked[0]) and any(30 <= middle(l)[1] < 70 for l in asked[0]), "not both lines of English: %r" % show(asked[0])
-print("1b OK two lines of English above Chinese with words of another language in it: all of it is handed over")
-
-# 2 ---- the card: its heading and its three buttons are handed to the model, its title and text are not
-asked, kinds = run_job(the_card)
-assert len(asked) == 1 and kinds == ["job_done"], "a card in Chinese with a heading and buttons in English: asked %d times, reported %r" % (len(asked), kinds)
-assert all(not 40 <= middle(l)[1] <= 175 for l in asked[0]), "a line of the Chinese was handed over: %r" % show(l for l in asked[0] if 40 <= middle(l)[1] <= 175)
-assert any(middle(l)[1] < 40 for l in asked[0]), "the heading was not handed over: %r" % show(asked[0])
-buttons = [l for l in asked[0] if middle(l)[1] > 175]
-assert any(middle(l)[0] < 120 for l in buttons) and any(370 < middle(l)[0] < 472 for l in buttons) and any(middle(l)[0] > 482 for l in buttons), \
-    "not all three buttons: %r" % show(buttons)
-print("2 OK a card in Chinese with a heading and buttons in English: those are translated, the Chinese is left")
-
-# 3 ---- Chinese with words of another language inside its lines is handed to the model as a whole, all its lines
-for name, picture in (("nine lines of Chinese with a term in brackets, 'PDF' and '50 MB' in them", page_with([], CHINESE)),
+for name, picture in (("two lines of English above plain Chinese", plain), ("two lines of English above nine of Chinese", both),
+                      ("a card in Chinese with a heading and buttons in English", the_card),
+                      ("nine lines of Chinese with a term in brackets, 'PDF' and '50 MB' in them", page_with([], CHINESE)),
                       ("lines of Chinese with the names of programs and keys in them", page_with([], NAMES)),
-                      ("a page in Chinese with names and values in other letters on the rows of their labels", about())):
+                      ("a page in Chinese with names and values in other letters on the rows of their labels", about()),
+                      ("one line of Chinese", page_with([], CHINESE[3:4]))):
     insp = ocr_win.inspect(picture)
     assert insp.chinese, name + ": (the picture as a whole is not taken for Chinese here: nothing is checked)"
     asked, kinds = run_job(picture)
     assert len(asked) == 1 and kinds == ["job_done"], "%s: asked %d times, reported %r" % (name, len(asked), kinds)
-    assert len(asked[0]) == len(insp.lines), "%s: not all its lines were handed over: %r" % (name, show(asked[0]))
-print("3 OK Chinese with a word of another language inside a line or on the row of its label: all of it is handed over")
+    assert [l.text for l in asked[0]] == [l.text for l in insp.lines], "%s: not the lines of the engine for Chinese: %r" % (name, show(asked[0]))
+print("1 OK a picture in Chinese, with lines or words of another language in it or none: all of its lines go to the model, once")
 
-# 3b ---- Chinese with no words of another language in it, or with capitals alone (PDF, 50 MB), is Chinese already
-for name, picture in (("one line of Chinese", page_with([], CHINESE[3:4])),
-                      ("two lines of Chinese with 'PDF' and '50 MB' in them", page_with([], CHINESE[5:7]))):
-    assert ocr_win.inspect(picture).chinese, name + ": (the picture as a whole is not taken for Chinese here: nothing is checked)"
-    asked, kinds = run_job(picture)
-    assert asked == [] and kinds == ["job_skipped"], "%s: handed over %r, reported %r" % (name, [show(a) for a in asked], kinds)
-print("3b OK Chinese with no word of another language in it, or with capitals alone: nothing is translated, nothing is asked")
+# 2 ---- where the model says it is Chinese already, the program says so, and draws nothing
+asked, kinds = run_job(page_with([], CHINESE[3:4]), already=True)
+assert len(asked) == 1 and kinds == ["job_skipped"], (len(asked), kinds)
+print("2 OK where the model says the picture is Chinese already, it is reported as such")
 
-# 4 ---- told not to skip Chinese, everything is handed over as before
-asked, kinds = run_job(both, skip_chinese=False)
+# 3 ---- told not to skip Chinese, everything is handed over as before
+asked, kinds = run_job(both, skip_chinese=False, already=True)
 assert len(asked) == 1 and any(middle(l)[1] >= 70 for l in asked[0]) and kinds == ["job_done"], (len(asked), kinds)
-print("4 OK with the skipping of Chinese switched off, all of it is handed over")
+print("3 OK with the skipping of Chinese switched off, all of it is handed over, and translated")
 print("ALL OK")

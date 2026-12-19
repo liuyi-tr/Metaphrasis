@@ -80,14 +80,12 @@ GREY = (83, 100, 113)
 trad, simp = gdi_text.font(22, False, "zh-tw"), gdi_text.font(22, False, "zh")
 traditional = gdi_text.draw(Image.new("RGB", (620, 120), (255, 255, 255)), [(20, 70, "已經完成了，請稍候再試", trad, GREY)])
 simplified = gdi_text.draw(Image.new("RGB", (620, 120), (255, 255, 255)), [(20, 70, "已经完成了，请稍候再试", simp, GREY)])
-asked, kinds = run_job(traditional, "繁體中文")
-assert asked == [] and kinds == ["job_skipped"], "into Traditional Chinese, a selection of Traditional Chinese was sent: %r" % (kinds,)
-asked, kinds = run_job(simplified, "繁體中文")
-assert len(asked) == 1 and kinds == ["job_done"], "into Traditional Chinese, a selection of Simplified Chinese was not sent: %r" % (kinds,)
-for picture in (traditional, simplified):
-    asked, kinds = run_job(picture, "简体中文")
-    assert asked == [] and kinds == ["job_skipped"], "into Simplified Chinese, a selection of Chinese was sent: %r" % (kinds,)
-print("2 OK into Traditional Chinese, Traditional Chinese is not sent and Simplified Chinese is; into Simplified Chinese, as before")
+# (whether a selection is in the target language already is the model's to say, 2026-12-19: each of them is handed
+# over, with the lines of the engine for Chinese; tests/test_already_said_by_model.py)
+for picture, target in ((traditional, "繁體中文"), (simplified, "繁體中文"), (traditional, "简体中文"), (simplified, "简体中文")):
+    asked, kinds = run_job(picture, target)
+    assert len(asked) == 1 and kinds == ["job_done"] and asked[0], "into %s, a selection of Chinese was not handed over: %r" % (target, kinds)
+print("2 OK into Traditional and into Simplified Chinese, a selection of Chinese of either is handed over")
 
 # 3 ---- a post in English on a page whose own words are Traditional Chinese
 latin = gdi_text.font(17, False, "latin")

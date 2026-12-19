@@ -126,15 +126,22 @@ for _ in range(3): root.update()
 root.destroy()
 print("4 OK 英文界面弹窗")
 
-# 5) 跳过提示跟着界面语言（英→英，不调 API）
+# 5) 跳过提示跟着界面语言（英→英：模型说已经是英文。2026-12-19 起由模型判断，这里用假的模型回答，不调 API）
+import json, translator
 settings.CONFIG_PATH = Path(tempfile.mkdtemp()) / "config.ini"  # a fresh settings file: nothing is sent on this path, so no key is needed
 base = settings.load_config()
 img = Image.open(HERE / "data" / "en_sample.png"); img.load()
-for code, expect in (("en", "The selection is already in English"), ("ja", "すでにEnglish"), ("zh", "框选的内容本来就是English")):
-    i18n.set_language(code)
-    f = types.SimpleNamespace(events=queue.Queue(), jobs={})
-    job = types.SimpleNamespace(id=1, crop=img, cfg=dataclasses.replace(base, target_language="English")); f.jobs[1] = job
-    fanyi.App._run_job(f, job, job.cfg)
-    ev = f.events.get_nowait(); assert ev[0] == "job_skipped" and expect in ev[2], ev
+said = json.dumps({"already": True, "blocks": [], "extra": []})
+real_call = translator._call
+translator._call = lambda cfg, params, on_text, plain=False, alive=None: translator._Resp(said, "end_turn", {"prompt_tokens": 1, "completion_tokens": 1})
+try:
+    for code, expect in (("en", "The selection is already in English"), ("ja", "すでにEnglish"), ("zh", "框选的内容本来就是English")):
+        i18n.set_language(code)
+        f = types.SimpleNamespace(events=queue.Queue(), jobs={})
+        job = types.SimpleNamespace(id=1, crop=img, cfg=dataclasses.replace(base, target_language="English")); f.jobs[1] = job
+        fanyi.App._run_job(f, job, job.cfg)
+        ev = f.events.get_nowait(); assert ev[0] == "job_skipped" and expect in ev[2], ev
+finally:
+    translator._call = real_call
 print("5 OK 跳过提示多语言")
 print("ALL OK")

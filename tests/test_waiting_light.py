@@ -385,8 +385,8 @@ def run_job(target):
 picture, kinds = run_job("简体中文")
 assert calls[0][:2] == ("place", picture.size) and calls[0][2] >= 5 and calls[1] == ("the model is asked",), calls
 assert kinds == ["job_done"], kinds
-picture, kinds = run_job("English")       # already in the language asked for: nothing is translated, and no light starts
-assert calls == [] and kinds == ["job_skipped"], (calls, kinds)
-print("4b OK the light starts as soon as the text has been found, before the model answers; not when nothing is translated")
+picture, kinds = run_job("English")       # (whether it is in that language already is the model's to say: the light passes while it is asked)
+assert calls[0][:2] == ("place", picture.size) and calls[1] == ("the model is asked",), calls
+print("4b OK the light starts as soon as the text has been found, before the model answers")
 app.root.destroy()
 print("ALL OK")

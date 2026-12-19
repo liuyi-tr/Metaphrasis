@@ -11,6 +11,8 @@ it was taken for a translation and written over the line. The engine for Chinese
 tell whether all of it is Chinese): where it reads a line of Chinese, the scraps the other engine made of that line
 are no text to be translated, and are not handed to the model at all.
 
+Whether the whole of a picture is Chinese already is the model's to say now (2026-12-19, translator.ALREADY_RULE).
+
 No request is made: the model is stood in for. The two engines are the computer's own."""
 from _app import APP
 
@@ -165,9 +167,11 @@ assert len(asked) == 1 and kinds == ["job_done"], (len(asked), kinds)
 assert asked[0] and all(on_row(l.box, english_rows) for l in asked[0]), [(l.text, l.box) for l in asked[0] if not on_row(l.box, english_rows)]
 asked, kinds = run_job(page, skip_chinese=False)
 assert len(asked) == 1 and any(on_row(l.box, chinese_rows) for l in asked[0]), "with the skipping of Chinese switched off, the Chinese lines are to be handed over as before"
-# a picture with nothing in it but Chinese and a number: nothing is left to translate, and the model is not asked
+# a picture with nothing in it but Chinese and a number: the model is asked, with the lines of the engine for Chinese
+# (not the scraps of the other), and it says whether there is anything to translate (translator.ALREADY_RULE; the
+# program guessed it before, and did not ask: tests/test_already_said_by_model.py)
 only = gdi_text.draw(Image.new("RGB", (620, 120), (255, 255, 255)), [(20, 50, "下午7:07 · 2026年11月29日 · 31.7万 查看", han, (83, 100, 113))])
 asked, kinds = run_job(only, skip_chinese=True)
-assert asked == [] and kinds == ["job_skipped"], (asked, kinds)
-print("3 OK the program asks the model for the lines that are not Chinese; for none when all of them are; for all of them when told not to skip Chinese")
+assert len(asked) == 1 and [l.text for l in asked[0]] == [l.text for l in ocr_win.inspect(only).lines], [l.text for l in asked[0]]
+print("3 OK the program asks the model for the lines that are not Chinese; when all of them are, for those of the engine for Chinese; for all of them when told not to skip Chinese")
 print("ALL OK")
