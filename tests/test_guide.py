@@ -339,7 +339,7 @@ for target, wanted in (("中文", "en"), ("繁體中文", "en"), ("日本語", "
     assert g.step == "translate", g.step
     sample = g.sample
     assert sample and sample in g.says() and all(ord(c) < 0x250 for c in sample), (target, sample)   # Latin letters: read well by any Windows
-    english = ocr_win.is_english([ocr_win.OcrLine(0, sample, (0, 0, 9, 9))])
+    english = sample == guide.SAMPLES["en"]
     assert english == (wanted == "en"), "translating into %s, the text to select is %r" % (target, sample)
     names_nobody(g, "the card for a translation")
 # the translation is there: the card says how to go on. It could not be made: the card says so; a key that is not taken leads back to the key

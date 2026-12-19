@@ -504,59 +504,6 @@ def not_chinese_already(lines, chinese):
             if not (stands_on(line.box, there) or (not re.search(r"[A-Za-z]{2,}", line.text) and stands_on(line.box, counts)))]
 
 
-def foreign_among_chinese(lines, chinese):
-    """Of a picture that is Chinese as a whole, the lines (as the engine for English read them) that are in another
-    language all the same: a sentence above a picture of a Chinese window, the heading and the buttons of a card in
-    Chinese. chinese: the lines of the engine for Chinese (Inspection.lines).
-
-    Such a picture was Chinese already whatever else stood in it, and nothing of it was translated: whether a line of
-    English was, hung on how much Chinese happened to stand beside it. Most of what the engine for English reads in
-    such a picture is no text to be translated, though: scraps of the Chinese, a number; a word of another language
-    inside a line of Chinese (the name of a program, a term in brackets) is part of that line; and a page in Chinese
-    is full of names and values that stand apart on the row of what they belong to (the name of the computer after
-    "设备名称"). A line is in another language only where both engines read words, and its row has no Chinese on it."""
-    words_there, chinese_there = [], []
-    for z in chinese:
-        hanzi, words, kana, ghosts = _script_stats(z.text)
-        if hanzi >= 2:  # (one character alone may be a sign beside a word, read as a character)
-            chinese_there.append(z.box)
-        elif words and not kana:
-            words_there.append(z.box)
-
-    def on_row_of(a, b):
-        return min(a[3], b[3]) - max(a[1], b[1]) > 0.5 * min(a[3] - a[1], b[3] - b[1])
-
-    def shared(a, b):  # how much of the row both stand on
-        return min(a[2], b[2]) - max(a[0], b[0])
-
-    kept = []
-    for line in lines:
-        box = line.box
-        if not _script_stats(line.text)[1]:
-            continue  # a number, a sign: no words
-        if not any(on_row_of(box, z) and shared(box, z) > 0.5 * min(box[2] - box[0], z[2] - z[0]) for z in words_there):
-            continue  # the engine for Chinese reads no words here: a scrap of something else
-        if any(on_row_of(box, z) for z in chinese_there):
-            continue  # a word inside a line of Chinese, or a name or a value on the row of one
-        kept.append(line)
-    return kept
-
-
-def foreign_words(chinese, apart=()):
-    """The words of another language in a picture in Chinese, as the engine for Chinese read its lines (chinese:
-    Inspection.lines): a word of two letters or more with a small letter in it, or of four or more in capitals. A
-    word of another language is to be translated wherever it stands (he said so, 2026-12-14: "有外语不管在哪里都要翻译
-    出来"); before, inside a line of Chinese it was part of the Chinese, and nothing was translated. Capitals alone,
-    three or fewer (PDF, MB, ID, API), are no words of a language. Words in kana are no words here: the engine reads
-    no kana in a picture that is Chinese (is_chinese_text). Lines on the rows of apart (lines in another language by
-    themselves, foreign_among_chinese) are left out: those are translated as they are."""
-    def on_row_of(a, b):
-        return min(a[3], b[3]) - max(a[1], b[1]) > 0.5 * min(a[3] - a[1], b[3] - b[1])
-
-    return [w for line in chinese if not any(on_row_of(line.box, a.box) for a in apart)
-            for w in re.findall(r"[A-Za-z]{2,}", line.text) if len(w) >= 4 or not w.isupper()]
-
-
 def is_japanese_text(text):
     """From the Chinese engine's output: the content looks Japanese.
 
@@ -972,10 +919,10 @@ def where_text_is(img, lines):
     return [OcrLine(i, "", box) for i, box in enumerate(ink)]
 
 
-# Common English words: the words of everyday text, of buttons and of menus. They tell English from the other languages
-# that are written in the same plain letters (German, Spanish, French, Italian, Portuguese, Dutch, Indonesian without
-# an accent in sight), which "nearly all letters are plain ones" could not. Endings are taken off before a word is
-# looked up (see _english_word), so "changes", "saved" and "running" need no entry of their own.
+# Common English words: the words of everyday text, of buttons and of menus. They told English from the other
+# languages written in the same plain letters, for "English already" (is_english; that is the model's to say since
+# 2026-12-19, translator.ALREADY_RULE). What is left of them: a word of everyday English at the end of a line is text,
+# not a sign (render._common_word)
 _ENGLISH = frozenset("""
 a able about above accept access account across act action active activity actual add address admin advanced after
 again against age ago agree ahead air album alert all allow almost alone along already also although always am among
@@ -1117,41 +1064,3 @@ wedding weekend weird wet wheat whisper widow willing wine wing wire wise witnes
 youth
 ain aren couldn didn doesn don hadn hasn haven isn shouldn wasn weren won wouldn
 """.split())
-# Words that other languages written in plain letters use all the time, and English does not: with one of them in
-# it a text is not English, whatever else it holds (French and Spanish share much of their vocabulary with English:
-# "Messages et notifications", "Options de configuration")
-_NOT_ENGLISH = frozenset("""
-de le les et une dans avec vous nous sur los las una por para que der das und ist nicht ein eine auf sich auch nach
-wir ich oder gli della delle nel nella sono questo anche uma nao voce isso mais het een niet voor zijn ook naar maar
-deze yang untuk dengan tidak akan pada juga saya anda atau itu
-""".split())
-
-
-def _english_word(word):
-    """Is this word (in small letters) a common English one, as it stands or with a common ending taken off?"""
-    if word in _ENGLISH:
-        return True
-    for ending, put in (("ies", ("y",)), ("es", ("", "e")), ("s", ("",)), ("ed", ("", "e")), ("ing", ("", "e")), ("ly", ("",))):
-        stem = word[:-len(ending)]
-        if word.endswith(ending) and len(stem) >= 3:
-            if any(stem + more in _ENGLISH for more in put):
-                return True
-            if ending in ("ed", "ing") and len(stem) >= 4 and stem[-1] == stem[-2] and stem[:-1] in _ENGLISH:
-                return True  # stopped, running
-    return False
-
-
-def is_english(lines):
-    """The English engine's output looks like English: at least two words, almost all letters plain ones (French or
-    German accents make it return False), none of the words that other languages in plain letters use all the time,
-    and more of its words common English ones than not. Words of two letters are counted only when there are no
-    longer ones: "no", "me", "is", "in" are words of many languages."""
-    text = " ".join(l.text for l in lines)
-    letters = [c for c in text if c.isalpha()]
-    words = [w.lower() for w in re.findall(r"[A-Za-z]{2,}", text)]
-    if len(words) < 2 or sum(c.isascii() for c in letters) < 0.97 * max(1, len(letters)):
-        return False
-    if any(w in _NOT_ENGLISH for w in words):
-        return False
-    weighed = [w for w in words if len(w) >= 3] or words
-    return sum(_english_word(w) for w in weighed) > len(weighed) / 2
