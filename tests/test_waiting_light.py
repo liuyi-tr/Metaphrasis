@@ -279,6 +279,11 @@ class Spy:  # the light, here only noting what the program does with it
 
 fx.Shimmer = Spy
 assert not hasattr(fanyi, "spinner"), "the spinner is no longer part of the program"
+# ... nor of what the README tells to wait for (it said, to 1.3.0: "wait for the green spinner", "等绿圈转完";
+# the review of Cursor, 2026-12-18)
+for readme in ("README.md", "README.zh-CN.md"):
+    said = (Path(__file__).parent.parent / readme).read_text(encoding="utf-8")
+    assert "spinner" not in said.lower() and "绿圈" not in said, readme + " tells of the green spinner still"
 app = fanyi.App()
 app._start_hotkeys()
 real_run = app._run_job

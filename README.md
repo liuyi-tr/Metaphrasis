@@ -47,7 +47,7 @@ This program cannot translate by itself. The translating is done by an AI compan
 | Alt + 1 | Convert what you typed: the text in the input box is replaced in place by another language |
 | Esc | Cancel the selection, close the result, or cancel a conversion that is under way |
 
-Drag the box, wait for the green spinner, the translation appears in place. It stays until you press Esc or close it from the right-click menu; you can drag it around and hold Space to peek at the original. Right-click on it to copy the image, copy the text, save the image, or translate again. Everything else is in the right-click menu of the tray icon (the small icon at the bottom right of the screen).
+Drag the box; while the translation comes, a light sweeps over the text, then the translation appears in place. It stays until you press Esc or close it from the right-click menu; you can drag it around and hold Space to peek at the original. Right-click on it to copy the image, copy the text, save the image, or translate again. Everything else is in the right-click menu of the tray icon (the small icon at the bottom right of the screen).
 
 <details>
 <summary>What a translation looks like, popup mode, what is in the right-click menu (with pictures)</summary>
