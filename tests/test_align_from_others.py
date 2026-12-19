@@ -56,5 +56,9 @@ print("1 OK shown the picture, another service is asked how each block is set; n
 
 # 2 ---- what it says comes back with the blocks
 assert [b.align for b in result.blocks] == ["center", "right"], [b.align for b in result.blocks]
-print("2 OK its word comes back with each block")
+# ... written otherwise than Claude writes it ("Center", " right", "centre": the review of 2026-12-19, ninth round),
+# it is the same word; what is no one word of the three (the example copied) is none
+for word, meant in (("Center", "center"), (" right ", "right"), ("centre", "center"), ("LEFT", "left"), ("left 或 center 或 right", None), (3, None)):
+    assert translator._said({"align": word}) == meant, (word, translator._said({"align": word}), meant)
+print("2 OK its word comes back with each block, however it is written")
 print("ALL OK")

@@ -844,9 +844,11 @@ def _blocks_from(items, lines, used):
 
 
 def _said(item):
-    """How the model says a block is set; None when it does not say, or says something else."""
+    """How the model says a block is set; None when it does not say, or says something else. (Another service may
+    write it otherwise: "Center", " right", "centre".)"""
     word = item.get("align")
-    return word if isinstance(word, str) and word in ALIGNMENTS else None
+    word = {"centre": "center"}.get(word.strip().lower(), word.strip().lower()) if isinstance(word, str) else None
+    return word if word in ALIGNMENTS else None
 
 def _missed_from(items, size):
     """The blocks the model names beside those of the OCR's lines (EXTRA_RULES), as Missed. Only what can be a
