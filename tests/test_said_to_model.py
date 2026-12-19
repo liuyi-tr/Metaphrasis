@@ -101,6 +101,7 @@ said = [
 said += ["===== 5 the system prompt into %s =====\n%s" % (target, translator.system_prompt(target))
          for target in ("繁體中文", "English", "日本語")]
 said.append("===== 5 told another service besides =====\n" + translator.JSON_NOTE)
+said.append("===== 5 told another service besides, the skipping on =====\n" + translator.JSON_NOTE_ALREADY)
 said.append(written("6 a message converted in the input box",
                     asked(lambda: translator.convert_text(config(), "明天下午三点开会，别迟到", "English"))))
 now = "\n\n".join(said) + "\n"

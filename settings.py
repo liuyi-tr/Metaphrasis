@@ -204,7 +204,7 @@ convert_language = English
 convert_typing = true
 """),
     ("skip_chinese", """\
-; 框选的内容本来就是译文语言时（例如目标是中文，框到的也是中文），不调用 API（省钱）。如果判断错了，改成 false
+; 框选的内容本来就是译文语言时（例如目标是中文，框到的也是中文），模型会说一声，不重画译文（这一次也要调用 API）。改成 false 就一律翻译
 skip_chinese = true
 """),
     ("source_language", """\
@@ -308,7 +308,7 @@ convert_language = English
 convert_typing = true
 """),
     ("skip_chinese", """\
-; When the selection is already in the target language (e.g. target Chinese and the selection is Chinese), skip the API call (saves money). Set false if it misjudges
+; When the selection is already in the target language (e.g. target Chinese and the selection is Chinese), the model says so and nothing is redrawn (it is still an API call). Set false to always translate
 skip_chinese = true
 """),
     ("source_language", """\
@@ -357,7 +357,8 @@ _LEGACY_ZH_BLOCKS = {
     "base_url": [_ZH_ADDRESSES[:2] + [_ZH_ADDRESSES[2] + "      （不支持传图，只能靠 OCR 文字翻译）"] + _ZH_ADDRESSES[3:], _ZH_ADDRESSES],
     "ui_language": [["; 界面语言：auto = 跟随 Windows 的显示语言（不支持的语言用英文）。也可以写 简体中文 / 繁體中文 / English / 日本語 / 한국어",
                      "; 托盘菜单里也能切换。配置文件里的这些注释始终是中文"]],
-    "skip_chinese": [["; 框选的内容本来就是中文时，不调用 API（省钱）。如果判断错了，改成 false"]],
+    "skip_chinese": [["; 框选的内容本来就是中文时，不调用 API（省钱）。如果判断错了，改成 false"],
+                     ["; 框选的内容本来就是译文语言时（例如目标是中文，框到的也是中文），不调用 API（省钱）。如果判断错了，改成 false"]],
     "source_language": [["; 原文语言：auto = 自动判断（英文 / 日文），ja = 总是按日文处理，en = 总是按英文处理",
                          "; 日文不需要额外安装什么：Claude 直接从截图读日文。装了 Windows 的日语 OCR 语言包只是让译文的位置更准",
                          "; （设置 → 时间和语言 → 语言和区域 → 添加语言 → 日本語，勾选“光学字符识别”），可装可不装。"]],
@@ -369,6 +370,7 @@ _LEGACY_ZH_BLOCKS = {
                           "; 托盘菜单里也能选。快捷键想换一个，就在上面 [hotkey] 里写一行 convert = 组合键，然后重启"]],
 }
 _LEGACY_EN_BLOCKS = {
+    "skip_chinese": [["; When the selection is already in the target language (e.g. target Chinese and the selection is Chinese), skip the API call (saves money). Set false if it misjudges"]],
     "model": [["; Model name. With provider = claude, one of:",
                ";   claude-sonnet-5-5 (default, balanced)  claude-haiku-5-5 (fastest, cheapest)  claude-opus-5-5 (better)  claude-fable-5-1 (best, most expensive)",
                "; With provider = openai, the platform's model name, e.g. gpt-4o, deepseek-chat, qwen-vl-max, moonshot-v1-8k, glm-4v"],

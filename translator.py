@@ -462,6 +462,8 @@ _tokens_key = {}  # (base_url, model) -> name of the output-limit parameter, whe
 _limit_known = {}  # (base_url, model) -> the most output the model allows, when that is less than is asked for
 JSON_NOTE = ('\n\n输出格式：只输出一个 JSON 对象，不要任何多余文字，不要 Markdown 代码块。格式：\n'
              '{"blocks": [{"line_ids": [行编号, ...], "translation": "译文"}, ...]}')
+# (another service is sent no form of the answer, only this: with the skipping on, "already" is shown in it)
+JSON_NOTE_ALREADY = JSON_NOTE.replace('{"blocks": ', '{"already": false, "blocks": ')
 
 
 class _Resp:
@@ -510,7 +512,9 @@ def _to_openai_messages(params, with_image, plain=False):
                 content.append({"type": "image_url", "image_url": {"url": f"data:{src['media_type']};base64,{src['data']}"}})
         else:
             content.append({"type": "text", "text": block["text"]})
-    return [{"role": "system", "content": params["system"] + ("" if plain else JSON_NOTE)}, {"role": "user", "content": content}]
+    already = "already" in params.get("output_config", {}).get("format", {}).get("schema", {}).get("properties", {})
+    return [{"role": "system", "content": params["system"] + ("" if plain else JSON_NOTE_ALREADY if already else JSON_NOTE)},
+            {"role": "user", "content": content}]
 
 
 def _masked(text, cfg=None):
@@ -1097,10 +1101,12 @@ def translate(cfg, image, lines, on_progress=None, cancelled=None, unreliable=Fa
                 log.warning("Refused three times; translating in chunks and marking the blocked ones")
                 blocks = _chunked_fallback(cfg, image, lines, masked, table, text_only, on_progress, alive)
                 return make_result(lines, blocks, first_text_seconds=state["first"] or 0.0, usage=resp.usage)
-    if skip and _answer(resp).get("already") is True:
+    # (an answer that was cut short or refused is said to be so first, by _parse: not read for "already")
+    if skip and resp.stop_reason not in ("refusal", "max_tokens") and _answer(resp).get("already") is True:
         # (a model that says so and changes the text all the same, now and then, is taken at what it wrote: a block
-        # whose translation is not the text of its lines, or text the OCR left out, is translated)
-        data, said = _answer(resp), {l.id: re.sub(r"\s+", "", l.text) for l in lines}
+        # whose translation is not the text of its lines as they were sent, keys masked, or text the OCR left out,
+        # is translated)
+        data, said = _answer(resp), {l.id: re.sub(r"\s+", "", l.text) for l in masked}
         changed = [b for b in data.get("blocks") or [] if isinstance(b, dict) and re.sub(r"\s+", "", str(b.get("translation") or ""))
                    != "".join(said.get(i, "") for i in b.get("line_ids") or [] if isinstance(i, int))]
         if not changed and not data.get("extra"):

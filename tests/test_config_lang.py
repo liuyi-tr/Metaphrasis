@@ -64,7 +64,7 @@ old = ("[api]\napi_key = x\n[options]\n"
        "; 托盘菜单里也能切换。配置文件里的这些注释始终是中文\nui_language = auto\n")
 (tmp / "old.ini").write_text(old, encoding="utf-8"); settings.CONFIG_PATH = tmp / "old.ini"
 n = settings.localize_config_comments("en"); txt = settings.CONFIG_PATH.read_text(encoding="utf-8")
-assert n == 4 and "skip the API call" in txt and "Source language:" in txt and "History:" in txt and "Interface language:" in txt, (n, txt)
+assert n == 4 and "the model says so" in txt and "Source language:" in txt and "History:" in txt and "Interface language:" in txt, (n, txt)
 assert "save_history = true" in txt and "api_key = x" in txt
 print("4 OK 老版本注释也能换")
 

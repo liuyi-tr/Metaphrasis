@@ -58,7 +58,7 @@ In popup mode the translation is plain text in a window, already on the clipboar
 
 <p align="center"><img src="docs/popup.png" width="480"></p>
 
-If the selection is already in the target language, no API call is made.
+If the selection is already in the target language, the model says so and nothing is redrawn.
 
 The tray icon's right-click menu has: display mode, target language, convert typed text to, interface language, API provider, model, thinking effort, open the config file, open the history, start with Windows, quit. The Chinese and the English interface:
 
