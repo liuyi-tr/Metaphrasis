@@ -8,13 +8,11 @@ OCR: tools/local/review_1207/drafts/right_probe2.py). Two ways led there:
 1. the model said "right" of it, and the word was taken, though every row of it begins at one place. A paragraph
    of two rows and more that begin at one place is set at the left (or flush on both sides), whatever the word:
    "right" and "center" are not taken for it.
-2. a paragraph that is set at the right is found so as before, with the word or without it: its rows begin at
-   several places with nothing before them.
-3. the OCR left out the Chinese at the head of the second row and read that row as beginning further right: rows
-   that end at one place and begin at several were a paragraph set at the right. A row that is read as beginning
-   to the right of where its paragraph begins, with ink on its row before that, now begins where its ink begins:
-   at the quote mark that opens it, too (looked for in the middle half of the row's height only, that row began
-   at the first Chinese character, five pixels on: the review of 2026-12-07).
+2. a paragraph that is set at the right, said to be at the right, is set at the right: its rows end at one place.
+3. the OCR left out the Chinese at the head of the second row and read that row as beginning further right. A row
+   that is read as beginning to the right of where its paragraph begins, with ink on its row before that, begins
+   where its ink begins: at the quote mark that opens it, too (looked for in the middle half of the row's height
+   only, that row began at the first Chinese character, five pixels on: the review of 2026-12-07).
 4. a centred paragraph of two rows of nearly one length (as a heading is often broken into two even rows), said to
    be centred, is centred; and one at the right, said to be at the right, is at the right. Their rows begin a few
    pixels apart, and were taken by 1 for rows that begin at one place: the translation began at the left (the
@@ -129,11 +127,10 @@ END = 700
 RIGHT = ["More than eighty publishers from twelve countries", "bring their newest titles to the", "fair this year."]
 img, lines = paragraph(RIGHT, [END - round(width(r)) for r in RIGHT])
 end = max(l.box[2] for l in lines)
-for said in (None, "right"):
-    got = drawn(img, lines, said)
-    assert len(got) >= 2 and all(abs(b - end) <= 3 for _, b in got), "a paragraph at the right (the model saying %r): the rows of its translation end at %r, the source's at %d" % (
-        said, [b for _, b in got], end)
-print("2 OK a paragraph at the right is still set at the right")
+got = drawn(img, lines, "right")
+assert len(got) >= 2 and all(abs(b - end) <= 3 for _, b in got), "a paragraph at the right (the model saying right): the rows of its translation end at %r, the source's at %d" % (
+    [b for _, b in got], end)
+print("2 OK a paragraph at the right, said to be at the right, is set at the right")
 
 # 3 ---- the head of a row left out by the OCR: the row begins where its ink begins
 img, lines = paragraph(ROWS, [LEFT] * 3, skip=(1, HEAD))

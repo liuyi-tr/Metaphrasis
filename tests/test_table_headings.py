@@ -7,9 +7,9 @@ numbers and up to the next heading, and a long one was made small to fit before 
 made to try the program on: "Unit Price" ended 40 pixels past its numbers; "Amount", with the next heading close
 after it, came back a size smaller than the headings beside it.)
 
-Now an item of a row that ends where two items above or below it end, which begin elsewhere than it does, is set
-at the right (render._column_end): its translation ends where it ended, and runs back to the left as far as the
-item before it leaves room. An item that begins where another of its column begins is text at the left, as before.
+The model says how each cell is set. When it says right, the translation ends where the source ended (the edge of
+the column), and runs back to the left as far as the item before it leaves room. When it says left, the
+translation begins where the source began.
 
 1. the headings of three columns of numbers end where they ended; the headings of the columns of text begin
    where they began; all are of one size and none runs into the next. With cells as the OCR gives them (the
@@ -67,7 +67,7 @@ def table(linked):
 
 def drawn(img, lines, said, lang):
     """-> {the id of a heading: (where its ink begins, where it ends, its size)}"""
-    blocks = [NS(line_ids=[i], translation=said[i] if i < 6 else lines[i].text) for i in range(len(lines))]
+    blocks = [NS(line_ids=[i], translation=said[i] if i < 6 else lines[i].text, align=COLUMNS[i % 6][0]) for i in range(len(lines))]
     parts = []
     out = render.render_translation(img, lines, blocks, {}, lang=lang, parts=parts)
     bare = Image.new("RGB", img.size, WHITE)
@@ -122,7 +122,7 @@ for n, item in enumerate(items):
     lines.append(OcrLine(n, item[2], box, after=n - 1 if 0 < n < 4 else None, before=n + 1 if n < 3 else None))
 said = ["Overview", "Reports", "Invoices", "Settings", "Here you see all deliveries of the month at a glance.", "Every row can be opened and edited.", "Changes are saved at once."]
 parts = []
-render.render_translation(img, lines, [NS(line_ids=[i], translation=t) for i, t in enumerate(said)], {}, lang="en", parts=parts)
+render.render_translation(img, lines, [NS(line_ids=[i], translation=t, align="left") for i, t in enumerate(said)], {}, lang="en", parts=parts)
 for part in parts:
     i = part["key"][0]
     if i < 4:

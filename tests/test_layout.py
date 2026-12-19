@@ -289,7 +289,7 @@ for top, bottom, what in ((26, 45, "as tall as the line"), (20, 51, "taller than
 img = gdi_text.draw(white, [(60, 40, "Restart now", f14, (40, 40, 40))])
 ImageDraw.Draw(img).rounded_rectangle((44, 22, round(60 + f14.getlength("Restart now")) + 16, 50), radius=6, outline=(150, 150, 150))
 parts = []
-out = render.render_translation(img, [OcrLine(0, "Restart now", (60, 27, end(60, "Restart now"), 44))], [NS(line_ids=[0], translation="立即重启")], {}, lang="zh", parts=parts)
+out = render.render_translation(img, [OcrLine(0, "Restart now", (60, 27, end(60, "Restart now"), 44))], [NS(line_ids=[0], translation="立即重启", align="center")], {}, lang="zh", parts=parts)
 assert unchanged(img, out, (40, 18, 60, 54)) and unchanged(img, out, (40, 18, 200, 24)) and not parts[0]["more"], parts[0].get("more")
 # ... and so does a long line the cover lies on (the rule under a heading): it is nothing small
 img = gdi_text.draw(white, [(20, 40, "Heading", f14, (40, 40, 40))])
@@ -615,10 +615,10 @@ button21 = gdi_text.draw(white, [(260, 68, "Get more usage", f14, (40, 40, 40))]
 edge = round(260 + f14.getlength("Get more usage"))
 ImageDraw.Draw(button21).rounded_rectangle((230, 48, edge + 30, 80), radius=8, outline=(150, 150, 150))
 parts = []
-render.render_translation(button21, [OcrLine(0, "Get more usage", (260, 56, edge, 72))], [NS(line_ids=[0], translation="获取更多")], {}, lang="zh", parts=parts)
+render.render_translation(button21, [OcrLine(0, "Get more usage", (260, 56, edge, 72))], [NS(line_ids=[0], translation="获取更多", align="center")], {}, lang="zh", parts=parts)
 x, _, text, font = parts[0]["lines"][0]
 assert abs((x + font.getlength(text) / 2) - (260 + edge) / 2) <= 3, (x, font.getlength(text), edge)
-print("21 OK a sentence between a sign and another sentence begins where it began; the sign stays; a label in a button is centred as ever")
+print("21 OK a sentence between a sign and another sentence begins where it began; the sign stays; a label in a button, said to be centred, is centred")
 # 22 ---- the items of a navigation bar, in a row with a space between them. One translation is a good deal longer than
 # its word ("Agents" -> "智能体（Agent）"): it is made to fit the room there is between its neighbours, with a space left
 # to each. It does not run up against the next item as if the two were one word
@@ -702,7 +702,7 @@ page23b = gdi_text.draw(page23, [(300, 290, "Restart now", f15, (60, 60, 60))])
 ImageDraw.Draw(page23b).rounded_rectangle((270, 268, edge23 + 30, 302), radius=8, outline=(150, 150, 150))
 lines23b = lines23 + [OcrLine(max(ids) + 1, "Restart now", (300, 278, edge23, 294))]
 parts = []
-render.render_translation(page23b, lines23b, [NS(line_ids=i, translation=t) for i, t in german] + [NS(line_ids=[max(ids) + 1], translation="Neu starten")], {}, lang="de", parts=parts)
+render.render_translation(page23b, lines23b, [NS(line_ids=i, translation=t) for i, t in german] + [NS(line_ids=[max(ids) + 1], translation="Neu starten", align="center")], {}, lang="de", parts=parts)
 sizes23b = [part["lines"][0][3].size for part in parts]
 assert len(sizes23b) == 6 and len(set(sizes23b[:5])) == 1 and sizes23b[5] >= 15 > sizes23b[0], sizes23b
 print("23 OK text of one size in the picture is of one size in the translation, also where some of it had to be made smaller to fit")

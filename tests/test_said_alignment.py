@@ -1,24 +1,13 @@
 """How a block is set (at the left, centred, at the right) is said by the model, which sees the picture.
 
-The program tells how a line is set from what it can measure: the empty room on both sides of it, other lines
-that share its middle or its end, the ground it stands on. Where there is nothing of the kind to go by (a centred
-line with no other centred line near it, a label in a wide button, a line at the right with nothing ending where
-it ends), it took the line for set at the left. Measured on five pages made for the purpose whose alignment is
-known for every line (2026-12-03, one real request each): the model said how 107 lines are set, all 107 rightly;
-of the 98 of them the program also judges, the program had 91 right, and the model was right on its 7 misses and
-wrong on none it had right.
-
-Now the model says it with every block (translator.ALIGN_RULE: left, center, right), and the layout goes by it:
-- "center" or "right" for a block the program had found nothing for: it is centred about the middle of its own
-  text, or ends where its text ended. Where the place is, is still measured by the program.
-- the program says centred and the model right, or the other way round: the model's word.
-- "left" changes nothing: what the program found by measuring stays (no line it had right is undone by a word).
-- no word (another service, an answer in the old shape): as before.
+The model says it with every block (translator.ALIGN_RULE: left, center, right), and the layout goes by that
+word. The program measures the place: the middle of the block's own text, the end of it. Without the word
+(another service, an answer in the old shape), the fallback is the margins of the source against the picture.
 
 1. the request asks for the word and the answer's words are in the result; another service is not asked
-2. a centred line with nothing to go by; a line at the right with nothing to go by; without the word, as before
+2. a centred line with nothing to go by; a line at the right with nothing to go by; without the word, the margins
 3. a paragraph that is centred, one that is set at the right
-4. "left" undoes nothing; centred against right goes by the word
+4. "left" is at the left; centred against right goes by the word
 5. the lines the model names itself carry the word too
 
 No request is made: the model's answers are made up here."""
@@ -135,7 +124,7 @@ img, lines, bare = page(SIZE, texts)
 said = {0: "周六朗读会订单摘要", 1: "两张票，第十二排四号和五号座", 2: "感谢预订", 3: "有问题？随时写信给服务台。", 4: "九日打印"}
 plain = drawn(img, lines, [NS(line_ids=[i], translation=t) for i, t in said.items()])
 assert abs(plain[2][0][0] - lines[2].box[0]) <= 4 and abs(plain[4][0][0] - lines[4].box[0]) <= 4, \
-    "(without the word the two lines are not begun where they began: nothing is checked) %r %r" % (plain[2], plain[4])
+    "(without the word the two lines are not begun where they began: the margin fallback took them) %r %r" % (plain[2], plain[4])
 words = {0: "left", 1: "left", 2: "center", 3: "left", 4: "right"}
 told = drawn(img, lines, [NS(line_ids=[i], translation=t, align=words[i]) for i, t in said.items()])
 a, b = told[2][0]
@@ -145,7 +134,7 @@ a, b = told[4][0]
 assert abs(b - lines[4].box[2]) <= 3, "said to be at the right: the ink of the translation ends at %.0f, the source's at %d" % (b, lines[4].box[2])
 for i in (0, 1, 3):
     assert abs(told[i][0][0] - lines[i].box[0]) <= 4 and told[i] == plain[i], "a line said to be at the left is not where it was: %r, before %r" % (told[i], plain[i])
-print("2 OK a centred line and a line at the right with nothing else to go by are set as the model says; the lines at the left are where they were")
+print("2 OK a centred line and a line at the right with nothing else to go by are set as the model says; without the word the margins leave them at the left")
 
 # 3 ---- paragraphs
 texts = [(40, 50, "Opening hours", 20),
@@ -162,23 +151,20 @@ end = max(l.box[2] for l in lines[4:7])
 assert len(told[4]) >= 2 and all(abs(b - end) <= 3 for _, b in told[4]), "a paragraph said to be at the right: its lines end at %r, the source's at %d" % ([round(b) for _, b in told[4]], end)
 print("3 OK a paragraph said to be centred has every line about its middle; one said to be at the right has every line end where it ended")
 
-# 4 ---- "left" undoes nothing; centred against right goes by the word
+# 4 ---- "left" is at the left; the model's word is taken even where a card's end might have been guessed
 texts = [(("c", 380), 60, "Welcome back to the fair", 22), (("c", 380), 110, "Sign in to see your tickets and your seats", 15), (("c", 380), 150, "Sign in now", 15)]
 img, lines, bare = page(SIZE, texts)
 said = {0: "欢迎回到书展", 1: "登录后查看门票和座位", 2: "立即登录"}
-plain = drawn(img, lines, [NS(line_ids=[i], translation=t) for i, t in said.items()])
-assert all(abs((plain[i][0][0] + plain[i][0][1]) / 2 - 380) <= 4 for i in said), "(the three centred lines are not found centred by the program: nothing is checked) %r" % (plain,)
 told = drawn(img, lines, [NS(line_ids=[i], translation=t, align="left") for i, t in said.items()])
-assert told == plain, "lines the program found centred are moved by the word 'left': %r, before %r" % (told, plain)
+for i in said:
+    assert abs(told[i][0][0] - lines[i].box[0]) <= 4, "said to be at the left: line %d begins at %.0f, the source at %d" % (i, told[i][0][0], lines[i].box[0])
 card = [(40, 30, 520, 300)]
 texts = [(58, 70, "Order summary", 20), (58, 110, "Two tickets for the Saturday reading", 15), (("r", 502), 170, "Sign in to continue", 15)]
 img, lines, bare = page((700, 330), texts, card)
-plain = drawn(img, lines, [NS(line_ids=[2], translation="登录后继续")])
-assert abs(plain[2][0][1] - lines[2].box[2]) <= 3, "(the line at the right end of its card is not found there by the program: nothing is checked) %r" % (plain,)
 told = drawn(img, lines, [NS(line_ids=[2], translation="登录后继续", align="center")])
 a, b = told[2][0]
-assert abs((a + b) / 2 - middle(lines[2].box)) <= 3, "the program says at the right, the model centred: the translation stands about %.0f, the source about %.0f" % ((a + b) / 2, middle(lines[2].box))
-print("4 OK the word 'left' moves nothing the program found; where the program says at the right and the model centred, it is centred")
+assert abs((a + b) / 2 - middle(lines[2].box)) <= 3, "said to be centred: the translation stands about %.0f, the source about %.0f" % ((a + b) / 2, middle(lines[2].box))
+print("4 OK the word 'left' sets the lines at the left; the word 'center' sets a line about its middle")
 
 # 5 ---- the lines the model names itself carry the word
 bare = Image.new("RGB", (700, 200), WHITE)

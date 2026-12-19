@@ -90,9 +90,11 @@ wide = box_of(0, 60, "Save changes", label)[2]
 x = 190 - wide // 2
 img = gdi_text.draw(img, [(x, 132, "Save changes", label, (255, 255, 255))])
 lines = [OcrLine(0, "Save changes", box_of(x, 132, "Save changes", label))]
-got = begins(img, lines, {0: "保存"})
+parts = []
+render.render_translation(img, lines, [NS(line_ids=[0], translation="保存", align="center")], {}, lang="zh", parts=parts)
+got = {0: (parts[0]["lines"][0][0], parts[0]["lines"][0][0] + render._length(parts[0]["lines"][0][3], parts[0]["lines"][0][2]) / 2)}
 assert abs(got[0][1] - 190) <= 3, "a label in a button on a ground with noise is set about %.1f, the middle of the button is 190 (it begins at %.1f)" % (got[0][1], got[0][0])
-print("2 OK a label in a button that lies on such a ground stays in the middle of the button")
+print("2 OK a label in a button that lies on such a ground, said to be centred, stays in the middle of the button")
 
 # 3 ---- text that is not level: the size is that of the text, not of the box that holds its slant
 DARK, DEGREES = (30, 30, 34), 2.0
