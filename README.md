@@ -14,7 +14,7 @@ A small tool for Windows. From any language into any language, on your own AI AP
 
 <p align="center"><sub>Above: Alt + ~, a box round a part of the screen, and the translation is written where the original was. Below: one sentence turned into eight languages with Alt + 1. Each row is one real conversion, eight of them put together in one picture; one press of the key gives one language.</sub></p>
 
-> This page describes **1.3.0**. Compared with 1.2.1 a translation is laid back over the original more as it was: centred text and text at the right stay there, a small label or button makes room for a longer translation, a small icon beside text is kept more often, and with Claude text the OCR missed is translated too. If something goes wrong, please open an issue.
+> This page describes **1.4.0**. New since 1.3.0: a word of another language inside text in your own language is translated too, with its meaning in brackets after it; a reply in Japanese is no longer taken for Chinese; whether a selection is in your language already is now the model's to say, for any language; and how a translation is set (left, centred, at the right) goes by what the model sees. If something goes wrong, please open an issue.
 
 There are plenty of translation extensions for browsers. Outside the browser, in desktop apps, chat windows, PDF readers, a paused video, I never found one I liked, and machine translation is hard to read. This fills that gap. Windows 10 / 11 only.
 
@@ -336,7 +336,7 @@ For a conversion the log records only lengths and timings. With `save_history` o
 
 ## Known issues
 
-Laying a translation back over the original: two things are not right yet in 1.3.0, and are being worked on.
+Laying a translation back over the original: two things are not right yet in 1.4.0, and are being worked on.
 
 - **The room under a paragraph.** When a translation is much shorter than its source (five lines become two, say), some empty room is still left under the paragraph.
 - **A small icon beside text.** An icon that looks like a letter (a speech bubble read as "p", a magnifier as "Q"), or one stuck to the word after it, may still be erased or written as text, and the text beside it may come out a size too big.
